@@ -14,6 +14,13 @@ use crate::{CvtAlgorithm, RefreshRate, VideoMode};
 /// pixel_clock_khz ≈ (width + 160) × (height + 8) × refresh_rate / 1000
 /// ```
 ///
+/// An interlaced mode is estimated from its field: `height` is the frame's active lines and
+/// `refresh_rate` the field rate, so a field holds `height / 2` lines and the estimate is
+///
+/// ```text
+/// pixel_clock_khz ≈ (width + 160) × (height / 2 + 8) × refresh_rate / 1000
+/// ```
+///
 /// Returns `0` when neither `mode.pixel_clock_khz` nor `mode.refresh_rate` is set.
 ///
 /// The estimate saturates at `u32::MAX` rather than wrapping. Mode geometry comes from
@@ -27,7 +34,6 @@ use crate::{CvtAlgorithm, RefreshRate, VideoMode};
 /// resolutions the estimate is within ~2% of the actual clock. HDMI Forum-specified CTA
 /// modes (e.g. 4K@60, VIC 97) use larger blanking than CVT-RB predicts and may be
 /// under-estimated by ~10–15%, which can produce false accepts in bandwidth ceiling checks.
-/// Interlaced modes diverge further.
 ///
 /// The fallback is only used when no exact clock is available. Prefer populating
 /// `pixel_clock_khz` from the EDID Detailed Timing Descriptor wherever possible.
@@ -40,7 +46,13 @@ pub fn pixel_clock_khz(mode: &VideoMode) -> u32 {
     };
     // u128: (u16::MAX + 160) × (u16::MAX + 8) × u32::MAX exceeds u64::MAX.
     let h_total = u128::from(mode.width) + 160;
-    let v_total = u128::from(mode.height) + 8;
+    // An interlaced mode's field holds half the frame's lines.
+    let active = if mode.is_interlaced() {
+        u128::from(mode.height / 2)
+    } else {
+        u128::from(mode.height)
+    };
+    let v_total = active + 8;
     let numer = u128::from(rr.numer());
     let denom = u128::from(rr.denom());
     u32::try_from(h_total * v_total * numer / (denom * 1000)).unwrap_or(u32::MAX)
@@ -71,6 +83,13 @@ mod tests {
     fn with_pixel_clock_bypasses_estimate() {
         let mode = VideoMode::new(1920, 1200, 60u32, false).with_pixel_clock(154_000);
         assert_eq!(pixel_clock_khz(&mode), 154_000);
+    }
+
+    #[test]
+    fn interlaced_mode_without_a_clock_is_estimated_from_its_field() {
+        // 1024×768 interlaced @ 87 Hz: (1024 + 160) × (384 + 8) × 87 / 1000 = 40_379
+        let mode = VideoMode::new(1024, 768, 87u32, true);
+        assert_eq!(pixel_clock_khz(&mode), 40_379);
     }
 
     #[test]

@@ -50,7 +50,7 @@ use display_types::cea861::vic_to_mode;
 let mode = vic_to_mode(16).expect("VIC 16 is 1920×1080p60");
 assert_eq!((mode.width, mode.height), (1920, 1080));
 assert_eq!(mode.refresh_rate, Some(RefreshRate::integral(60)));
-assert!(!mode.interlaced);
+assert!(!mode.is_interlaced());
 ```
 
 ## Feature flags

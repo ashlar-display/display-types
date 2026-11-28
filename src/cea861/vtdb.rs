@@ -9,7 +9,7 @@ use crate::prelude::Vec;
 /// and all horizontal/vertical fields are 16-bit rather than packed.
 ///
 /// Multiple T7VTDBs are permitted per CTA extension block (one timing per block).
-/// Per CTA-861, `interlaced` shall always be `false`; `y420` reflects the T7Y420 flag.
+/// The timing is progressive (`mode.scan` is [`Scan::Progressive`][crate::Scan]); `y420` reflects the T7Y420 flag.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq)]
