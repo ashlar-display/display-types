@@ -62,6 +62,119 @@ pub enum DtdBorderReading {
     Edid14,
 }
 
+/// The scan type of a mode, and for an interlaced mode how its fields share the frame's
+/// vertical blanking.
+///
+/// Not `#[non_exhaustive]`: a consumer should match it exhaustively. [`FieldRule::Unknown`]
+/// is the one state of "interlaced, timing not known".
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Scan {
+    /// Every frame is one scan of all lines.
+    #[default]
+    Progressive,
+    /// Every frame is two fields, each holding alternate lines, with the given field rule.
+    Interlaced(FieldRule),
+}
+
+/// How the two fields of an interlaced frame share its vertical blanking.
+///
+/// Not `#[non_exhaustive]`: a consumer should match it exhaustively.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FieldRule {
+    /// The second field has one more blank line than the first: the frame's blanking is
+    /// 2 × `v_blank` + 1. Every interlaced format but VIC 39.
+    SecondFieldLonger,
+    /// Both fields have the same blanking: the frame's blanking is 2 × `v_blank`
+    /// (VIC 39, 1080i50 with 1250 lines).
+    FieldsEqual,
+    /// The producer knows the mode is interlaced but not its vertical timing
+    /// (`v_blank` is `None`): a mode known only by its size and rate.
+    Unknown,
+}
+
+/// How the decoder of an interlaced descriptor settled its reading.
+///
+/// Exhaustive: a reading is chosen by the caller, assumed, or not in question.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InterlaceReading {
+    /// The decoder's caller chose the reading (piaf: a `Fixed` policy).
+    Chosen(InterlaceDecoding),
+    /// The decoder applied its default where the readings give different modes, and warned.
+    Assumed(InterlaceDecoding),
+    /// The decoder applied its default where the readings give the same mode.
+    Agreed(InterlaceDecoding),
+}
+
+/// The ambiguity an [`InterlaceReading`] settles, with the reading applied.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InterlaceDecoding {
+    /// How an interlaced Detailed Timing Descriptor's vertical values are read.
+    Dtd(DtdInterlaceReading),
+    /// How an interlaced DisplayID detailed timing's vertical values are read.
+    DisplayId(DisplayIdInterlaceReading),
+    /// Whether an interlaced DisplayID Type III timing's stored rate is the field or the
+    /// frame rate.
+    TypeIiiRate(TypeIiiRate),
+}
+
+/// How an interlaced Detailed Timing Descriptor's vertical values are read.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DtdInterlaceReading {
+    /// The vertical values are field lines (default). edid-decode doubles the active lines
+    /// (v4l-utils `d2e89246cefc`, `utils/edid-decode/parse-base-block.cpp:1092`–`:1094`);
+    /// fbdev doubles active lines, porches and sync (Linux `4dce97c6c265`,
+    /// `drivers/video/fbdev/core/fbmon.c:591`–`:596`); NVIDIA keeps the stored values as
+    /// field lines (open-gpu-kernel-modules `a4b95f6a2db0`,
+    /// `src/common/modeset/timing/nvt_edid.c:558`–`:562`).
+    FieldLines,
+    /// Field lines only at the seven CEA interlaced sizes, frame lines otherwise: Linux
+    /// converts only those sizes and takes any other interlaced DTD as frame lines (Linux
+    /// `4dce97c6c265`, `drivers/gpu/drm/drm_edid.c:3516`–`:3542`); the X server does the
+    /// same (`3e446104fe60`, `hw/xfree86/modes/xf86EdidModes.c:536`–`:557`).
+    FieldLinesAtCeaSizes,
+}
+
+/// How an interlaced DisplayID detailed timing's vertical values are read.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DisplayIdInterlaceReading {
+    /// Active and blanking in frame lines, front porch and sync per field (default).
+    FrameActive,
+    /// Every vertical value in field lines: NVIDIA keeps the stored values as a field's
+    /// (open-gpu-kernel-modules `a4b95f6a2db0`,
+    /// `src/common/modeset/timing/nvt_edidext_displayid.c:519`–`:533`); L4T doubles the
+    /// height, porches and sync (OE4T linux-tegra-4.9 `ea4853708c52`,
+    /// `nvidia/drivers/video/tegra/dc/edid_disp_id_ext.c:103`–`:108`).
+    FieldLines,
+    /// Active and blanking in frame lines; front porch, sync and back porch each halved, as
+    /// edid-decode does (v4l-utils `d2e89246cefc`,
+    /// `utils/edid-decode/parse-displayid-block.cpp:359`–`:364`).
+    FrameHalved,
+}
+
+/// Whether an interlaced DisplayID Type III timing's stored rate is the field or the frame
+/// rate.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypeIiiRate {
+    /// The stored rate is the field rate (default), as NVIDIA reads it
+    /// (open-gpu-kernel-modules `a4b95f6a2db0`,
+    /// `src/common/modeset/timing/nvt_edidext_displayid.c:704`–`:741`).
+    Field,
+    /// The stored rate is the frame rate, CVT's input, as libdisplay-info's tool reads it
+    /// (`548330bca9bd`, `di-edid-decode/displayid.c:280`–`:282`).
+    Frame,
+}
+
 /// CVT formula selector for DisplayID 2.x Type IX (`0x24`) and Type V (`0x11`)
 /// Formula-Based Timings.
 ///
@@ -311,6 +424,21 @@ impl RefreshRate {
         self.denom
     }
 
+    /// Returns the rate rounded to the nearest hertz, halves up.
+    ///
+    /// ```
+    /// use display_types::RefreshRate;
+    ///
+    /// assert_eq!(RefreshRate::fractional(60000, 1001).rounded_hz(), 60);
+    /// assert_eq!(RefreshRate::fractional(59, 2).rounded_hz(), 30);
+    /// ```
+    pub fn rounded_hz(self) -> u32 {
+        let numer = u64::from(self.numer);
+        let denom = u64::from(self.denom);
+        // `denom >= 1`, so the quotient is at most `numer` and fits `u32`.
+        ((2 * numer + denom) / (2 * denom)) as u32
+    }
+
     /// Returns the refresh rate as `f64`.
     pub fn as_f64(self) -> f64 {
         self.numer as f64 / self.denom as f64
@@ -357,19 +485,57 @@ impl From<u16> for RefreshRate {
 /// for modes decoded from standard timing or SVD entries). Use
 /// [`VideoMode::with_detailed_timing`] to add the blanking-interval and signal fields
 /// available from a Detailed Timing Descriptor or equivalent.
+///
+/// # The interlaced convention
+///
+/// Every producer of a `VideoMode` follows one convention for the vertical fields of an
+/// interlaced mode:
+///
+/// 1. [`height`][Self::height] is the frame's active lines (1080 for 1080i). It may be odd
+///    (DisplayID allows it; a field then holds half lines).
+/// 2. [`refresh_rate`][Self::refresh_rate] is the field rate (60 for 1080i60). A mode
+///    decoded from a descriptor that carries a pixel clock and totals has the rate computed
+///    exactly from the clock and the frame total, half line included; a mode from a table
+///    ([`vic_to_mode`][crate::cea861::vic_to_mode], [`dmt_to_mode`][crate::cea861::dmt_to_mode])
+///    has the table's nominal rate; a mode with a stated rate and no clock has the stated
+///    rate.
+/// 3. [`scan`][Self::scan] carries the field rule: [`Scan::Interlaced`] holds a
+///    [`FieldRule`] saying how the two fields share the frame's vertical blanking.
+/// 4. Porches, sync and blanking are the first field's, the field without the extra line:
+///    [`v_front_porch`][Self::v_front_porch], [`v_sync_width`][Self::v_sync_width] and
+///    [`v_blank`][Self::v_blank] (front porch, sync and back porch of that field, borders
+///    excluded, as [`h_blank`][Self::h_blank] excludes them). For a progressive mode
+///    `v_blank` is the frame's vertical blanking.
+/// 5. The extra line of [`FieldRule::SecondFieldLonger`] is on the second field's back
+///    porch. A timing generator that needs both fields' porches takes it from there.
+/// 6. [`v_border`][Self::v_border] counts lines per field, as a Detailed Timing Descriptor
+///    stores it. An interlaced frame's active lines including borders are
+///    `height + 4 × v_border`.
+/// 7. The frame total follows: progressive, `height + 2 × v_border + v_blank`; interlaced,
+///    `height + 4 × v_border + 2 × v_blank`, plus 1 for `SecondFieldLonger`.
+///    [`frame_total_lines`][Self::frame_total_lines] computes it.
+///
+/// Converting such a mode to a 2D mode without pixel repetition in a DRM-style mode line is
+/// then arithmetic: `vdisplay = height`, `vsync_start = height + 2 × v_front_porch`,
+/// `vsync_end = vsync_start + 2 × v_sync_width`, `vtotal = frame_total_lines()`.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct VideoMode {
     /// Horizontal resolution in pixels.
     pub width: u16,
-    /// Vertical resolution in pixels.
+    /// Vertical resolution in lines: the frame's active lines, for an interlaced mode too
+    /// (1080 for 1080i). It may be odd.
     pub height: u16,
     /// Refresh rate as an exact rational number in Hz, or `None` when unspecified
     /// (e.g. a default-constructed `VideoMode` whose rate has not been set).
+    ///
+    /// For an interlaced mode this is the field rate (60 for 1080i60), exact when the mode
+    /// comes from a descriptor with a pixel clock and totals.
     pub refresh_rate: Option<RefreshRate>,
-    /// `true` for interlaced modes; `false` for progressive (the common case).
-    pub interlaced: bool,
+    /// Progressive, or interlaced with the rule by which the fields share the frame's
+    /// vertical blanking (default [`Scan::Progressive`]).
+    pub scan: Scan,
     /// Horizontal front porch in pixels (0 when not decoded from a DTD).
     pub h_front_porch: u16,
     /// Horizontal sync pulse width in pixels (0 when not decoded from a DTD).
@@ -384,14 +550,30 @@ pub struct VideoMode {
     /// [`with_h_blank`][Self::with_h_blank]. Link capacity checks that work per line (HDMI
     /// FRL) need it; `pixel_clock_khz` alone does not give it.
     pub h_blank: Option<u16>,
-    /// Vertical front porch in lines (0 when not decoded from a DTD).
+    /// Vertical front porch in lines (0 when not decoded from a DTD). For an interlaced
+    /// mode, the first field's.
     pub v_front_porch: u16,
-    /// Vertical sync pulse width in lines (0 when not decoded from a DTD).
+    /// Vertical sync pulse width in lines (0 when not decoded from a DTD). For an
+    /// interlaced mode, the first field's.
     pub v_sync_width: u16,
     /// Horizontal border width in pixels on each side of the active area (0 when not from a DTD).
     pub h_border: u8,
-    /// Vertical border height in lines on each side of the active area (0 when not from a DTD).
+    /// Vertical border height in lines on each side of the active area (0 when not from a
+    /// DTD). For an interlaced mode this counts lines per field, as a Detailed Timing
+    /// Descriptor stores it: the frame's active lines including borders are
+    /// `height + 4 × v_border`.
     pub v_border: u8,
+    /// Vertical blanking in lines: front porch, sync and back porch, not including borders
+    /// (`frame_total = height + 2 × v_border + v_blank` for a progressive mode).
+    ///
+    /// For an interlaced mode it is the first field's blanking, the field without the extra
+    /// line of [`FieldRule::SecondFieldLonger`]; see [`frame_total_lines`][Self::frame_total_lines].
+    /// `None` when the source does not give it. Set by
+    /// [`vic_to_mode`][crate::cea861::vic_to_mode],
+    /// [`dmt_to_mode`][crate::cea861::dmt_to_mode], and by parsers via
+    /// [`with_v_blank`][Self::with_v_blank].
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub v_blank: Option<u16>,
     /// The reading of a Detailed Timing Descriptor's blanking with respect to its borders,
     /// when it was settled.
     ///
@@ -400,6 +582,14 @@ pub struct VideoMode {
     /// has borders). `Some` when the decoder's caller chose the reading; the timing fields
     /// follow it, and a consumer need not consider the other one.
     pub dtd_border_reading: Option<DtdBorderReading>,
+    /// How the decoder settled the reading of an ambiguous interlaced descriptor.
+    ///
+    /// `Some` for every interlaced mode a decoder reads from a descriptor whose vertical
+    /// values can be read more than one way (a Detailed Timing Descriptor, a DisplayID
+    /// detailed timing, an interlaced DisplayID Type III timing); `None` for progressive
+    /// modes, table modes and modes a caller builds.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub interlace_reading: Option<InterlaceReading>,
     /// Stereo viewing support (default [`StereoMode::None`] for non-DTD modes).
     pub stereo: StereoMode,
     /// Sync signal definition (`None` for non-DTD modes).
@@ -430,9 +620,13 @@ pub struct VideoMode {
 impl VideoMode {
     /// Constructs a `VideoMode` with the given identity fields.
     ///
+    /// `interlaced` `true` gives [`Scan::Interlaced`] with [`FieldRule::Unknown`] (a mode
+    /// known only by its size and rate), `false` gives [`Scan::Progressive`]; use
+    /// [`with_scan`][Self::with_scan] to set a known field rule.
+    ///
     /// All blanking-interval fields (`h_front_porch`, `h_sync_width`, `v_front_porch`,
     /// `v_sync_width`, `h_border`, `v_border`) default to `0`, `stereo` defaults to
-    /// [`StereoMode::None`], and `sync` and `h_blank` default to `None`. Use
+    /// [`StereoMode::None`], and `sync`, `h_blank` and `v_blank` default to `None`. Use
     /// [`with_detailed_timing`][Self::with_detailed_timing] to set the porches, sync
     /// widths, borders, stereo and sync when decoding from a Detailed Timing Descriptor,
     /// and [`with_h_blank`][Self::with_h_blank] for the horizontal blanking.
@@ -446,9 +640,93 @@ impl VideoMode {
             width,
             height,
             refresh_rate: Some(refresh_rate.into()),
-            interlaced,
+            scan: if interlaced {
+                Scan::Interlaced(FieldRule::Unknown)
+            } else {
+                Scan::Progressive
+            },
             ..Self::default()
         }
+    }
+
+    /// Returns `true` when the mode is interlaced, whatever its field rule.
+    pub fn is_interlaced(&self) -> bool {
+        matches!(self.scan, Scan::Interlaced(_))
+    }
+
+    /// The frame's total lines, vertical blanking and borders included, or `None` when the
+    /// mode does not give it: [`v_blank`][Self::v_blank] is `None` or the field rule is
+    /// [`FieldRule::Unknown`].
+    ///
+    /// Progressive: `height + 2 × v_border + v_blank`. Interlaced:
+    /// `height + 4 × v_border + 2 × v_blank`, plus 1 for [`FieldRule::SecondFieldLonger`].
+    ///
+    /// ```
+    /// use display_types::{FieldRule, Scan, VideoMode};
+    ///
+    /// let mode = VideoMode::new(1920, 1080, 60u32, true)
+    ///     .with_scan(Scan::Interlaced(FieldRule::SecondFieldLonger))
+    ///     .with_v_blank(22);
+    /// assert_eq!(mode.frame_total_lines(), Some(1125));
+    /// ```
+    pub fn frame_total_lines(&self) -> Option<u32> {
+        let v_blank = u32::from(self.v_blank?);
+        let height = u32::from(self.height);
+        let border = u32::from(self.v_border);
+        match self.scan {
+            Scan::Progressive => Some(height + 2 * border + v_blank),
+            Scan::Interlaced(FieldRule::Unknown) => None,
+            Scan::Interlaced(FieldRule::SecondFieldLonger) => {
+                Some(height + 4 * border + 2 * v_blank + 1)
+            }
+            Scan::Interlaced(FieldRule::FieldsEqual) => Some(height + 4 * border + 2 * v_blank),
+        }
+    }
+
+    /// Sets the scan type, returning the updated mode.
+    ///
+    /// The combinations a producer emits: [`Scan::Progressive`] with
+    /// [`v_blank`][Self::v_blank] `Some` or `None`;
+    /// `Scan::Interlaced(FieldRule::SecondFieldLonger)` or
+    /// `Scan::Interlaced(FieldRule::FieldsEqual)` with `v_blank` `Some`;
+    /// `Scan::Interlaced(FieldRule::Unknown)` with `v_blank` `None`.
+    ///
+    /// ```
+    /// use display_types::{FieldRule, Scan, VideoMode};
+    ///
+    /// let mode = VideoMode::new(1920, 1080, 50u32, true)
+    ///     .with_scan(Scan::Interlaced(FieldRule::FieldsEqual));
+    /// assert!(mode.is_interlaced());
+    /// ```
+    pub fn with_scan(mut self, scan: Scan) -> Self {
+        self.scan = scan;
+        self
+    }
+
+    /// Sets the vertical blanking in lines (front porch, sync and back porch, not including
+    /// borders; the first field's for an interlaced mode), returning the updated mode.
+    ///
+    /// The combinations a producer emits: a progressive mode with `v_blank` `Some` or
+    /// `None`; an interlaced mode with a [`FieldRule`] of `SecondFieldLonger` or
+    /// `FieldsEqual` with `Some`; an interlaced mode with `FieldRule::Unknown` with `None`.
+    ///
+    /// ```
+    /// use display_types::VideoMode;
+    ///
+    /// // 1920×1080 @ 60 Hz progressive: 1125 total lines.
+    /// let mode = VideoMode::new(1920, 1080, 60u32, false).with_v_blank(45);
+    /// assert_eq!(mode.frame_total_lines(), Some(1125));
+    /// ```
+    pub fn with_v_blank(mut self, v_blank: u16) -> Self {
+        self.v_blank = Some(v_blank);
+        self
+    }
+
+    /// Records how the decoder settled the reading of an ambiguous interlaced descriptor,
+    /// returning the updated mode.
+    pub fn with_interlace_reading(mut self, reading: InterlaceReading) -> Self {
+        self.interlace_reading = Some(reading);
+        self
     }
 
     /// Sets the exact pixel clock in kHz, returning the updated mode.
@@ -970,6 +1248,21 @@ mod refresh_rate_tests {
     }
 
     #[test]
+    fn rounded_hz_rounds_to_nearest_halves_up() {
+        assert_eq!(RefreshRate::integral(60).rounded_hz(), 60);
+        assert_eq!(RefreshRate::fractional(60000, 1001).rounded_hz(), 60);
+        assert_eq!(RefreshRate::fractional(36007, 250).rounded_hz(), 144);
+        assert_eq!(RefreshRate::fractional(723, 5).rounded_hz(), 145);
+        assert_eq!(RefreshRate::fractional(59, 2).rounded_hz(), 30);
+    }
+
+    #[test]
+    fn rounded_hz_does_not_overflow_at_the_extremes() {
+        assert_eq!(RefreshRate::integral(u32::MAX).rounded_hz(), u32::MAX);
+        assert_eq!(RefreshRate::fractional(u32::MAX, 2).rounded_hz(), 1 << 31);
+    }
+
+    #[test]
     fn from_ratio_returns_none_when_reduced_exceeds_u32() {
         // Coprime values both ≥ 2^32 cannot reduce into u32.
         let big = u64::from(u32::MAX) + 2;
@@ -1045,11 +1338,114 @@ mod serde_tests {
         assert_eq!(back.preferred_timing, Some(preferred_1080p60()));
     }
 
+    fn round_trip<T>(value: T)
+    where
+        T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + core::fmt::Debug,
+    {
+        let json = serde_json::to_string(&value).unwrap();
+        let back: T = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, value);
+    }
+
+    #[test]
+    fn scan_and_field_rule_round_trip() {
+        round_trip(Scan::Progressive);
+        for rule in [
+            FieldRule::SecondFieldLonger,
+            FieldRule::FieldsEqual,
+            FieldRule::Unknown,
+        ] {
+            round_trip(rule);
+            round_trip(Scan::Interlaced(rule));
+        }
+    }
+
+    #[test]
+    fn interlace_reading_types_round_trip() {
+        let decodings = [
+            InterlaceDecoding::Dtd(DtdInterlaceReading::FieldLines),
+            InterlaceDecoding::Dtd(DtdInterlaceReading::FieldLinesAtCeaSizes),
+            InterlaceDecoding::DisplayId(DisplayIdInterlaceReading::FrameActive),
+            InterlaceDecoding::DisplayId(DisplayIdInterlaceReading::FieldLines),
+            InterlaceDecoding::DisplayId(DisplayIdInterlaceReading::FrameHalved),
+            InterlaceDecoding::TypeIiiRate(TypeIiiRate::Field),
+            InterlaceDecoding::TypeIiiRate(TypeIiiRate::Frame),
+        ];
+        for d in decodings {
+            round_trip(d);
+            round_trip(InterlaceReading::Chosen(d));
+            round_trip(InterlaceReading::Assumed(d));
+            round_trip(InterlaceReading::Agreed(d));
+        }
+        round_trip(DtdInterlaceReading::FieldLinesAtCeaSizes);
+        round_trip(DisplayIdInterlaceReading::FrameHalved);
+        round_trip(TypeIiiRate::Frame);
+    }
+
     #[test]
     fn dump_without_preferred_timing_still_loads() {
         let mut value = serde_json::to_value(DisplayCapabilities::default()).unwrap();
         value.as_object_mut().unwrap().remove("preferred_timing");
         let back: DisplayCapabilities = serde_json::from_value(value).unwrap();
         assert_eq!(back.preferred_timing, None);
+    }
+}
+
+#[cfg(test)]
+mod video_mode_tests {
+    use super::*;
+
+    fn mode(height: u16, v_blank: Option<u16>, scan: Scan, v_border: u8) -> VideoMode {
+        let mut m = VideoMode::new(1920, height, 60u32, false).with_scan(scan);
+        m.v_blank = v_blank;
+        m.v_border = v_border;
+        m
+    }
+
+    #[test]
+    fn new_maps_the_flag_to_a_scan() {
+        assert_eq!(VideoMode::new(1, 1, 60u32, false).scan, Scan::Progressive);
+        assert_eq!(
+            VideoMode::new(1, 1, 60u32, true).scan,
+            Scan::Interlaced(FieldRule::Unknown)
+        );
+        assert_eq!(VideoMode::default().scan, Scan::Progressive);
+        assert!(!VideoMode::new(1, 1, 60u32, false).is_interlaced());
+        assert!(VideoMode::new(1, 1, 60u32, true).is_interlaced());
+    }
+
+    #[test]
+    fn frame_total_lines_follows_the_field_rule() {
+        let longer = Scan::Interlaced(FieldRule::SecondFieldLonger);
+        let equal = Scan::Interlaced(FieldRule::FieldsEqual);
+        assert_eq!(
+            mode(1080, Some(22), longer, 0).frame_total_lines(),
+            Some(1125)
+        );
+        assert_eq!(
+            mode(1080, Some(85), equal, 0).frame_total_lines(),
+            Some(1250)
+        );
+        assert_eq!(
+            mode(1080, Some(45), Scan::Progressive, 0).frame_total_lines(),
+            Some(1125)
+        );
+        assert_eq!(
+            mode(480, Some(22), longer, 2).frame_total_lines(),
+            Some(533)
+        );
+    }
+
+    #[test]
+    fn frame_total_lines_is_none_without_the_timing() {
+        let unknown = Scan::Interlaced(FieldRule::Unknown);
+        assert_eq!(mode(1080, Some(22), unknown, 0).frame_total_lines(), None);
+        assert_eq!(mode(1080, None, unknown, 0).frame_total_lines(), None);
+        let longer = Scan::Interlaced(FieldRule::SecondFieldLonger);
+        assert_eq!(mode(1080, None, longer, 0).frame_total_lines(), None);
+        assert_eq!(
+            mode(1080, None, Scan::Progressive, 0).frame_total_lines(),
+            None
+        );
     }
 }
