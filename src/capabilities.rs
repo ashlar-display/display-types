@@ -127,10 +127,17 @@ pub enum InterlaceDecoding {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DtdInterlaceReading {
-    /// The vertical values are field lines (default; edid-decode, fbdev, NVIDIA).
+    /// The vertical values are field lines (default). edid-decode doubles the active lines
+    /// (v4l-utils `d2e89246cefc`, `utils/edid-decode/parse-base-block.cpp:1092`–`:1094`);
+    /// fbdev doubles active lines, porches and sync (Linux `4dce97c6c265`,
+    /// `drivers/video/fbdev/core/fbmon.c:591`–`:596`); NVIDIA keeps the stored values as
+    /// field lines (open-gpu-kernel-modules `a4b95f6a2db0`,
+    /// `src/common/modeset/timing/nvt_edid.c:558`–`:562`).
     FieldLines,
-    /// Field lines only at the seven CEA interlaced sizes, frame lines otherwise
-    /// (Linux DRM, the X server).
+    /// Field lines only at the seven CEA interlaced sizes, frame lines otherwise: Linux
+    /// converts only those sizes and takes any other interlaced DTD as frame lines (Linux
+    /// `4dce97c6c265`, `drivers/gpu/drm/drm_edid.c:3516`–`:3542`); the X server does the
+    /// same (`3e446104fe60`, `hw/xfree86/modes/xf86EdidModes.c:536`–`:557`).
     FieldLinesAtCeaSizes,
 }
 
@@ -141,10 +148,15 @@ pub enum DtdInterlaceReading {
 pub enum DisplayIdInterlaceReading {
     /// Active and blanking in frame lines, front porch and sync per field (default).
     FrameActive,
-    /// Every vertical value in field lines (NVIDIA, L4T).
+    /// Every vertical value in field lines: NVIDIA keeps the stored values as a field's
+    /// (open-gpu-kernel-modules `a4b95f6a2db0`,
+    /// `src/common/modeset/timing/nvt_edidext_displayid.c:519`–`:533`); L4T doubles the
+    /// height, porches and sync (OE4T linux-tegra-4.9 `ea4853708c52`,
+    /// `nvidia/drivers/video/tegra/dc/edid_disp_id_ext.c:103`–`:108`).
     FieldLines,
-    /// Active and blanking in frame lines; front porch, sync and back porch each halved
-    /// (edid-decode).
+    /// Active and blanking in frame lines; front porch, sync and back porch each halved, as
+    /// edid-decode does (v4l-utils `d2e89246cefc`,
+    /// `utils/edid-decode/parse-displayid-block.cpp:359`–`:364`).
     FrameHalved,
 }
 
@@ -154,9 +166,12 @@ pub enum DisplayIdInterlaceReading {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TypeIiiRate {
-    /// The stored rate is the field rate (default; NVIDIA).
+    /// The stored rate is the field rate (default), as NVIDIA reads it
+    /// (open-gpu-kernel-modules `a4b95f6a2db0`,
+    /// `src/common/modeset/timing/nvt_edidext_displayid.c:704`–`:741`).
     Field,
-    /// The stored rate is the frame rate, CVT's input (libdisplay-info's tool).
+    /// The stored rate is the frame rate, CVT's input, as libdisplay-info's tool reads it
+    /// (`548330bca9bd`, `di-edid-decode/displayid.c:280`–`:282`).
     Frame,
 }
 
@@ -520,8 +535,6 @@ pub struct VideoMode {
     pub refresh_rate: Option<RefreshRate>,
     /// Progressive, or interlaced with the rule by which the fields share the frame's
     /// vertical blanking (default [`Scan::Progressive`]).
-    ///
-    /// A 0.5 serialisation, which has `interlaced` instead, does not deserialise.
     pub scan: Scan,
     /// Horizontal front porch in pixels (0 when not decoded from a DTD).
     pub h_front_porch: u16,

@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `InterlaceDecoding`, which names the reading applied: `DtdInterlaceReading`,
   `DisplayIdInterlaceReading` or `TypeIiiRate`. Set with `with_interlace_reading`.
 - **`RefreshRate::rounded_hz`** rounds a rate to the nearest hertz, halves up.
+  A rate a decoder computes exactly prints through `Display` as a reduced fraction
+  (`36007/250 Hz`); show it with `as_f64()` or `rounded_hz()`.
 - **docs.rs marks the items that need a feature** (`alloc`, `std`, `serde`) with the
   `doc_cfg` badge, enabled only in docs.rs builds.
 
