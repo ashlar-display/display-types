@@ -9,11 +9,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`Scan` and `FieldRule` describe the scan type of a mode.** `Scan::Progressive` or
+  `Scan::Interlaced(FieldRule)`; the rule (`SecondFieldLonger`, `FieldsEqual`, `Unknown`)
+  says how the two fields share the frame's vertical blanking. `VideoMode::with_scan` and
+  `VideoMode::is_interlaced` set and read it.
+- **`VideoMode::v_blank` and `VideoMode::frame_total_lines`.** `v_blank` is the vertical
+  blanking (the first field's for an interlaced mode, borders excluded), set by
+  `with_v_blank` and by `vic_to_mode` and `dmt_to_mode` for every entry;
+  `frame_total_lines` gives the frame's total lines from it and the field rule. The
+  convention for an interlaced mode's `height`, `refresh_rate`, porches and borders is
+  documented on `VideoMode` and in `doc/architecture.md`.
+- **`VideoMode::interlace_reading` records how a decoder settled an ambiguous interlaced
+  descriptor.** `InterlaceReading` (`Chosen`, `Assumed`, `Agreed`) wraps an
+  `InterlaceDecoding`, which names the reading applied: `DtdInterlaceReading`,
+  `DisplayIdInterlaceReading` or `TypeIiiRate`. Set with `with_interlace_reading`.
+- **`RefreshRate::rounded_hz`** rounds a rate to the nearest hertz, halves up.
+  A rate a decoder computes exactly prints through `Display` as a reduced fraction
+  (`36007/250 Hz`); show it with `as_f64()` or `rounded_hz()`.
 - **docs.rs marks the items that need a feature** (`alloc`, `std`, `serde`) with the
   `doc_cfg` badge, enabled only in docs.rs builds.
 
 ### Changed
 
+- **Breaking: `VideoMode::scan` replaces `VideoMode::interlaced`.** `VideoMode::new` keeps
+  its signature: `true` gives `Scan::Interlaced(FieldRule::Unknown)`, `false`
+  `Scan::Progressive`. Read the scan type with `is_interlaced()`. A serialisation of 0.5,
+  which has `interlaced`, no longer deserialises; `v_blank` and `interlace_reading` default
+  to `None` when absent.
+- **Breaking: interlaced VICs carry a field rule and a vertical blanking.** `vic_to_mode`
+  returns `Scan::Interlaced(FieldRule::SecondFieldLonger)` for every interlaced VIC but
+  VIC 39, which is `FieldsEqual`, with `v_blank` set for every VIC. Rates and every other
+  value are unchanged.
+- **Breaking: DMT 0x0F is 87 Hz and interlaced with a field rule.** `dmt_to_mode(0x0F)` is
+  1024 × 768 at 87 Hz (was 43 Hz) with `Scan::Interlaced(FieldRule::SecondFieldLonger)` and
+  `v_blank` 24; every DMT entry has `v_blank`.
+- **The clock estimate of an interlaced mode** in `pixel_clock_khz` uses the field:
+  `(width + 160) × (height / 2 + 8) × refresh_rate`, where it used the frame's height.
 - **The README's Ashlar block links the stack's crate list** instead of naming every crate,
   so it no longer goes stale on crates.io when a crate is added.
 
