@@ -60,7 +60,7 @@ jobs:
       # stable toolchains. (Previously ~/.cargo/bin was restored from the Actions
       # cache, which also holds the cargo/rustc proxies used by this job.)
       - name: Install cargo-semver-checks
-        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-semver-checks
 
