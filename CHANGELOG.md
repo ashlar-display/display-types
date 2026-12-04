@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-04
+
+### Breaking changes
+
+- **`displayid::product_type`'s constants are replaced by `product_type::v1` and
+  `product_type::v2`.** The old constants had the wrong values from 2 up (`MONITOR` 2,
+  `TV` 3, `REPEATER` 4, `DIRECT_DRIVE` 5), so they are removed rather than corrected under
+  the same names: code that used them stops compiling instead of comparing against a
+  changed value. DisplayID 1.x product types are in `v1` (DisplayID 1.3 §2.3, Table 2-7):
+  `EXTENSION` 0, `TEST` 1, `DISPLAY_PANEL` 2, `STANDALONE_DISPLAY` 3, `TV_RECEIVER` 4,
+  `REPEATER_TRANSLATOR` 5 and `DIRECT_DRIVE_MONITOR` 6. Replace `MONITOR` with
+  `v1::STANDALONE_DISPLAY`, `TV` with `v1::TV_RECEIVER`, `REPEATER` with
+  `v1::REPEATER_TRANSLATOR` and `DIRECT_DRIVE` with `v1::DIRECT_DRIVE_MONITOR`, and check
+  each comparison against the table.
+
+### Added
+
+- **DisplayID 2.x primary use cases** in `product_type::v2` (DisplayID 2.1a §2, Table
+  2-3): `SAME_AS_BASE` 0, `TEST` 1, `GENERIC_DISPLAY` 2, `TELEVISION` 3,
+  `DESKTOP_PRODUCTIVITY` 4, `DESKTOP_GAMING` 5, `PRESENTATION` 6, `HEAD_MOUNTED_VR` 7 and
+  `HEAD_MOUNTED_AR` 8. `DisplayIdCapabilities::product_type` holds either table's value,
+  by `version`.
+
+### Fixed
+
+- **`DisplayIdCapabilities::product_type`'s docs said it was bits 2:0 of the header's
+  byte 3**; it is the whole product type byte, byte 3 of the extension block.
+
 ## [0.6.0] - 2026-11-29
 
 ### Added
