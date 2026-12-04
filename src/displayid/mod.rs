@@ -622,7 +622,8 @@ pub enum ImageSizeUnit {
 pub struct DisplayIdCapabilities {
     /// DisplayID version byte (0x10–0x1F for v1.x, 0x20 for v2.x).
     pub version: u8,
-    /// Display product primary use case (bits 2:0 of header byte 3).
+    /// Display product primary use case: the section header's product type byte, byte 3
+    /// of the extension block.
     pub product_type: u8,
     /// IEEE OUI from the 2.x Product Identification block (0x20). Not a PNP ID.
     pub manufacturer_oui: Option<[u8; 3]>,
