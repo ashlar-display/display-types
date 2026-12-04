@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-04
+
 ### Breaking changes
 
 - **`displayid::product_type`'s constants are replaced by `product_type::v1` and
