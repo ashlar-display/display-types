@@ -381,7 +381,7 @@ type DmtCodes = (u16, Option<[u8; 2]>, Option<[u8; 3]>);
 /// the table says "n/a". Every ID [`dmt_to_mode`] knows is here, once, in ID order.
 ///
 /// Checked against edid-decode's DMT table (v4l-utils `d2e8924`,
-/// `utils/edid-decode/parse-base-block.cpp:37`–`:240`, its `std_id` and `cvt_id` columns), which
+/// `utils/edid-decode/parse-base-block.cpp:37`–`:241`, its `std_id` and `cvt_id` columns), which
 /// agrees on all 88 IDs, and libdisplay-info's (`548330b`, `dmt-table.c`, generated from the
 /// DMT 1.13 PDF, `edid_std_id` and `cvt_id`), which agrees on the 86 it has (it lacks 0x57 and
 /// 0x58, which have neither code).
