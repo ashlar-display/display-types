@@ -373,9 +373,268 @@ pub fn dmt_to_mode(id: u16) -> Option<VideoMode> {
     Some(mode.with_source(ModeSource::DmtId(id)))
 }
 
+/// A DMT ID, its standard timing 2-byte code and its CVT 3-byte code.
+type DmtCodes = (u16, Option<[u8; 2]>, Option<[u8; 3]>);
+
+/// Each DMT ID with its standard timing 2-byte code and its CVT 3-byte code, as VESA DMT 1.13
+/// Table 2-1 ("Summary of DMT ID, Std. 2 Byte & CVT 3 Byte Codes") lists them; `None` where
+/// the table says "n/a". Every ID [`dmt_to_mode`] knows is here, once, in ID order.
+///
+/// Checked against edid-decode's DMT table (v4l-utils `d2e8924`,
+/// `utils/edid-decode/parse-base-block.cpp:37`–`:240`, its `std_id` and `cvt_id` columns), which
+/// agrees on all 88 IDs, and libdisplay-info's (`548330b`, `dmt-table.c`, generated from the
+/// DMT 1.13 PDF, `edid_std_id` and `cvt_id`), which agrees on the 86 it has (it lacks 0x57 and
+/// 0x58, which have neither code).
+const DMT_CODES: [DmtCodes; 88] = [
+    (0x01, None, None),
+    (0x02, Some([0x31, 0x19]), None),
+    (0x03, None, None),
+    (0x04, Some([0x31, 0x40]), None),
+    (0x05, Some([0x31, 0x4C]), None),
+    (0x06, Some([0x31, 0x4F]), None),
+    (0x07, Some([0x31, 0x59]), None),
+    (0x08, None, None),
+    (0x09, Some([0x45, 0x40]), None),
+    (0x0A, Some([0x45, 0x4C]), None),
+    (0x0B, Some([0x45, 0x4F]), None),
+    (0x0C, Some([0x45, 0x59]), None),
+    (0x0D, None, None),
+    (0x0E, None, None),
+    (0x0F, None, None),
+    (0x10, Some([0x61, 0x40]), None),
+    (0x11, Some([0x61, 0x4A]), None),
+    (0x12, Some([0x61, 0x4F]), None),
+    (0x13, Some([0x61, 0x59]), None),
+    (0x14, None, None),
+    (0x15, Some([0x71, 0x4F]), None),
+    (0x16, None, Some([0x7F, 0x1C, 0x21])),
+    (0x17, None, Some([0x7F, 0x1C, 0x28])),
+    (0x18, None, Some([0x7F, 0x1C, 0x44])),
+    (0x19, None, Some([0x7F, 0x1C, 0x62])),
+    (0x1A, None, None),
+    (0x1B, None, Some([0x8F, 0x18, 0x21])),
+    (0x1C, Some([0x81, 0x00]), Some([0x8F, 0x18, 0x28])),
+    (0x1D, Some([0x81, 0x0F]), Some([0x8F, 0x18, 0x44])),
+    (0x1E, Some([0x81, 0x19]), Some([0x8F, 0x18, 0x62])),
+    (0x1F, None, None),
+    (0x20, Some([0x81, 0x40]), None),
+    (0x21, Some([0x81, 0x59]), None),
+    (0x22, None, None),
+    (0x23, Some([0x81, 0x80]), None),
+    (0x24, Some([0x81, 0x8F]), None),
+    (0x25, Some([0x81, 0x99]), None),
+    (0x26, None, None),
+    (0x27, None, None),
+    (0x28, None, None),
+    (0x29, None, Some([0x0C, 0x20, 0x21])),
+    (0x2A, Some([0x90, 0x40]), Some([0x0C, 0x20, 0x28])),
+    (0x2B, Some([0x90, 0x4F]), Some([0x0C, 0x20, 0x44])),
+    (0x2C, Some([0x90, 0x59]), Some([0x0C, 0x20, 0x62])),
+    (0x2D, None, None),
+    (0x2E, None, Some([0xC1, 0x18, 0x21])),
+    (0x2F, Some([0x95, 0x00]), Some([0xC1, 0x18, 0x28])),
+    (0x30, Some([0x95, 0x0F]), Some([0xC1, 0x18, 0x44])),
+    (0x31, Some([0x95, 0x19]), Some([0xC1, 0x18, 0x68])),
+    (0x32, None, None),
+    (0x33, Some([0xA9, 0x40]), None),
+    (0x34, Some([0xA9, 0x45]), None),
+    (0x35, Some([0xA9, 0x4A]), None),
+    (0x36, Some([0xA9, 0x4F]), None),
+    (0x37, Some([0xA9, 0x59]), None),
+    (0x38, None, None),
+    (0x39, None, Some([0x0C, 0x28, 0x21])),
+    (0x3A, Some([0xB3, 0x00]), Some([0x0C, 0x28, 0x28])),
+    (0x3B, Some([0xB3, 0x0F]), Some([0x0C, 0x28, 0x44])),
+    (0x3C, Some([0xB3, 0x19]), Some([0x0C, 0x28, 0x68])),
+    (0x3D, None, None),
+    (0x3E, Some([0xC1, 0x40]), None),
+    (0x3F, Some([0xC1, 0x4F]), None),
+    (0x40, None, None),
+    (0x41, Some([0xC9, 0x40]), None),
+    (0x42, Some([0xC9, 0x4F]), None),
+    (0x43, None, None),
+    (0x44, None, Some([0x57, 0x28, 0x21])),
+    (0x45, Some([0xD1, 0x00]), Some([0x57, 0x28, 0x28])),
+    (0x46, Some([0xD1, 0x0F]), Some([0x57, 0x28, 0x44])),
+    (0x47, Some([0xD1, 0x19]), Some([0x57, 0x28, 0x62])),
+    (0x48, None, None),
+    (0x49, Some([0xD1, 0x40]), None),
+    (0x4A, Some([0xD1, 0x4F]), None),
+    (0x4B, None, None),
+    (0x4C, None, Some([0x1F, 0x38, 0x21])),
+    (0x4D, None, Some([0x1F, 0x38, 0x28])),
+    (0x4E, None, Some([0x1F, 0x38, 0x44])),
+    (0x4F, None, Some([0x1F, 0x38, 0x62])),
+    (0x50, None, None),
+    (0x51, None, None),
+    (0x52, Some([0xD1, 0xC0]), None),
+    (0x53, Some([0xA9, 0xC0]), None),
+    (0x54, Some([0xE1, 0xC0]), None),
+    (0x55, Some([0x81, 0xC0]), None),
+    (0x56, None, None),
+    (0x57, None, None),
+    (0x58, None, None),
+];
+
+/// The DMT ID a standard timing's 2-byte code names, or `None` if no DMT entry has that code.
+///
+/// VESA E-EDID A.2 §3.9 identifies a standard timing "by a unique 2-byte code" and refers to
+/// DMT for the codes of DMT timings; VESA DMT 1.13 Table 2-1 lists them. A code names one DMT
+/// entry, so the match is by code, not by the size and rate the code decodes to: `(81, 00)h`
+/// (1280 × 800 @ 60 Hz) is 0x1C, not the reduced-blanking 0x1B, which has no code, and
+/// 1280 × 768 @ 60 Hz (0x17) has no code at all. edid-decode (v4l-utils `d2e8924`,
+/// `utils/edid-decode/parse-base-block.cpp:345`–`:355`, `find_std_id`) and libdisplay-info
+/// (`548330b`, `dmt.c:67`, among entries with a code) match the same way. Linux DRM and NVIDIA
+/// search DMT by size and rate instead; that reading is the caller's to choose.
+///
+/// `code` is the two bytes as the EDID stores them: `[byte 1, byte 2]`, `(01, 01)h` (unused)
+/// gives `None`.
+pub fn dmt_id_from_std_code(code: [u8; 2]) -> Option<u16> {
+    DMT_CODES
+        .iter()
+        .find(|(_, std, _)| *std == Some(code))
+        .map(|&(id, _, _)| id)
+}
+
+/// The standard timing 2-byte code of DMT ID `id` (VESA DMT 1.13 Table 2-1), or `None` if the
+/// table gives it none ("n/a") or `id` is not a DMT ID.
+pub fn dmt_std_code(id: u16) -> Option<[u8; 2]> {
+    DMT_CODES
+        .iter()
+        .find(|&&(i, _, _)| i == id)
+        .and_then(|&(_, std, _)| std)
+}
+
+/// The CVT 3-byte code DMT 1.13 Table 2-1 gives DMT ID `id`, or `None` if it gives none ("n/a")
+/// or `id` is not a DMT ID.
+///
+/// Only this direction is offered: a CVT 3-byte code declares a size, a preferred rate and a
+/// set of supported rates (VESA E-EDID A.2 §3.10.3.15), so one code can stand for several DMT
+/// entries, and a DMT entry is not what a code in an EDID names. The codes are as the table
+/// publishes them, and two of them do not say the rate of their own entry: 0x31
+/// (1440 × 900 @ 85 Hz) is `(C1, 18, 68)h` and 0x3C (1680 × 1050 @ 85 Hz) `(0C, 28, 68)h`,
+/// whose third byte gives 85 Hz as the preferred rate but 60 Hz as the only supported one,
+/// where the other 85 Hz entries' `62h` gives 85 Hz for both. edid-decode and libdisplay-info
+/// carry the same values.
+pub fn dmt_cvt_code(id: u16) -> Option<[u8; 3]> {
+    DMT_CODES
+        .iter()
+        .find(|&&(i, _, _)| i == id)
+        .and_then(|&(_, _, cvt)| cvt)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The size and rate a standard timing code decodes to (VESA E-EDID A.2 Table 3.19), with
+    /// aspect `00` as 16:10 (EDID 1.3 and later).
+    fn std_code_size_and_rate(code: [u8; 2]) -> (u16, u16, u32) {
+        let width = (u16::from(code[0]) + 31) * 8;
+        let height = match code[1] >> 6 {
+            0b00 => width * 10 / 16,
+            0b01 => width * 3 / 4,
+            0b10 => width * 4 / 5,
+            _ => width * 9 / 16,
+        };
+        (width, height, u32::from(code[1] & 0x3F) + 60)
+    }
+
+    #[test]
+    fn dmt_codes_list_every_dmt_id_once_in_order() {
+        let ids: [u16; 88] = core::array::from_fn(|i| DMT_CODES[i].0);
+        for pair in ids.windows(2) {
+            assert!(
+                pair[0] < pair[1],
+                "{:#04x} before {:#04x}",
+                pair[0],
+                pair[1]
+            );
+        }
+        for id in 0..=0x60 {
+            assert_eq!(
+                ids.contains(&id),
+                dmt_to_mode(id).is_some(),
+                "DMT ID {id:#04x}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_std_code_decodes_to_its_dmt_entry() {
+        let mut count = 0;
+        for &(id, std, _) in &DMT_CODES {
+            let Some(code) = std else { continue };
+            count += 1;
+            let mode = dmt_to_mode(id).unwrap();
+            let rate = mode.refresh_rate.unwrap().rounded_hz();
+            assert_eq!(
+                std_code_size_and_rate(code),
+                (mode.width, mode.height, rate),
+                "DMT ID {id:#04x}"
+            );
+            assert_eq!(dmt_id_from_std_code(code), Some(id));
+            assert_eq!(dmt_std_code(id), Some(code));
+        }
+        assert_eq!(count, 49);
+    }
+
+    #[test]
+    fn std_codes_name_one_entry() {
+        // 1280 x 800 @ 60 Hz: the code is the normal-blanking 0x1C's; 0x1B (RB) has none.
+        assert_eq!(dmt_id_from_std_code([0x81, 0x00]), Some(0x1C));
+        assert_eq!(dmt_std_code(0x1B), None);
+        // 1280 x 768 @ 60 Hz (0x17) has no code; its size and rate's code names nothing.
+        assert_eq!(dmt_std_code(0x17), None);
+        // 2048 x 1152 @ 60 Hz is DMT's reduced-blanking 0x54, which has a code.
+        assert_eq!(dmt_id_from_std_code([0xE1, 0xC0]), Some(0x54));
+        assert_eq!(dmt_id_from_std_code([0xD1, 0xC0]), Some(0x52));
+        assert_eq!(dmt_id_from_std_code([0x01, 0x01]), None);
+        assert_eq!(dmt_std_code(0x59), None);
+    }
+
+    #[test]
+    fn every_cvt_code_decodes_to_its_dmt_entry() {
+        let mut count = 0;
+        for &(id, _, cvt) in &DMT_CODES {
+            let Some(code) = cvt else { continue };
+            count += 1;
+            assert_eq!(dmt_cvt_code(id), Some(code));
+            let mode = dmt_to_mode(id).unwrap();
+            // E-EDID A.2 §3.10.3.15: lines are (12-bit value + 1) x 2; aspect in byte 2 bits 3-2.
+            let lines = ((u16::from(code[1] >> 4) << 8 | u16::from(code[0])) + 1) * 2;
+            assert_eq!(lines, mode.height, "DMT ID {id:#04x}");
+            let (num, den) = match (code[1] >> 2) & 0b11 {
+                0b00 => (4, 3),
+                0b01 => (16, 9),
+                0b10 => (16, 10),
+                _ => (15, 9),
+            };
+            assert_eq!(
+                u32::from(mode.height) * num / den,
+                u32::from(mode.width) / 8 * 8
+            );
+            let rate = mode.refresh_rate.unwrap().rounded_hz();
+            let preferred = [50, 60, 75, 85][usize::from((code[2] >> 5) & 0b11)];
+            assert_eq!(preferred, rate, "DMT ID {id:#04x}");
+            // Bit 0 is 60 Hz with reduced blanking; bits 4-1 are 50, 60, 75 and 85 Hz.
+            let reduced = mode.h_blank == Some(160);
+            let supported = if reduced {
+                code[2] & 0x01 != 0
+            } else {
+                let bit = match rate {
+                    50 => 4,
+                    60 => 3,
+                    75 => 2,
+                    _ => 1,
+                };
+                code[2] & (1 << bit) != 0
+            };
+            // DMT 1.13 publishes 0x31's and 0x3C's 85 Hz codes with only 60 Hz supported.
+            assert_eq!(supported, !matches!(id, 0x31 | 0x3C), "DMT ID {id:#04x}");
+        }
+        assert_eq!(count, 28);
+    }
 
     #[test]
     fn dmt_id_is_preserved_in_source() {

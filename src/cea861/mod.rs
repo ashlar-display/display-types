@@ -52,7 +52,7 @@ pub use capabilities::{
     Audio3dChannels, Audio3dSpeakerAllocation, Cea861Capabilities, HdmiAudioBlock,
 };
 pub use colorimetry::{ColorimetryBlock, ColorimetryFlags};
-pub use dmt_table::dmt_to_mode;
+pub use dmt_table::{dmt_cvt_code, dmt_id_from_std_code, dmt_std_code, dmt_to_mode};
 pub use hdmi_forum::{HdmiDscMaxSlices, HdmiForumDsc, HdmiForumFrl, HdmiForumSinkCap, HdmiLanes};
 pub use hdmi_vsdb::{HdmiVsdb, HdmiVsdbFlags};
 pub use hdr::{HdrDynamicMetadataDescriptor, HdrEotf, HdrStaticMetadata};
