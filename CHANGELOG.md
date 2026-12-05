@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-05
+
 ### Added
 
 - **DMT's standard timing and CVT codes** (VESA DMT 1.13 Table 2-1), beside `dmt_to_mode`
