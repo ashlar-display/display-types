@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **DMT's standard timing and CVT codes** (VESA DMT 1.13 Table 2-1), beside `dmt_to_mode`
+  in `cea861`: `dmt_id_from_std_code([u8; 2])` gives the DMT ID a standard timing's 2-byte
+  code names (by code, as the standard has it, so `(81, 00)h` is 0x1C, not the
+  reduced-blanking 0x1B), `dmt_std_code(id)` the code of a DMT ID, and `dmt_cvt_code(id)` the
+  CVT 3-byte code the table gives a DMT ID. CVT codes are offered in that direction only,
+  since a code names a size and a set of rates, not one DMT entry; the table's codes for 0x31
+  and 0x3C (1440 × 900 and 1680 × 1050 @ 85 Hz) mark only 60 Hz as supported and are kept
+  as published.
+
 ## [0.7.0] - 2026-12-04
 
 ### Breaking changes
