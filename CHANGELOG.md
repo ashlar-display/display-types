@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the `alloc` feature turns on `serde/alloc`; before, `--features serde` pulled in `std`
   and failed on bare targets. CI builds `serde` for `thumbv7em-none-eabi`, with and without
   `alloc`.
+- **The docs build without `alloc`.** Nine doc links to items that exist only with `alloc`
+  (`DisplayCapabilities` and its fields, `DisplayIdStereoInterfaceV2::timing_codes`) are
+  links with `alloc` and plain code text without it; before, `cargo doc
+  --no-default-features` reported them as broken. CI runs rustdoc without default features
+  too.
 
 ### Internal
 

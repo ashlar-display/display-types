@@ -72,6 +72,10 @@ jobs:
       - name: Docs
         run: cargo rustdoc --locked --all-features -- -D warnings
 
+      # Links to alloc-only items are conditional; this keeps them so in the bare build.
+      - name: Rustdoc (no default features)
+        run: cargo rustdoc --locked --no-default-features -- -D warnings
+
       - name: Test (std)
         run: cargo test --locked
 

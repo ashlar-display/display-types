@@ -1,6 +1,13 @@
 //! Shared display capability types for display connection negotiation.
 //!
-//! Provides the [`DisplayCapabilities`] struct and all supporting types produced by
+#![cfg_attr(
+    feature = "alloc",
+    doc = " Provides the [`DisplayCapabilities`] struct and all supporting types produced by"
+)]
+#![cfg_attr(
+    not(feature = "alloc"),
+    doc = " Provides the `DisplayCapabilities` struct and all supporting types produced by"
+)]
 //! display data parsers (e.g. EDID, DisplayID) and consumed by negotiation engines.
 //!
 //! # Feature flags

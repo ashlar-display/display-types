@@ -14,10 +14,15 @@ use crate::{ColorBitDepth, ColorFormat, VideoMode};
 ///
 /// This type lives in `display-types` so that drivers, InfoFrame encoders, and
 /// compositors can consume negotiation output without a direct dependency on the
-/// negotiation engine. This mirrors how [`DisplayCapabilities`] lives here so
+#[cfg_attr(
+    feature = "alloc",
+    doc = " negotiation engine. This mirrors how [`DisplayCapabilities`][crate::DisplayCapabilities] lives here so"
+)]
+#[cfg_attr(
+    not(feature = "alloc"),
+    doc = " negotiation engine. This mirrors how `DisplayCapabilities` lives here so"
+)]
 /// negotiation engines can consume parser output without depending on the parser.
-///
-/// [`DisplayCapabilities`]: crate::DisplayCapabilities
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq)]
