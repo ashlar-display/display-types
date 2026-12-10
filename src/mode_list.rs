@@ -532,6 +532,254 @@ impl ModeMatch for ExactTiming {
     }
 }
 
+/// One entry of a grouping's table: storage the caller owns, its contents private.
+///
+/// [`group_modes`] records each declaration's group in one slot, so it needs as many slots
+/// as declarations: `[GroupSlot::EMPTY; N]`, `vec![GroupSlot::EMPTY; n]` or a
+/// `&mut [GroupSlot]`. What a slot holds is not part of the API.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct GroupSlot(u16);
+
+impl GroupSlot {
+    /// An unused slot, to fill storage with.
+    pub const EMPTY: Self = Self(u16::MAX);
+
+    /// The most declarations one grouping can hold, whatever the storage's length.
+    pub const MAX_CAPACITY: usize = u16::MAX as usize;
+
+    /// Whether the declaration at `position` leads its group.
+    fn leads(self, position: usize) -> bool {
+        usize::from(self.0) == position
+    }
+}
+
+impl Default for GroupSlot {
+    fn default() -> Self {
+        Self::EMPTY
+    }
+}
+
+/// Groups a list of declarations by a [`ModeMatch`], in one pass, without allocating.
+///
+/// **The leader rule:** a declaration that matches no earlier leader starts a group and
+/// leads it; every other declaration joins the group of the first leader it matches, in the
+/// list's order. Each declaration is in exactly one group, deterministically, and matches
+/// its leader; no two leaders match. The rule need not be transitive. Since leaders come
+/// in the list's order, the groups follow it: a list kept by another [`ModeOrder`] can
+/// group differently.
+///
+/// `modes` is walked again for each group's members, so it must be cloneable (a slice's
+/// iterator, piaf's `iter_modes()`). `storage` holds one [`GroupSlot`] per declaration.
+/// **When the list is longer than the storage** the first `storage.len()` declarations are
+/// grouped and the rest counted by [`ModeGroups::ungrouped`]: the groups are then exactly
+/// those of the whole list restricted to that prefix (the leader rule looks only back), so
+/// they are incomplete but never wrong. O(n²) comparisons.
+///
+/// ```
+/// use display_types::{DetailOrder, ExactTiming, GroupSlot, VideoMode, group_modes};
+/// use display_types::cea861::vic_to_mode;
+///
+/// let list = [
+///     vic_to_mode(16).unwrap(),
+///     VideoMode::new(1920, 1080, 60u32, false), // the same mode, known by size and rate
+///     vic_to_mode(4).unwrap(),
+/// ];
+/// let groups = group_modes(&list, &ExactTiming, [GroupSlot::EMPTY; 8]);
+/// assert_eq!((groups.len(), groups.ungrouped()), (2, 0));
+/// for group in &groups {
+///     let shown = group.representative(&DetailOrder);
+///     assert!(shown.pixel_clock_khz.is_some()); // the timed declaration, not the size-only one
+/// }
+/// ```
+pub fn group_modes<'a, I, M, S>(modes: I, rule: &M, mut storage: S) -> ModeGroups<I::IntoIter, S>
+where
+    I: IntoIterator<Item = &'a VideoMode>,
+    I::IntoIter: Clone,
+    M: ModeMatch + ?Sized,
+    S: AsRef<[GroupSlot]> + AsMut<[GroupSlot]>,
+{
+    let modes = modes.into_iter();
+    let slots = storage.as_mut();
+    let capacity = slots.len().min(GroupSlot::MAX_CAPACITY);
+    let (mut grouped, mut ungrouped) = (0, 0);
+    for (i, mode) in modes.clone().enumerate() {
+        if i >= capacity {
+            ungrouped += 1;
+            continue;
+        }
+        let leader = modes
+            .clone()
+            .take(i)
+            .enumerate()
+            .find(|&(j, earlier)| slots[j].leads(j) && rule.same(earlier, mode))
+            .map_or(i, |(j, _)| j);
+        // `leader <= i < capacity <= u16::MAX`, so it fits and is never `EMPTY`.
+        slots[i] = GroupSlot(leader as u16);
+        grouped += 1;
+    }
+    ModeGroups {
+        modes,
+        storage,
+        grouped,
+        ungrouped,
+        rule: rule.kind(),
+    }
+}
+
+/// A list of declarations grouped by [`group_modes`]: its groups, by [`iter`][Self::iter].
+///
+/// Why two declarations are in different groups is the rule's to say, on the fly: two
+/// leaders never match, so the rule's [`differences`][ModeMatch::differences] between a
+/// later group's leader and each earlier group's leader say why it starts a group of its
+/// own. Nothing is stored for it.
+#[derive(Debug, Clone)]
+pub struct ModeGroups<I, S> {
+    modes: I,
+    storage: S,
+    grouped: usize,
+    ungrouped: usize,
+    rule: MatchKind,
+}
+
+impl<'a, I, S> ModeGroups<I, S>
+where
+    I: Iterator<Item = &'a VideoMode> + Clone,
+    S: AsRef<[GroupSlot]>,
+{
+    /// The groups, in the order of their leaders in the list.
+    pub fn iter(&self) -> Groups<'_, I> {
+        Groups {
+            positions: self.modes.clone().take(self.grouped).enumerate(),
+            modes: self.modes.clone(),
+            slots: &self.storage.as_ref()[..self.grouped],
+        }
+    }
+
+    /// The number of groups.
+    pub fn len(&self) -> usize {
+        self.iter().count()
+    }
+
+    /// Whether there are no groups: an empty list, or storage of length 0.
+    pub fn is_empty(&self) -> bool {
+        self.grouped == 0
+    }
+
+    /// The number of declarations grouped.
+    pub fn grouped(&self) -> usize {
+        self.grouped
+    }
+
+    /// The number of declarations the storage had no slot for, at the end of the list; 0
+    /// when it held them all.
+    pub fn ungrouped(&self) -> usize {
+        self.ungrouped
+    }
+
+    /// The rule the list was grouped by.
+    pub fn rule(&self) -> MatchKind {
+        self.rule
+    }
+}
+
+impl<'g, 'a, I, S> IntoIterator for &'g ModeGroups<I, S>
+where
+    I: Iterator<Item = &'a VideoMode> + Clone,
+    S: AsRef<[GroupSlot]>,
+{
+    type Item = ModeGroup<'g, 'a, I>;
+    type IntoIter = Groups<'g, I>;
+
+    fn into_iter(self) -> Groups<'g, I> {
+        self.iter()
+    }
+}
+
+/// The groups of a [`ModeGroups`], in the order of their leaders.
+#[derive(Debug, Clone)]
+pub struct Groups<'g, I> {
+    positions: core::iter::Enumerate<core::iter::Take<I>>,
+    modes: I,
+    slots: &'g [GroupSlot],
+}
+
+impl<'g, 'a, I> Iterator for Groups<'g, I>
+where
+    I: Iterator<Item = &'a VideoMode> + Clone,
+{
+    type Item = ModeGroup<'g, 'a, I>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let slots = self.slots;
+        let (position, leader) = self.positions.find(|&(i, _)| slots[i].leads(i))?;
+        Some(ModeGroup {
+            modes: self.modes.clone(),
+            slots,
+            position,
+            leader,
+        })
+    }
+}
+
+/// One group: a leader and the declarations that joined it.
+#[derive(Debug, Clone)]
+pub struct ModeGroup<'g, 'a, I> {
+    modes: I,
+    slots: &'g [GroupSlot],
+    position: usize,
+    leader: &'a VideoMode,
+}
+
+impl<'a, I> ModeGroup<'_, 'a, I>
+where
+    I: Iterator<Item = &'a VideoMode> + Clone,
+{
+    /// The declaration that started the group: its first member in the list.
+    pub fn leader(&self) -> &'a VideoMode {
+        self.leader
+    }
+
+    /// The leader's position in the list, counting from 0.
+    pub fn position(&self) -> usize {
+        self.position
+    }
+
+    /// The members, the leader first, in the list's order.
+    pub fn members(&self) -> impl Iterator<Item = &'a VideoMode> + Clone {
+        let (slots, leader) = (self.slots, self.position);
+        self.modes
+            .clone()
+            .take(slots.len())
+            .enumerate()
+            .skip(leader)
+            .filter(move |&(i, _)| usize::from(slots[i].0) == leader)
+            .map(|(_, mode)| mode)
+    }
+
+    /// The number of members, at least 1.
+    pub fn len(&self) -> usize {
+        self.members().count()
+    }
+
+    /// Always `false`: a group has its leader. For symmetry with [`len`][Self::len].
+    pub fn is_empty(&self) -> bool {
+        false
+    }
+
+    /// The member that represents the group under `order`: the first one it ranks first,
+    /// so under [`ListOrder`] the leader. A caller passing the result on records
+    /// `order.kind()` with it.
+    pub fn representative<O: ModeOrder + ?Sized>(&self, order: &O) -> &'a VideoMode {
+        self.members().fold(self.leader, |best, mode| {
+            if order.cmp(mode, best) == Ordering::Less {
+                mode
+            } else {
+                best
+            }
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1019,6 +1267,227 @@ mod tests {
             }
         }
         assert!(pairs > 10_000);
+    }
+
+    /// 1080p60 known only by size, scan and rate.
+    fn size_only_1080p60() -> VideoMode {
+        VideoMode::new(1920, 1080, 60u32, false)
+    }
+
+    /// VIC 16's timing at 59.94 Hz, as a DTD.
+    fn vic16_ntsc() -> VideoMode {
+        let mut m = vic16_dtd();
+        m.refresh_rate = Some(crate::RefreshRate::fractional(60_000, 1001));
+        m.pixel_clock_khz = Some(148_352);
+        m
+    }
+
+    /// The position of `mode` in `list`, by address.
+    fn at(list: &[VideoMode], mode: &VideoMode) -> usize {
+        list.iter()
+            .position(|m| core::ptr::eq(m, mode))
+            .expect("a member of the list")
+    }
+
+    #[test]
+    fn group_modes_follows_the_leader_rule() {
+        let list = [
+            vic16_dtd(),
+            vic(4),
+            vic(16),
+            size_only_1080p60(),
+            vic16_ntsc(),
+        ];
+        let groups = group_modes(&list, &ExactTiming, [GroupSlot::EMPTY; 8]);
+        let mut found = [[usize::MAX; 3]; 3];
+        for (g, group) in groups.iter().enumerate() {
+            for (k, m) in group.members().enumerate() {
+                found[g][k] = at(&list, m);
+            }
+        }
+        let none = usize::MAX;
+        // The size-only declaration matches the 59.94 Hz DTD too, but joins the first
+        // leader it matches; the 59.94 Hz DTD matches no leader and leads its own.
+        assert_eq!(found, [[0, 2, 3], [1, none, none], [4, none, none]]);
+        assert_eq!(
+            (groups.len(), groups.grouped(), groups.ungrouped()),
+            (3, 5, 0)
+        );
+        assert_eq!(groups.rule(), MatchKind::ExactTiming);
+        let positions = groups.iter().map(|g| g.position());
+        assert!(positions.eq([0, 1, 4]));
+        // Why the third group is apart from the first: the rule says, on the fly.
+        assert_eq!(
+            ExactTiming.differences(&list[0], &list[4]),
+            Some(TimingFields::REFRESH_RATE | TimingFields::PIXEL_CLOCK)
+        );
+    }
+
+    #[test]
+    fn group_modes_follows_the_lists_order() {
+        // The size-only declaration first: it leads, and both timings join it.
+        let list = [size_only_1080p60(), vic16_dtd(), vic16_ntsc()];
+        let groups = group_modes(&list, &ExactTiming, [GroupSlot::EMPTY; 3]);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups.iter().next().map(|g| g.len()), Some(3));
+    }
+
+    #[test]
+    fn a_groups_representative_is_its_first_member_under_an_order() {
+        let list = [vic(16), size_only_1080p60(), vic16_dtd()];
+        let groups = group_modes(&list, &ExactTiming, [GroupSlot::EMPTY; 3]);
+        let group = groups.iter().next().expect("one group");
+        assert_eq!(group.len(), 3);
+        assert_eq!(at(&list, group.representative(&ListOrder)), 0);
+        assert_eq!(at(&list, group.representative(&DetailOrder)), 2, "the DTD");
+        assert_eq!(
+            at(&list, group.representative(&EEdidOrder)),
+            2,
+            "a base DTD"
+        );
+        let fewest_details = |a: &VideoMode, b: &VideoMode| DetailOrder.cmp(a, b).reverse();
+        assert_eq!(at(&list, group.representative(&fewest_details)), 1);
+    }
+
+    #[test]
+    fn group_modes_groups_a_prefix_when_the_storage_is_short() {
+        let list = [vic(16), vic(4), vic16_dtd(), vic(4), vic(1)];
+        let groups = group_modes(&list, &ExactTiming, [GroupSlot::EMPTY; 3]);
+        assert_eq!((groups.grouped(), groups.ungrouped()), (3, 2));
+        let lens = groups.iter().map(|g| g.len());
+        assert!(
+            lens.eq([2, 1]),
+            "VIC 16 with its DTD, VIC 4; the rest not grouped"
+        );
+
+        let none = group_modes(&list, &ExactTiming, [GroupSlot::EMPTY; 0]);
+        assert!(none.is_empty());
+        assert_eq!((none.len(), none.ungrouped()), (0, 5));
+        let empty: [VideoMode; 0] = [];
+        assert!(group_modes(&empty, &ExactTiming, [GroupSlot::EMPTY; 4]).is_empty());
+    }
+
+    #[test]
+    fn group_modes_takes_any_storage() {
+        let list = [vic(16), vic16_dtd(), vic(4)];
+        let mut slots = [GroupSlot::default(); 3];
+        let borrowed = group_modes(list.iter(), &ExactTiming, &mut slots[..]);
+        assert_eq!(borrowed.len(), 2);
+        #[cfg(feature = "alloc")]
+        {
+            let owned = group_modes(&list, &ExactTiming, alloc::vec![GroupSlot::EMPTY; 3]);
+            assert_eq!(owned.len(), 2);
+        }
+        // A closure as the rule is recorded as a custom one.
+        let by_size = |a: &VideoMode, b: &VideoMode| (a.width != b.width).then_some(());
+        let custom = group_modes(&list, &by_size, [GroupSlot::EMPTY; 3]);
+        assert_eq!(custom.rule(), MatchKind::Custom(None));
+        assert_eq!(custom.len(), 2);
+        for group in &custom {
+            assert_ne!(group.len(), 0, "a group has its leader");
+        }
+    }
+
+    /// A deterministic list of `N` declarations from `seed`: table modes, their DTD twins,
+    /// size-only twins, 59.94 Hz variants and a changed porch, so lists hold duplicates,
+    /// near-duplicates and declarations without a timing.
+    fn generated<const N: usize>(seed: u32) -> [VideoMode; N] {
+        let mut state = seed.wrapping_mul(2_654_435_761).max(1);
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state
+        };
+        core::array::from_fn(|_| {
+            let base = vic([1, 2, 3, 4, 5, 16, 19, 31][next() as usize % 8]);
+            match next() % 5 {
+                0 => base,
+                1 => {
+                    let mut m = base.clone();
+                    m.source = None;
+                    m
+                }
+                2 => VideoMode::new(base.width, base.height, 60u32, false).with_scan(base.scan),
+                3 => {
+                    let mut m = base.clone();
+                    m.refresh_rate = Some(crate::RefreshRate::fractional(60_000, 1001));
+                    m
+                }
+                _ => {
+                    let mut m = base.clone();
+                    m.h_front_porch += 1;
+                    m
+                }
+            }
+        })
+    }
+
+    fn check_grouping<M: ModeMatch>(list: &[VideoMode; 20], rule: &M) {
+        let groups = group_modes(list, rule, [GroupSlot::EMPTY; 20]);
+        assert_eq!((groups.grouped(), groups.ungrouped()), (20, 0));
+        let mut leader_of = [usize::MAX; 20];
+        let mut leaders = [usize::MAX; 20];
+        let mut count = 0;
+        for group in &groups {
+            let leader = at(list, group.leader());
+            assert_eq!(group.position(), leader);
+            assert_eq!(
+                group.members().next().map(|m| at(list, m)),
+                Some(leader),
+                "leader first"
+            );
+            for earlier in &leaders[..count] {
+                assert!(
+                    !rule.same(&list[*earlier], group.leader()),
+                    "leaders never match"
+                );
+            }
+            leaders[count] = leader;
+            count += 1;
+            for m in group.members() {
+                let i = at(list, m);
+                assert_eq!(leader_of[i], usize::MAX, "in exactly one group");
+                assert!(rule.same(group.leader(), m), "members match their leader");
+                leader_of[i] = leader;
+            }
+            // The representative is a member no other member ranks before.
+            for order in [&EEdidOrder as &dyn ModeOrder, &DetailOrder, &ListOrder] {
+                let rep = group.representative(order);
+                assert!(group.members().any(|m| core::ptr::eq(m, rep)));
+                assert!(group.members().all(|m| order.cmp(m, rep) != Ordering::Less));
+            }
+            assert!(core::ptr::eq(
+                group.representative(&ListOrder),
+                group.leader()
+            ));
+        }
+        assert!(leader_of.iter().all(|l| *l != usize::MAX), "a partition");
+        assert_eq!(groups.len(), count);
+
+        // Prefix stability: grouping the first k is the whole grouping restricted to them.
+        for k in 0..=20 {
+            let mut slots = [GroupSlot::EMPTY; 20];
+            let prefix = group_modes(list, rule, &mut slots[..k]);
+            assert_eq!((prefix.grouped(), prefix.ungrouped()), (k, 20 - k));
+            for group in &prefix {
+                for m in group.members() {
+                    assert_eq!(leader_of[at(list, m)], group.position(), "k = {k}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn group_modes_holds_its_properties_on_generated_lists() {
+        // Within 300 pixels of width: deliberately not transitive.
+        let near_width =
+            |a: &VideoMode, b: &VideoMode| (a.width.abs_diff(b.width) > 300).then_some(());
+        for seed in 0..300 {
+            let list: [VideoMode; 20] = generated(seed);
+            check_grouping(&list, &ExactTiming);
+            check_grouping(&list, &near_width);
+        }
     }
 
     #[test]

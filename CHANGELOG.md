@@ -66,6 +66,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   where a declaration was read (`source`, the readings, `cvt_algorithm`,
   `ntsc_fractional_refresh`, `y420`) is not compared, so VIC 2 and VIC 3 are one mode.
   Chosen as the least judgement, not yet surveyed.
+- **`group_modes`, grouping a list of modes** (`mode_list`): by a `ModeMatch`, in one
+  O(n²) pass, without allocating. The leader rule: a declaration that matches no earlier
+  leader leads a new group, every other joins the first leader it matches, so the rule
+  need not be transitive. The caller owns the storage, one opaque `GroupSlot` per
+  declaration (`[GroupSlot::EMPTY; N]`, a `Vec` or `&mut [GroupSlot]`); a list longer than
+  it is grouped up to the storage's length and the rest counted by `ungrouped()`, a correct
+  grouping of that prefix. `ModeGroups` records the rule's `MatchKind`; each `ModeGroup`
+  has its `leader()`, `position()`, `members()`, `len()` and `representative(&order)`.
 - **`OrderKind` and `MatchKind`, which order or rule was used** (`mode_list`): `kind()` on
   `ModeOrder` and `ModeMatch` names the policy for a result or a trace to record. The
   presets name themselves; a caller's type gives `Custom(Some(name))` with a `PolicyName`
