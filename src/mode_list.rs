@@ -8,6 +8,129 @@ use core::cmp::Ordering;
 
 use crate::{ModeSource, VideoMode};
 
+/// A caller's name for an order or a match rule of its own: 1 to 16 printable ASCII
+/// characters, stored inline, so it is recorded in every build.
+///
+/// It is what tells two custom policies apart where a result or a trace records which one
+/// was used ([`OrderKind::Custom`], [`MatchKind::Custom`]). Unique names are the caller's
+/// concern; a name never stands for a preset, whose kinds are variants of their own.
+/// Serialized as a string.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PolicyName {
+    len: u8,
+    bytes: [u8; PolicyName::MAX_LEN],
+}
+
+impl PolicyName {
+    /// The longest name, in bytes.
+    pub const MAX_LEN: usize = 16;
+
+    /// The name, or `None` when it is empty, longer than [`MAX_LEN`][Self::MAX_LEN] or not
+    /// printable ASCII (`' '` to `'~'`).
+    pub const fn try_new(name: &str) -> Option<Self> {
+        let src = name.as_bytes();
+        if src.is_empty() || src.len() > Self::MAX_LEN {
+            return None;
+        }
+        let mut bytes = [0; Self::MAX_LEN];
+        let mut i = 0;
+        while i < src.len() {
+            if !matches!(src[i], b' '..=b'~') {
+                return None;
+            }
+            bytes[i] = src[i];
+            i += 1;
+        }
+        Some(Self {
+            len: src.len() as u8,
+            bytes,
+        })
+    }
+
+    /// The name, for constants: `const NAME: PolicyName = PolicyName::new("hdmi-first");`
+    /// fails to compile when the name is not valid.
+    ///
+    /// # Panics
+    ///
+    /// When called at run time with a name [`try_new`][Self::try_new] rejects.
+    pub const fn new(name: &str) -> Self {
+        match Self::try_new(name) {
+            Some(name) => name,
+            None => panic!("a PolicyName is 1 to 16 printable ASCII characters"),
+        }
+    }
+
+    /// The name as text.
+    pub fn as_str(&self) -> &str {
+        // Printable ASCII by construction, so always UTF-8.
+        core::str::from_utf8(&self.bytes[..usize::from(self.len)]).unwrap_or_default()
+    }
+}
+
+impl core::fmt::Debug for PolicyName {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::Debug::fmt(self.as_str(), f)
+    }
+}
+
+impl core::fmt::Display for PolicyName {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[cfg(feature = "serde")]
+impl serde::Serialize for PolicyName {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for PolicyName {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl serde::de::Visitor<'_> for Visitor {
+            type Value = PolicyName;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("1 to 16 printable ASCII characters")
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<PolicyName, E> {
+                PolicyName::try_new(v)
+                    .ok_or_else(|| E::invalid_value(serde::de::Unexpected::Str(v), &self))
+            }
+        }
+        deserializer.deserialize_str(Visitor)
+    }
+}
+
+/// Which [`ModeOrder`] a list was kept or a representative chosen by, for a result or a
+/// trace to record.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum OrderKind {
+    /// [`ListOrder`].
+    List,
+    /// [`EEdidOrder`].
+    EEdid,
+    /// [`DetailOrder`].
+    Detail,
+    /// A caller's order, by the name it gives; `None` for one that gives none (a closure).
+    Custom(Option<PolicyName>),
+}
+
+/// Which [`ModeMatch`] a list was grouped by, for a result or a trace to record.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum MatchKind {
+    /// [`ExactTiming`].
+    ExactTiming,
+    /// A caller's rule, by the name it gives; `None` for one that gives none (a closure).
+    Custom(Option<PolicyName>),
+}
+
 /// Ranks two modes: the order a list of modes is kept in.
 ///
 /// An order ranks, it does not sort: modes it ranks [`Equal`][Ordering::Equal] keep the order
@@ -28,6 +151,13 @@ use crate::{ModeSource, VideoMode};
 pub trait ModeOrder {
     /// How `a` ranks against `b`: [`Less`][Ordering::Less] when `a` comes first.
     fn cmp(&self, a: &VideoMode, b: &VideoMode) -> Ordering;
+
+    /// Which order this is, for a result or a trace to record. The presets name
+    /// themselves; a caller's type returns `OrderKind::Custom(Some(name))` to be told apart
+    /// from its other orders. The default, which closures get, is `Custom(None)`.
+    fn kind(&self) -> OrderKind {
+        OrderKind::Custom(None)
+    }
 }
 
 impl<F> ModeOrder for F
@@ -70,6 +200,10 @@ impl ModeOrder for ListOrder {
     fn cmp(&self, _: &VideoMode, _: &VideoMode) -> Ordering {
         Ordering::Equal
     }
+
+    fn kind(&self) -> OrderKind {
+        OrderKind::List
+    }
 }
 
 /// E-EDID A.2 §5, Table 5.1, "Timing Information Priority Order", by each mode's
@@ -108,6 +242,10 @@ impl ModeOrder for EEdidOrder {
     fn cmp(&self, a: &VideoMode, b: &VideoMode) -> Ordering {
         Self::category(a).cmp(&Self::category(b))
     }
+
+    fn kind(&self) -> OrderKind {
+        OrderKind::EEdid
+    }
 }
 
 /// The declaration that says most about the timing first: a DTD, then a mode with a timing
@@ -134,6 +272,10 @@ impl ModeOrder for DetailOrder {
     fn cmp(&self, a: &VideoMode, b: &VideoMode) -> Ordering {
         Self::key(a).cmp(&Self::key(b))
     }
+
+    fn kind(&self) -> OrderKind {
+        OrderKind::Detail
+    }
 }
 
 /// Whether two declarations are one mode: the rule a list of modes is grouped by.
@@ -146,6 +288,13 @@ impl ModeOrder for DetailOrder {
 pub trait ModeMatch {
     /// Whether `a` and `b` declare one mode.
     fn same(&self, a: &VideoMode, b: &VideoMode) -> bool;
+
+    /// Which rule this is, for a result or a trace to record. [`ExactTiming`] names itself;
+    /// a caller's type returns `MatchKind::Custom(Some(name))` to be told apart from its
+    /// other rules. The default, which closures get, is `Custom(None)`.
+    fn kind(&self) -> MatchKind {
+        MatchKind::Custom(None)
+    }
 }
 
 impl<F> ModeMatch for F
@@ -261,6 +410,10 @@ impl ModeMatch for ExactTiming {
             && Self::agree(*sync, b.sync)
             && Self::agree(*pixel_clock_khz, b.pixel_clock_khz)
             && Self::agree(*type_ix_stereo, b.type_ix_stereo)
+    }
+
+    fn kind(&self) -> MatchKind {
+        MatchKind::ExactTiming
     }
 }
 
@@ -517,6 +670,98 @@ mod tests {
         dtd.source = None;
         assert!(ExactTiming.same(&vic(5), &dtd));
         assert!(!ExactTiming.same(&vic(5), &vic(16)));
+    }
+
+    #[test]
+    fn policy_names_take_1_to_16_printable_ascii_characters() {
+        const NAME: PolicyName = PolicyName::new("hdmi-first");
+        assert_eq!(NAME.as_str(), "hdmi-first");
+        extern crate std;
+        assert_eq!(std::format!("{NAME}"), "hdmi-first");
+        assert_eq!(std::format!("{NAME:?}"), "\"hdmi-first\"");
+        assert_eq!(
+            PolicyName::try_new("0123456789abcdef").map(|n| n.as_str().len()),
+            Some(16)
+        );
+        for bad in ["", "0123456789abcdefg", "tab\there", "café"] {
+            assert_eq!(PolicyName::try_new(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "1 to 16 printable ASCII")]
+    fn policy_name_new_panics_at_run_time_on_a_bad_name() {
+        let long = core::hint::black_box("0123456789abcdefg");
+        let _ = PolicyName::new(long);
+    }
+
+    #[test]
+    fn presets_name_themselves_and_closures_are_custom() {
+        assert_eq!(ListOrder.kind(), OrderKind::List);
+        assert_eq!(EEdidOrder.kind(), OrderKind::EEdid);
+        assert_eq!(DetailOrder.kind(), OrderKind::Detail);
+        assert_eq!(ExactTiming.kind(), MatchKind::ExactTiming);
+        let order = |_: &VideoMode, _: &VideoMode| Ordering::Equal;
+        assert_eq!(order.kind(), OrderKind::Custom(None));
+        let rule = |_: &VideoMode, _: &VideoMode| true;
+        assert_eq!(rule.kind(), MatchKind::Custom(None));
+    }
+
+    #[test]
+    fn a_callers_types_tell_their_policies_apart() {
+        struct ByWidth;
+        impl ModeOrder for ByWidth {
+            fn cmp(&self, a: &VideoMode, b: &VideoMode) -> Ordering {
+                b.width.cmp(&a.width)
+            }
+            fn kind(&self) -> OrderKind {
+                OrderKind::Custom(Some(PolicyName::new("widest-first")))
+            }
+        }
+        struct SameSize;
+        impl ModeMatch for SameSize {
+            fn same(&self, a: &VideoMode, b: &VideoMode) -> bool {
+                (a.width, a.height) == (b.width, b.height)
+            }
+            fn kind(&self) -> MatchKind {
+                MatchKind::Custom(Some(PolicyName::new("same-size")))
+            }
+        }
+        assert_eq!(
+            ByWidth.kind(),
+            OrderKind::Custom(Some(PolicyName::new("widest-first")))
+        );
+        assert_ne!(ByWidth.kind(), OrderKind::Custom(None));
+        assert_eq!(
+            SameSize.kind(),
+            MatchKind::Custom(Some(PolicyName::new("same-size")))
+        );
+        // Still usable where an order or a rule is taken.
+        assert!(SameSize.same(&vic(2), &vic(3)));
+        let mut modes = [vic(1), vic(16)];
+        sort_modes(&mut modes, &ByWidth);
+        assert_eq!(modes[0].width, 1920);
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn kinds_serialize_with_the_name_as_a_string() {
+        let custom = OrderKind::Custom(Some(PolicyName::new("hdmi-first")));
+        let cases = [
+            (custom, r#"{"Custom":"hdmi-first"}"#),
+            (OrderKind::Custom(None), r#"{"Custom":null}"#),
+            (OrderKind::EEdid, r#""EEdid""#),
+        ];
+        for (kind, json) in cases {
+            assert_eq!(serde_json::to_string(&kind).unwrap(), json);
+            assert_eq!(serde_json::from_str::<OrderKind>(json).unwrap(), kind);
+        }
+        assert_eq!(
+            serde_json::to_string(&MatchKind::ExactTiming).unwrap(),
+            r#""ExactTiming""#
+        );
+        assert!(serde_json::from_str::<PolicyName>(r#""""#).is_err());
+        assert!(serde_json::from_str::<PolicyName>(r#""0123456789abcdefg""#).is_err());
     }
 
     #[test]

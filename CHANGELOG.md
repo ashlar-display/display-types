@@ -62,6 +62,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   where a declaration was read (`source`, the readings, `cvt_algorithm`,
   `ntsc_fractional_refresh`, `y420`) is not compared, so VIC 2 and VIC 3 are one mode.
   Chosen as the least judgement, not yet surveyed.
+- **`OrderKind` and `MatchKind`, which order or rule was used** (`mode_list`): `kind()` on
+  `ModeOrder` and `ModeMatch` names the policy for a result or a trace to record. The
+  presets name themselves; a caller's type gives `Custom(Some(name))` with a `PolicyName`
+  (1 to 16 printable ASCII characters, stored inline, serialized as a string, checked at
+  compile time in a `const`) to tell its policies apart; closures are `Custom(None)`.
 - **`Display` on `ModeSource`** and the parts it prints (the code newtypes, `TimingCode`,
   `CvtRate`, `DisplayIdTiming`): text for people, after edid-decode's wording and counting
   from 1 (`block 0, DTD 1`, `block 1, SVD 4 (VIC 16)`, `block 0, established timing 23h bit
