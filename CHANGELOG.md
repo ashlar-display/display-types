@@ -48,7 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (`CvtRates::from_byte`), `timings()` / `rates()` and `CvtRates::preferred_rate_hz()`.
 - **`ModeOrder`, the order a list of modes is kept in** (`mode_list`): a trait ranking two
   modes, ties keeping the list's order, with closures as orders and three presets. The
-  presets assume a list in address order, as piaf gives it. `ListOrder` ranks every pair
+  presets assume a list in address order, as piaf gives it; `sort_modes` sorts a list by
+  an order stably, without allocating and without panicking on an inconsistent order, so
+  any order can be derived from piaf's list in every build. `ListOrder` ranks every pair
   equal (the default). `EEdidOrder` follows E-EDID A.2
   Table 5.1 by each mode's source: base DTDs, extension DTDs, CVT 3-byte codes, standard
   timings, established timings, then the kinds the table does not place. `DetailOrder` puts

@@ -18,7 +18,8 @@ use crate::{ModeSource, VideoMode};
 /// piaf does. A [`ModeSource`] cannot restore address order by itself: it orders blocks, but
 /// not, for example, a base-block DTD against a display descriptor, since a DTD's `index`
 /// counts timing descriptors only. For a list in another order the presets keep that
-/// order within their ranks.
+/// order within their ranks. To have a list in another order with address order inside its
+/// ranks, sort a copy of piaf's list with [`sort_modes`].
 ///
 /// A `cmp` that is not a consistent total order gives a deterministic but unspecified order;
 /// code that stores by a `ModeOrder` must not panic on it. Closures
@@ -35,6 +36,26 @@ where
 {
     fn cmp(&self, a: &VideoMode, b: &VideoMode) -> Ordering {
         self(a, b)
+    }
+}
+
+/// Sorts `modes` by `order`, stably: modes it ranks equal keep their order in the slice.
+///
+/// So a list in address order (piaf's, under the default [`ListOrder`]) sorted by any order
+/// gives that order with address order inside its ranks; this is how to derive another
+/// order from piaf's list in every build, since `core` has no stable sort of its own.
+///
+/// Allocation-free, and it never panics: an `order` that is not a consistent total order
+/// gives a deterministic but unspecified permutation of `modes`. An insertion sort, so
+/// quadratic in comparisons, which suits the tens of modes an EDID declares.
+pub fn sort_modes(modes: &mut [VideoMode], order: &impl ModeOrder) {
+    for i in 1..modes.len() {
+        // Move `modes[i]` before the run of modes that rank strictly after it.
+        let mut j = i;
+        while j > 0 && order.cmp(&modes[j - 1], &modes[i]) == Ordering::Greater {
+            j -= 1;
+        }
+        modes[j..=i].rotate_right(1);
     }
 }
 
@@ -216,6 +237,65 @@ mod tests {
         // DTDs (4, 7), then a timing with a source (3) before one without (2), then a source
         // without a timing (1, 6), then neither (0, 5).
         assert_eq!(sorted(&DetailOrder, &list), [4, 7, 3, 2, 1, 6, 0, 5]);
+    }
+
+    #[test]
+    fn sort_modes_derives_an_order_from_an_address_ordered_list() {
+        let m = in_address_order();
+        let mut modes = m.clone();
+        sort_modes(&mut modes, &EEdidOrder);
+        assert_eq!(modes, [2, 5, 7, 8, 4, 1, 0, 3, 6, 9].map(|i| m[i].clone()));
+        // Sorting again changes nothing, and `ListOrder` moves nothing.
+        let once = modes.clone();
+        sort_modes(&mut modes, &EEdidOrder);
+        assert_eq!(modes, once);
+        sort_modes(&mut modes, &ListOrder);
+        assert_eq!(modes, once);
+    }
+
+    #[test]
+    fn sort_modes_takes_empty_and_single_lists() {
+        sort_modes(&mut [], &EEdidOrder);
+        let mut one = [dtd(0, DtdArea::Descriptors, 0)];
+        sort_modes(&mut one, &EEdidOrder);
+        assert_eq!(one, [dtd(0, DtdArea::Descriptors, 0)]);
+    }
+
+    #[test]
+    fn sort_modes_survives_an_inconsistent_order() {
+        let m = in_address_order();
+        // Not an order at all: "a after b" for every pair, both ways round.
+        let always_greater = |_: &VideoMode, _: &VideoMode| Ordering::Greater;
+        // Cyclic, by block modulo 3: 0 before 1, 1 before 2, and 2 before 0 (blocks 0 to 3
+        // in the list, so the cycle is there).
+        let cyclic = |a: &VideoMode, b: &VideoMode| {
+            let key = |v: &VideoMode| v.source.and_then(|s| s.block()).unwrap_or(0) % 3;
+            let (ka, kb) = (key(a), key(b));
+            if ka == kb {
+                Ordering::Equal
+            } else if (ka + 1) % 3 == kb {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            }
+        };
+        let mut first = m.clone();
+        sort_modes(&mut first, &always_greater);
+        let mut second = m.clone();
+        sort_modes(&mut second, &always_greater);
+        assert_eq!(first, second, "deterministic");
+        // A permutation: every mode is still there once (they are all distinct).
+        assert!(
+            m.iter()
+                .all(|x| first.iter().filter(|y| *y == x).count() == 1)
+        );
+
+        let mut cyc = m.clone();
+        sort_modes(&mut cyc, &cyclic);
+        assert!(
+            m.iter()
+                .all(|x| cyc.iter().filter(|y| *y == x).count() == 1)
+        );
     }
 
     #[test]
