@@ -46,6 +46,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Flags types `EstablishedTimings`, `EstablishedIiiTimings` and `CvtRates`**: the bytes
     as read, every bit named, reserved and manufacturer bits included, with `from_bytes`
     (`CvtRates::from_byte`), `timings()` / `rates()` and `CvtRates::preferred_rate_hz()`.
+- **`Display` on `ModeSource`** and the parts it prints (the code newtypes, `TimingCode`,
+  `CvtRate`, `DisplayIdTiming`): text for people, after edid-decode's wording and counting
+  from 1 (`block 0, DTD 1`, `block 1, SVD 4 (VIC 16)`, `block 0, established timing 23h bit
+  5 (DMT 0x04)`). The text is not covered by semver; the `serde` form is.
 
 ### Fixed
 

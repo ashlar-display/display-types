@@ -1015,6 +1015,176 @@ impl TimingCode {
     }
 }
 
+// `Display`: text for people, lower case without a full stop. Not covered by semver, unlike
+// the `serde` form. Numbering counts from 1, as edid-decode does; the fields count from 0.
+
+/// `DMT 0x52`, in hex as edid-decode writes DMT IDs.
+impl core::fmt::Display for DmtId {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "DMT {:#04x}", self.get())
+    }
+}
+
+/// `VIC 16`.
+impl core::fmt::Display for Vic {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "VIC {}", self.get())
+    }
+}
+
+/// `HDMI VIC 1`.
+impl core::fmt::Display for HdmiVic {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "HDMI VIC {}", self.get())
+    }
+}
+
+/// The code's own `Display`: `DMT 0x52`, `VIC 16`, `HDMI VIC 1`.
+impl core::fmt::Display for TimingCode {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Dmt(code) => code.fmt(f),
+            Self::Vic(code) => code.fmt(f),
+            Self::HdmiVic(code) => code.fmt(f),
+        }
+    }
+}
+
+/// `60 Hz`, `60 Hz reduced blanking`.
+impl core::fmt::Display for CvtRate {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::At50 => "50 Hz",
+            Self::At60 => "60 Hz",
+            Self::At75 => "75 Hz",
+            Self::At85 => "85 Hz",
+            Self::At60Rb => "60 Hz reduced blanking",
+        })
+    }
+}
+
+/// The type as DisplayID names it: `Type VII`, `VESA Timing Standard`.
+impl core::fmt::Display for DisplayIdTiming {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::TypeI => "Type I",
+            Self::TypeII => "Type II",
+            Self::TypeIII => "Type III",
+            Self::TypeIV => "Type IV",
+            Self::TypeV => "Type V",
+            Self::TypeVI => "Type VI",
+            Self::TypeVII => "Type VII",
+            Self::TypeVIII => "Type VIII",
+            Self::TypeIX => "Type IX",
+            Self::TypeX => "Type X",
+            Self::VesaTimings => "VESA Timing Standard",
+            Self::CtaTimings => "CEA Timing Standard",
+        })
+    }
+}
+
+/// Names the declaration for a person, after edid-decode's wording where it has one:
+/// `block 0, DTD 1`. Numbers count from 1 (`slot` 1 is `descriptor 2`, `index` 0 is
+/// `DTD 1`); a bit is named by its address (`established timing 23h bit 5`), and a code
+/// the declaration carries follows in brackets (`(DMT 0x04)`, `(VIC 16)`).
+///
+/// An SVD's number is its position in the EDID's one list of SVDs, as `index` is, not its
+/// position in the block. The text is not covered by semver; the `serde` form is.
+impl core::fmt::Display for ModeSource {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        /// `place` before a kind's name: `block 0, descriptor 2, ` or `block 2, VTB-EXT `.
+        fn place(f: &mut core::fmt::Formatter<'_>, place: DescriptorPlace) -> core::fmt::Result {
+            match place {
+                DescriptorPlace::Descriptor { slot } => {
+                    write!(f, "block 0, descriptor {}, ", u16::from(slot) + 1)
+                }
+                DescriptorPlace::VtbExt { block } => write!(f, "block {block}, VTB-EXT "),
+            }
+        }
+        /// ` (DMT 0x04)` when there is a code.
+        fn code(
+            f: &mut core::fmt::Formatter<'_>,
+            code: Option<impl core::fmt::Display>,
+        ) -> core::fmt::Result {
+            match code {
+                Some(code) => write!(f, " ({code})"),
+                None => Ok(()),
+            }
+        }
+        let n = |index: u8| u16::from(index) + 1;
+        match *self {
+            Self::Established { timing } => {
+                let (byte, bit) = timing.address();
+                write!(f, "block 0, established timing {byte:02X}h bit {bit}")?;
+                code(f, timing.dmt_id())
+            }
+            Self::EstablishedIii { slot, timing } => {
+                let (byte, bit) = timing.address();
+                write!(
+                    f,
+                    "block 0, descriptor {}, established timing III byte {byte} bit {bit}",
+                    n(slot)
+                )?;
+                code(f, Some(timing.dmt_id()))
+            }
+            Self::Standard {
+                place: p,
+                index,
+                dmt_id,
+            } => {
+                match p {
+                    None => f.write_str("block 0, ")?,
+                    Some(p) => place(f, p)?,
+                }
+                write!(f, "standard timing {}", n(index))?;
+                code(f, dmt_id)
+            }
+            Self::Cvt3Byte {
+                place: p,
+                index,
+                rate,
+            } => {
+                place(f, p)?;
+                write!(f, "CVT code {} at {rate}", n(index))
+            }
+            Self::Dtd { block, area, index } => match area {
+                DtdArea::Descriptors => write!(f, "block {block}, DTD {}", n(index)),
+                DtdArea::VtbExt => write!(f, "block {block}, VTB-EXT DTD {}", n(index)),
+            },
+            Self::Svd { block, index, vic } => {
+                write!(f, "block {block}, SVD {} ({vic})", n(index))
+            }
+            Self::Y420Vdb { block, index, vic } => {
+                write!(f, "block {block}, Y420 VDB entry {} ({vic})", n(index))
+            }
+            Self::DisplayId {
+                block,
+                container,
+                timing,
+                index,
+                code: c,
+            } => {
+                let carrier = match container {
+                    DisplayIdContainer::Section => "",
+                    DisplayIdContainer::CtaDataBlock => "CTA data block ",
+                };
+                write!(
+                    f,
+                    "block {block}, {carrier}DisplayID {timing} timing {}",
+                    n(index)
+                )?;
+                code(f, c)
+            }
+            Self::Table(c) => write!(f, "table ({c})"),
+            Self::Extension { block, tag, index } => write!(
+                f,
+                "block {block}, extension tag {tag:#04x}, declaration {}",
+                n(index)
+            ),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1453,6 +1623,156 @@ mod tests {
         assert_eq!(
             (ext.vic(), ext.dmt_id(), ext.hdmi_vic(), ext.block()),
             (None, None, None, Some(4))
+        );
+    }
+
+    #[test]
+    fn display_names_each_declaration() {
+        extern crate std;
+        use std::string::ToString;
+        let cases: [(ModeSource, &str); 17] = [
+            (
+                ModeSource::Established {
+                    timing: EstablishedTiming::M640x480At60,
+                },
+                "block 0, established timing 23h bit 5 (DMT 0x04)",
+            ),
+            (
+                ModeSource::Established {
+                    timing: EstablishedTiming::M1152x870At75,
+                },
+                "block 0, established timing 25h bit 7",
+            ),
+            (
+                ModeSource::EstablishedIii {
+                    slot: 1,
+                    timing: EstablishedIiiTiming::M640x350At85,
+                },
+                "block 0, descriptor 2, established timing III byte 6 bit 7 (DMT 0x01)",
+            ),
+            (
+                ModeSource::Standard {
+                    place: None,
+                    index: 7,
+                    dmt_id: Some(DmtId::new(0x23)),
+                },
+                "block 0, standard timing 8 (DMT 0x23)",
+            ),
+            (
+                ModeSource::Standard {
+                    place: Some(DescriptorPlace::Descriptor { slot: 1 }),
+                    index: 2,
+                    dmt_id: None,
+                },
+                "block 0, descriptor 2, standard timing 3",
+            ),
+            (
+                ModeSource::Standard {
+                    place: Some(DescriptorPlace::VtbExt { block: 2 }),
+                    index: 0,
+                    dmt_id: None,
+                },
+                "block 2, VTB-EXT standard timing 1",
+            ),
+            (
+                ModeSource::Cvt3Byte {
+                    place: DescriptorPlace::Descriptor { slot: 1 },
+                    index: 0,
+                    rate: CvtRate::At60Rb,
+                },
+                "block 0, descriptor 2, CVT code 1 at 60 Hz reduced blanking",
+            ),
+            (
+                ModeSource::Cvt3Byte {
+                    place: DescriptorPlace::VtbExt { block: 2 },
+                    index: 0,
+                    rate: CvtRate::At50,
+                },
+                "block 2, VTB-EXT CVT code 1 at 50 Hz",
+            ),
+            (
+                ModeSource::Dtd {
+                    block: 0,
+                    area: DtdArea::Descriptors,
+                    index: 0,
+                },
+                "block 0, DTD 1",
+            ),
+            (
+                ModeSource::Dtd {
+                    block: 2,
+                    area: DtdArea::VtbExt,
+                    index: 0,
+                },
+                "block 2, VTB-EXT DTD 1",
+            ),
+            (
+                ModeSource::Svd {
+                    block: 1,
+                    index: 3,
+                    vic: Vic::new(16),
+                },
+                "block 1, SVD 4 (VIC 16)",
+            ),
+            (
+                ModeSource::Y420Vdb {
+                    block: 1,
+                    index: 0,
+                    vic: Vic::new(97),
+                },
+                "block 1, Y420 VDB entry 1 (VIC 97)",
+            ),
+            (
+                ModeSource::DisplayId {
+                    block: 1,
+                    container: DisplayIdContainer::Section,
+                    timing: DisplayIdTiming::TypeVIII,
+                    index: 0,
+                    code: Some(TimingCode::Vic(Vic::new(118))),
+                },
+                "block 1, DisplayID Type VIII timing 1 (VIC 118)",
+            ),
+            (
+                ModeSource::DisplayId {
+                    block: 1,
+                    container: DisplayIdContainer::CtaDataBlock,
+                    timing: DisplayIdTiming::TypeVII,
+                    index: 0,
+                    code: None,
+                },
+                "block 1, CTA data block DisplayID Type VII timing 1",
+            ),
+            (
+                ModeSource::Table(TimingCode::Dmt(DmtId::new(0x52))),
+                "table (DMT 0x52)",
+            ),
+            (
+                ModeSource::Table(TimingCode::HdmiVic(HdmiVic::new(1))),
+                "table (HDMI VIC 1)",
+            ),
+            (
+                ModeSource::Extension {
+                    block: 3,
+                    tag: 0x70,
+                    index: 2,
+                },
+                "block 3, extension tag 0x70, declaration 3",
+            ),
+        ];
+        for (source, text) in cases {
+            assert_eq!(source.to_string(), text);
+        }
+        // The top of each range: numbering past 255 does not wrap.
+        let last = ModeSource::Dtd {
+            block: 255,
+            area: DtdArea::Descriptors,
+            index: 255,
+        };
+        assert_eq!(last.to_string(), "block 255, DTD 256");
+        assert_eq!(DmtId::new(0x100).to_string(), "DMT 0x100");
+        assert_eq!(
+            DisplayIdTiming::VesaTimings.to_string(),
+            "VESA Timing Standard"
         );
     }
 
