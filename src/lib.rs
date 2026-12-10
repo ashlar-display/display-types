@@ -60,7 +60,7 @@ pub use timing::{
 
 /// Mode sources: the codes and named timings a declaration carries.
 pub mod mode_source;
-pub use mode_source::{DmtId, HdmiVic, Vic};
+pub use mode_source::{CvtRate, DmtId, EstablishedIiiTiming, EstablishedTiming, HdmiVic, Vic};
 
 /// Panel hardware characteristic types.
 pub mod panel;
