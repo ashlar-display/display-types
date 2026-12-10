@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The `serde` feature builds without `std`.** `serde` is taken with `default-features = false`,
+  and the `alloc` feature turns on `serde/alloc`; before, `--features serde` pulled in `std`
+  and failed on bare targets. CI builds `serde` for `thumbv7em-none-eabi`, with and without
+  `alloc`.
+
 ### Internal
 
 - **Release Prep calls the shared workflow in `ashlar-display/.github`** (pinned to v1.0.0),

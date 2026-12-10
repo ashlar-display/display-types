@@ -92,6 +92,12 @@ jobs:
       - name: Build (no_std)
         run: cargo build --locked --no-default-features --target thumbv7em-none-eabi
 
+      - name: Build (alloc, serde)
+        run: cargo build --locked --no-default-features --features alloc,serde --target thumbv7em-none-eabi
+
+      - name: Build (no_std, serde)
+        run: cargo build --locked --no-default-features --features serde --target thumbv7em-none-eabi
+
   # cargo-msrv reads the MSRV from Cargo.toml's rust-version and runs the checks on that
   # toolchain. Built from crates.io with --locked at a pinned version, not install-action:
   # it has no manifest for cargo-msrv and would fall back to an unpinned cargo-binstall
