@@ -1,0 +1,233 @@
+//! Ordering and grouping a list of modes.
+//!
+//! A parser lists every declaration of a mode, each with its [`ModeSource`]; which of them
+//! comes first, and which are one mode, is the caller's policy. [`ModeOrder`] ranks two
+//! modes, and the presets here are the orders a caller is likely to want.
+
+use core::cmp::Ordering;
+
+use crate::{ModeSource, VideoMode};
+
+/// Ranks two modes: the order a list of modes is kept in.
+///
+/// An order ranks, it does not sort: modes it ranks [`Equal`][Ordering::Equal] keep the order
+/// the list gives them, and [`ListOrder`] ranks every pair equal.
+///
+/// **The presets assume a list in address order** (lowest address first, as edid-decode
+/// prints), which is the order a parser that keeps that contract lists declarations in;
+/// piaf does. A [`ModeSource`] cannot restore address order by itself: it orders blocks, but
+/// not, for example, a base-block DTD against a display descriptor, since a DTD's `index`
+/// counts timing descriptors only. For a list in another order the presets keep that
+/// order within their ranks.
+///
+/// A `cmp` that is not a consistent total order gives a deterministic but unspecified order;
+/// code that stores by a `ModeOrder` must not panic on it. Closures
+/// `Fn(&VideoMode, &VideoMode) -> Ordering` are orders, and an order can hold state (a limit
+/// it ranks by).
+pub trait ModeOrder {
+    /// How `a` ranks against `b`: [`Less`][Ordering::Less] when `a` comes first.
+    fn cmp(&self, a: &VideoMode, b: &VideoMode) -> Ordering;
+}
+
+impl<F> ModeOrder for F
+where
+    F: Fn(&VideoMode, &VideoMode) -> Ordering,
+{
+    fn cmp(&self, a: &VideoMode, b: &VideoMode) -> Ordering {
+        self(a, b)
+    }
+}
+
+/// The list's own order: every pair ranks equal, so nothing moves.
+///
+/// For a list in address order (piaf's) that is address order: blocks by number, each in
+/// byte order, as edid-decode prints them. The default: it makes no judgement.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct ListOrder;
+
+impl ModeOrder for ListOrder {
+    fn cmp(&self, _: &VideoMode, _: &VideoMode) -> Ordering {
+        Ordering::Equal
+    }
+}
+
+/// E-EDID A.2 §5, Table 5.1, "Timing Information Priority Order", by each mode's
+/// [`ModeSource`]: base-block DTDs, then extension blocks' DTDs (CTA and VTB-EXT), CVT
+/// 3-byte codes, standard timings, and established timings I, II and III; the list's order
+/// within each, which for a list in address order is Table 5.1's (note 1: "in the order
+/// listed", lowest address first).
+///
+/// Table 5.1 lists the preferred timing first and the other base DTDs second. The preferred
+/// timing is the base block's first DTD, so in a list in address order the base DTDs already
+/// put it first.
+///
+/// Kinds Table 5.1 does not place (SVDs, Y420 VDB VICs, DisplayID timings, extension
+/// handlers' declarations, table lookups) and modes without a source come after its
+/// categories, in the list's order: this order ranks only what E-EDID ranks. Chosen, open to
+/// review: with a small fixed capacity it keeps established timings before SVDs, which an
+/// HDMI source may not want; it supplies its own order.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct EEdidOrder;
+
+impl EEdidOrder {
+    /// The mode's Table 5.1 category, 0 first.
+    fn category(mode: &VideoMode) -> u8 {
+        match mode.source {
+            Some(ModeSource::Dtd { block: 0, .. }) => 0,
+            Some(ModeSource::Dtd { .. }) => 1,
+            Some(ModeSource::Cvt3Byte { .. }) => 2,
+            Some(ModeSource::Standard { .. }) => 3,
+            Some(ModeSource::Established { .. } | ModeSource::EstablishedIii { .. }) => 4,
+            _ => 5,
+        }
+    }
+}
+
+impl ModeOrder for EEdidOrder {
+    fn cmp(&self, a: &VideoMode, b: &VideoMode) -> Ordering {
+        Self::category(a).cmp(&Self::category(b))
+    }
+}
+
+/// The declaration that says most about the timing first: a DTD, then a mode with a timing
+/// (a pixel clock), then a mode with a source; the list's order within each.
+///
+/// The order piaf applied silently when it merged declarations of one mode, until 0.9.0,
+/// now named and opt-in: a group's representative under it is the declaration piaf used to
+/// keep.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct DetailOrder;
+
+impl DetailOrder {
+    /// `false` sorts first: a DTD, a pixel clock, a source.
+    fn key(mode: &VideoMode) -> (bool, bool, bool) {
+        (
+            !matches!(mode.source, Some(ModeSource::Dtd { .. })),
+            mode.pixel_clock_khz.is_none(),
+            mode.source.is_none(),
+        )
+    }
+}
+
+impl ModeOrder for DetailOrder {
+    fn cmp(&self, a: &VideoMode, b: &VideoMode) -> Ordering {
+        Self::key(a).cmp(&Self::key(b))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mode_source::{
+        CvtRate, DescriptorPlace, DisplayIdContainer, DisplayIdTiming, DmtId, DtdArea,
+        EstablishedIiiTiming, EstablishedTiming, TimingCode, Vic,
+    };
+
+    fn mode(source: Option<ModeSource>) -> VideoMode {
+        let mode = VideoMode::new(1920, 1080, 60u32, false);
+        match source {
+            Some(source) => mode.with_source(source),
+            None => mode,
+        }
+    }
+
+    fn dtd(block: u8, area: DtdArea, index: u8) -> VideoMode {
+        mode(Some(ModeSource::Dtd { block, area, index })).with_pixel_clock(148_500)
+    }
+
+    /// The positions of `modes` sorted stably by `order`, as a list kept by it is.
+    fn sorted<const N: usize>(order: &impl ModeOrder, modes: &[VideoMode; N]) -> [usize; N] {
+        let mut positions: [usize; N] = core::array::from_fn(|i| i);
+        positions.sort_by(|&a, &b| order.cmp(&modes[a], &modes[b]));
+        positions
+    }
+
+    /// Ten declarations in address order: base block, then a CTA block (1) and a VTB-EXT
+    /// block (2).
+    fn in_address_order() -> [VideoMode; 10] {
+        [
+            mode(Some(ModeSource::Established {
+                timing: EstablishedTiming::M640x480At60,
+            })),
+            mode(Some(ModeSource::Standard {
+                place: None,
+                index: 0,
+                dmt_id: Some(DmtId::new(0x52)),
+            })),
+            dtd(0, DtdArea::Descriptors, 0),
+            mode(Some(ModeSource::EstablishedIii {
+                slot: 1,
+                timing: EstablishedIiiTiming::M1280x768At60,
+            })),
+            mode(Some(ModeSource::Cvt3Byte {
+                place: DescriptorPlace::Descriptor { slot: 2 },
+                index: 0,
+                rate: CvtRate::At60,
+            })),
+            dtd(0, DtdArea::Descriptors, 1),
+            mode(Some(ModeSource::Svd {
+                block: 1,
+                index: 0,
+                vic: Vic::new(16),
+            })),
+            dtd(1, DtdArea::Descriptors, 0),
+            dtd(2, DtdArea::VtbExt, 0),
+            mode(Some(ModeSource::DisplayId {
+                block: 3,
+                container: DisplayIdContainer::Section,
+                timing: DisplayIdTiming::TypeVIII,
+                index: 0,
+                code: Some(TimingCode::Vic(Vic::new(16))),
+            })),
+        ]
+    }
+
+    #[test]
+    fn list_order_keeps_the_list_order() {
+        assert_eq!(
+            sorted(&ListOrder, &in_address_order()),
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        );
+    }
+
+    #[test]
+    fn eedid_order_follows_table_5_1() {
+        // Base DTDs (2, 5), extension DTDs (7, 8), CVT (4), standard (1), established I-III
+        // (0, 3), the rest (6, 9); address order within each.
+        assert_eq!(
+            sorted(&EEdidOrder, &in_address_order()),
+            [2, 5, 7, 8, 4, 1, 0, 3, 6, 9]
+        );
+    }
+
+    #[test]
+    fn detail_order_puts_dtds_then_timings_then_sources_first() {
+        let [established, _, base_dtd, ..] = in_address_order();
+        let list = [
+            mode(None),
+            established.clone(),
+            mode(None).with_pixel_clock(148_500),
+            mode(Some(ModeSource::Table(TimingCode::Vic(Vic::new(16))))).with_pixel_clock(148_500),
+            base_dtd,
+            mode(None),
+            established,
+            dtd(1, DtdArea::Descriptors, 0),
+        ];
+        // DTDs (4, 7), then a timing with a source (3) before one without (2), then a source
+        // without a timing (1, 6), then neither (0, 5).
+        assert_eq!(sorted(&DetailOrder, &list), [4, 7, 3, 2, 1, 6, 0, 5]);
+    }
+
+    #[test]
+    fn closures_are_orders() {
+        // The highest block first, by a closure; equal blocks keep address order.
+        let by_block = |a: &VideoMode, b: &VideoMode| {
+            let block = |v: &VideoMode| v.source.and_then(|s| s.block());
+            block(b).cmp(&block(a))
+        };
+        assert_eq!(
+            sorted(&by_block, &in_address_order()),
+            [9, 8, 6, 7, 0, 1, 2, 3, 4, 5]
+        );
+    }
+}

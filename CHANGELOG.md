@@ -46,6 +46,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Flags types `EstablishedTimings`, `EstablishedIiiTimings` and `CvtRates`**: the bytes
     as read, every bit named, reserved and manufacturer bits included, with `from_bytes`
     (`CvtRates::from_byte`), `timings()` / `rates()` and `CvtRates::preferred_rate_hz()`.
+- **`ModeOrder`, the order a list of modes is kept in** (`mode_list`): a trait ranking two
+  modes, ties keeping the list's order, with closures as orders and three presets. The
+  presets assume a list in address order, as piaf gives it. `ListOrder` ranks every pair
+  equal (the default). `EEdidOrder` follows E-EDID A.2
+  Table 5.1 by each mode's source: base DTDs, extension DTDs, CVT 3-byte codes, standard
+  timings, established timings, then the kinds the table does not place. `DetailOrder` puts
+  a DTD first, then a mode with a pixel clock, then one with a source.
 - **`Display` on `ModeSource`** and the parts it prints (the code newtypes, `TimingCode`,
   `CvtRate`, `DisplayIdTiming`): text for people, after edid-decode's wording and counting
   from 1 (`block 0, DTD 1`, `block 1, SVD 4 (VIC 16)`, `block 0, established timing 23h bit

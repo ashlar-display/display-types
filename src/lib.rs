@@ -65,6 +65,10 @@ pub use timing::{
     GtfSecondaryParams, TimingFormula, compute_type_ix_timing, pixel_clock_khz,
 };
 
+/// Ordering and grouping a list of modes.
+pub mod mode_list;
+pub use mode_list::{DetailOrder, EEdidOrder, ListOrder, ModeOrder};
+
 /// Mode sources: the codes and named timings a declaration carries.
 pub mod mode_source;
 pub use mode_source::{
