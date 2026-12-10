@@ -1,3 +1,4 @@
+use crate::mode_source::{TimingCode, Vic};
 use crate::{FieldRule, ModeSource, Scan, StereoMode, SyncDefinition, VideoMode};
 
 /// Returns the [`VideoMode`] for the given CEA-861-E Video Identification Code (VIC),
@@ -518,7 +519,7 @@ pub fn vic_to_mode(vic: u8) -> Option<VideoMode> {
             )
             .with_h_blank(hblank)
             .with_v_blank(vblank)
-            .with_source(ModeSource::Vic(vic)),
+            .with_source(ModeSource::Table(TimingCode::Vic(Vic::new(u16::from(vic))))),
     )
 }
 
@@ -539,7 +540,10 @@ mod tests {
         assert_eq!(mode.v_front_porch, 10);
         assert_eq!(mode.v_sync_width, 2);
         assert_eq!(mode.pixel_clock_khz, Some(25175));
-        assert_eq!(mode.source, Some(ModeSource::Vic(1)));
+        assert_eq!(
+            mode.source,
+            Some(ModeSource::Table(TimingCode::Vic(Vic::new(1))))
+        );
     }
 
     #[test]
@@ -679,8 +683,14 @@ mod tests {
         assert_eq!(m93.height, m103.height);
         assert_eq!(m93.refresh_rate, m103.refresh_rate);
         assert_eq!(m93.pixel_clock_khz, m103.pixel_clock_khz);
-        assert_eq!(m93.source, Some(ModeSource::Vic(93)));
-        assert_eq!(m103.source, Some(ModeSource::Vic(103)));
+        assert_eq!(
+            m93.source,
+            Some(ModeSource::Table(TimingCode::Vic(Vic::new(93))))
+        );
+        assert_eq!(
+            m103.source,
+            Some(ModeSource::Table(TimingCode::Vic(Vic::new(103))))
+        );
     }
 
     #[test]

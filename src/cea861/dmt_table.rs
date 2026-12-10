@@ -1,3 +1,4 @@
+use crate::mode_source::{DmtId, TimingCode};
 use crate::{FieldRule, ModeSource, RefreshRate, Scan, StereoMode, SyncDefinition, VideoMode};
 
 /// Look up a VESA DMT ID and return the corresponding `VideoMode`, or `None`
@@ -370,7 +371,7 @@ pub fn dmt_to_mode(id: u16) -> Option<VideoMode> {
             .with_v_blank(62),
         _ => return None,
     };
-    Some(mode.with_source(ModeSource::DmtId(id)))
+    Some(mode.with_source(ModeSource::Table(TimingCode::Dmt(DmtId::new(id)))))
 }
 
 /// A DMT ID, its standard timing 2-byte code and its CVT 3-byte code.
@@ -641,7 +642,10 @@ mod tests {
         let mode = dmt_to_mode(0x52).unwrap(); // 1920×1080 @ 60 Hz
         assert_eq!(mode.width, 1920);
         assert_eq!(mode.height, 1080);
-        assert_eq!(mode.source, Some(ModeSource::DmtId(0x52)));
+        assert_eq!(
+            mode.source,
+            Some(ModeSource::Table(TimingCode::Dmt(DmtId::new(0x52))))
+        );
     }
 
     #[test]
@@ -660,7 +664,10 @@ mod tests {
             Some(RefreshRate::fractional(60000, 1001))
         );
         assert_eq!(mode.pixel_clock_khz, Some(556_188));
-        assert_eq!(mode.source, Some(ModeSource::DmtId(0x58)));
+        assert_eq!(
+            mode.source,
+            Some(ModeSource::Table(TimingCode::Dmt(DmtId::new(0x58))))
+        );
     }
 
     #[test]

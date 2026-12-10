@@ -1,3 +1,5 @@
+use crate::mode_source::ModeSource;
+
 /// A reference-counted, type-erased warning value.
 ///
 /// Any type that implements [`core::error::Error`] + [`Send`] + [`Sync`] + `'static` can be
@@ -263,36 +265,6 @@ pub enum SyncDefinition {
         v_sync_positive: bool,
         /// H-sync polarity: `true` = positive.
         h_sync_positive: bool,
-    },
-}
-
-/// The source from which a [`VideoMode`] was decoded.
-///
-/// Populated automatically by [`vic_to_mode`][crate::cea861::vic_to_mode] and
-/// [`dmt_to_mode`][crate::cea861::dmt_to_mode]; parsers that decode Detailed Timing
-/// Descriptors should set it via [`VideoMode::with_source`]. `None` for modes
-/// constructed directly via [`VideoMode::new`].
-#[non_exhaustive]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ModeSource {
-    /// A CTA-861 Video Identification Code, as used in Short Video Descriptors,
-    /// the Y420 Video Data Block, and the Y420 Capability Map Data Block.
-    Vic(u8),
-    /// A VESA Display Monitor Timings identifier (0x01–0x58).
-    DmtId(u16),
-    /// A Detailed Timing Descriptor, by where it sits in the EDID.
-    Dtd {
-        /// The EDID block holding the descriptor: 0 for the base block, `n` for the `n`th
-        /// block after it, as edid-decode numbers them.
-        block: u8,
-        /// Zero-based index of the descriptor among the timing descriptors of that block
-        /// (those with a non-zero pixel clock; display descriptors are not counted). In the
-        /// base block that is edid-decode's numbering; edid-decode carries its count on into
-        /// extension blocks, while this index restarts in each block. Base-block index 0 is
-        /// the preferred timing when the
-        /// EDID has one ([`DisplayCapabilities::preferred_timing`]).
-        index: u8,
     },
 }
 
@@ -596,9 +568,10 @@ pub struct VideoMode {
     pub sync: Option<SyncDefinition>,
     /// Pixel clock in kHz (`None` for modes not decoded from a Detailed Timing Descriptor).
     pub pixel_clock_khz: Option<u32>,
-    /// The source from which this mode was decoded, if known.
+    /// The declaration this mode was decoded from, or the table it was taken from.
     ///
-    /// `None` for modes constructed directly via [`VideoMode::new`] without a table lookup.
+    /// `None` for modes constructed directly via [`VideoMode::new`] without a table lookup,
+    /// and for a declaration decoded without its EDID block number.
     pub source: Option<ModeSource>,
     /// CVT formula selector for DisplayID 2.x Type V/IX timings (`None` for all other sources).
     /// Consumers can use this to derive blanking and pixel clock from `(width, height,
@@ -813,9 +786,9 @@ impl VideoMode {
     /// Sets the mode source, returning the updated mode.
     ///
     /// Called automatically by [`vic_to_mode`][crate::cea861::vic_to_mode] and
-    /// [`dmt_to_mode`][crate::cea861::dmt_to_mode]. Parsers decoding Detailed Timing
-    /// Descriptors should call `.with_source(ModeSource::Dtd { block, index })` so that the
-    /// descriptor's position survives into negotiated output.
+    /// [`dmt_to_mode`][crate::cea861::dmt_to_mode], which set [`ModeSource::Table`]. A parser
+    /// sets the declaration it decoded (`ModeSource::Dtd { block, area, index }` for a
+    /// Detailed Timing Descriptor), so that the declaration survives into negotiated output.
     pub fn with_source(mut self, source: ModeSource) -> Self {
         self.source = Some(source);
         self
@@ -1044,7 +1017,7 @@ pub struct DisplayCapabilities {
     pub preferred_image_size_mm: Option<(u16, u16)>,
     /// The preferred timing: the base block's first timing descriptor (non-zero pixel
     /// clock), wherever it sits, with its full timing and source
-    /// `ModeSource::Dtd { block: 0, index: 0 }`.
+    /// `ModeSource::Dtd { block: 0, area: DtdArea::Descriptors, index: 0 }`.
     ///
     /// EDID 1.4 and later always have one; EDID 1.3 and earlier only when
     /// [`DisplayFeatureFlags::PREFERRED_TIMING`][crate::features::DisplayFeatureFlags::PREFERRED_TIMING]
@@ -1324,7 +1297,11 @@ mod serde_tests {
     fn preferred_1080p60() -> VideoMode {
         VideoMode::new(1920, 1080, 60u32, false)
             .with_pixel_clock(148_500)
-            .with_source(ModeSource::Dtd { block: 0, index: 0 })
+            .with_source(ModeSource::Dtd {
+                block: 0,
+                area: crate::DtdArea::Descriptors,
+                index: 0,
+            })
     }
 
     #[test]
