@@ -7,9 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **`ModeSource` names every kind of declaration**, one variant per encoding, so a mode's
+  source tells apart every declaration of it: `Established`, `EstablishedIii`, `Standard`,
+  `Cvt3Byte`, `Dtd`, `Svd`, `Y420Vdb`, `DisplayId`, `Table` and `Extension`, with the parts
+  `DescriptorPlace`, `DtdArea`, `DisplayIdContainer`, `DisplayIdTiming` and `TimingCode`.
+  The accessors `vic()`, `hdmi_vic()`, `dmt_id()` and `block()` read the code or block
+  whatever the variant. From the old variants:
+
+  | 0.7 | now | to read the code |
+  |---|---|---|
+  | `ModeSource::Vic(n)` (from `vic_to_mode`) | `ModeSource::Table(TimingCode::Vic(Vic::new(n)))` | `source.vic()` |
+  | `ModeSource::DmtId(id)` (from `dmt_to_mode`) | `ModeSource::Table(TimingCode::Dmt(DmtId::new(id)))` | `source.dmt_id()` |
+  | `ModeSource::Dtd { block, index }` | `ModeSource::Dtd { block, area: DtdArea::Descriptors, index }` | |
+
+  `Vic` and `DmtId` are removed, not deprecated: a parser never produces them, so a match
+  on them would compile and never match. Match on the accessors instead
+  (`source.and_then(|s| s.vic())`).
+  - **The `serde` form changes for every source**: `{"Vic":16}` is now
+    `{"Table":{"Vic":16}}`, `{"DmtId":82}` is `{"Table":{"Dmt":82}}`, and
+    `{"Dtd":{"block":0,"index":0}}` is `{"Dtd":{"block":0,"area":"Descriptors","index":0}}`.
+    Dumps with the old forms no longer deserialize.
+  - **`ModeSource` moved from `capabilities` to `mode_source`**; the crate-root path
+    `display_types::ModeSource` is unchanged.
+  - **`VideoMode` grows from 60 to 64 bytes**; `Option<ModeSource>` is 7 bytes, up from 4.
+
 ### Added
 
-- **`mode_source`, the parts a mode's source will name.**
+- **`mode_source`, the codes and timings a mode's source names.**
   - **Code newtypes `DmtId`, `Vic` and `HdmiVic`**: two bytes each, since DisplayID 2.1a
     §4.3.2 allows 2-byte codes for all three. A code is held as the data carries it, 0
     included. With `serde` each serializes as a number.

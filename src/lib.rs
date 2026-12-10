@@ -68,8 +68,9 @@ pub use timing::{
 /// Mode sources: the codes and named timings a declaration carries.
 pub mod mode_source;
 pub use mode_source::{
-    CvtRate, CvtRates, DmtId, EstablishedIiiTiming, EstablishedIiiTimings, EstablishedTiming,
-    EstablishedTimings, HdmiVic, Vic,
+    CvtRate, CvtRates, DescriptorPlace, DisplayIdContainer, DisplayIdTiming, DmtId, DtdArea,
+    EstablishedIiiTiming, EstablishedIiiTimings, EstablishedTiming, EstablishedTimings, HdmiVic,
+    ModeSource, TimingCode, Vic,
 };
 
 /// Panel hardware characteristic types.
@@ -101,8 +102,8 @@ pub use displayid::{
 pub mod capabilities;
 pub use capabilities::{
     CvtAlgorithm, DisplayIdInterlaceReading, DtdBorderReading, DtdInterlaceReading, EdidVersion,
-    FieldRule, InterlaceDecoding, InterlaceReading, ModeSource, RefreshRate, Scan, StereoMode,
-    SyncDefinition, TypeIiiRate, TypeIxStereoMode, VideoMode,
+    FieldRule, InterlaceDecoding, InterlaceReading, RefreshRate, Scan, StereoMode, SyncDefinition,
+    TypeIiiRate, TypeIxStereoMode, VideoMode,
 };
 #[cfg(any(feature = "alloc", feature = "std"))]
 pub use capabilities::{DisplayCapabilities, ExtensionData, ParseWarning};
