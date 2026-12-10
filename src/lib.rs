@@ -58,6 +58,10 @@ pub use timing::{
     GtfSecondaryParams, TimingFormula, compute_type_ix_timing, pixel_clock_khz,
 };
 
+/// Mode sources: the codes and named timings a declaration carries.
+pub mod mode_source;
+pub use mode_source::{DmtId, HdmiVic, Vic};
+
 /// Panel hardware characteristic types.
 pub mod panel;
 pub use panel::{
