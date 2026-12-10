@@ -719,6 +719,302 @@ impl From<CvtRate> for CvtRates {
     }
 }
 
+/// Where a [`VideoMode`][crate::VideoMode] was declared: one declaration, by its place in
+/// the EDID and the code it carries, or the timing table it was taken from.
+///
+/// Each kind of declaration has its own variant, as the standards define the encodings, so
+/// matching one variant sees every declaration of that encoding. A code field is what the
+/// standard maps the declaration to, fixed by its bits or bytes: a decoder's settings that
+/// change the mode a declaration decodes to do not change its source. Properties of a
+/// declaration (an SVD's native bit, a preferred bit) are not part of it.
+///
+/// Numbering: `block` is the EDID block, 0 for the base block and `n` for the `n`th block
+/// after it, as edid-decode numbers them. `slot` is one of the base block's four 18-byte
+/// descriptor slots, 0–3, counting every slot. `index` counts from 0, per block and per kind
+/// unless the variant says otherwise. The ranges are documented, not enforced.
+///
+/// [`vic_to_mode`][crate::cea861::vic_to_mode] and [`dmt_to_mode`][crate::cea861::dmt_to_mode]
+/// set [`Table`][Self::Table]; a parser sets the located variants through
+/// [`VideoMode::with_source`][crate::VideoMode::with_source]. Modes built directly with
+/// [`VideoMode::new`][crate::VideoMode::new] have none.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ModeSource {
+    /// A bit of the Established Timings I & II (base block 23h–25h).
+    Established {
+        /// The timing the bit declares.
+        timing: EstablishedTiming,
+    },
+    /// A bit of an Established Timings III descriptor (tag F7h).
+    EstablishedIii {
+        /// The descriptor's slot, 0–3.
+        slot: u8,
+        /// The timing the bit declares.
+        timing: EstablishedIiiTiming,
+    },
+    /// A standard timing (2-byte code).
+    Standard {
+        /// `None` for the base block's bytes 26h–35h (`index` 0–7); otherwise an FAh
+        /// descriptor (`index` 0–5) or a VTB-EXT block (`index` 0–60).
+        place: Option<DescriptorPlace>,
+        /// The code's position in its place.
+        index: u8,
+        /// The DMT timing whose standard timing code (DMT 1.13 Table 2-1) the two bytes are;
+        /// `None` for a code DMT does not list.
+        dmt_id: Option<DmtId>,
+    },
+    /// One supported rate of a CVT 3-byte code: a code declares up to five modes.
+    Cvt3Byte {
+        /// An F8h descriptor (`index` 0–3) or a VTB-EXT block (`index` 0–39).
+        place: DescriptorPlace,
+        /// The code's position in its place.
+        index: u8,
+        /// The rate bit this declaration is.
+        rate: CvtRate,
+    },
+    /// A Detailed Timing Descriptor or Detailed Timing Block.
+    Dtd {
+        /// The EDID block holding it.
+        block: u8,
+        /// Which part of the block holds it.
+        area: DtdArea,
+        /// With [`DtdArea::Descriptors`], the position among the block's timing descriptors
+        /// (non-zero pixel clock; display descriptors are not counted). In the base block that
+        /// is edid-decode's numbering; edid-decode carries its count on into extension blocks,
+        /// while this index restarts in each block. With [`DtdArea::VtbExt`], the position
+        /// among the VTB-EXT block's Detailed Timing Blocks.
+        index: u8,
+    },
+    /// A CTA-861 Short Video Descriptor.
+    Svd {
+        /// The EDID block holding its data block (a CTA or a DisplayID extension).
+        block: u8,
+        /// The SVD's position in `Cea861Capabilities::vics`, one list across all the EDID's
+        /// CTA data blocks: the index the Y420 Capability Map's bits count.
+        index: u8,
+        /// The VIC the SVD carries.
+        vic: Vic,
+    },
+    /// A VIC of a CTA-861 YCbCr 4:2:0 Video Data Block: a 4:2:0-only declaration.
+    Y420Vdb {
+        /// The EDID block holding the data block.
+        block: u8,
+        /// The VIC's position in `Cea861Capabilities::y420_vics`, one list across the EDID.
+        index: u8,
+        /// The VIC.
+        vic: Vic,
+    },
+    /// A DisplayID timing, in a DisplayID section or carried in a CTA data block.
+    DisplayId {
+        /// The EDID block holding it.
+        block: u8,
+        /// What carries it.
+        container: DisplayIdContainer,
+        /// The timing data block's type.
+        timing: DisplayIdTiming,
+        /// The position among the block's timings of that type, counted across data blocks
+        /// of the type.
+        index: u8,
+        /// The code, for the coded types (Type IV, Type VIII, and the VESA and CEA timing
+        /// bitmaps); `None` for the others.
+        code: Option<TimingCode>,
+    },
+    /// A mode taken from a timing table by its code, not from an EDID.
+    Table(TimingCode),
+    /// A declaration a custom extension handler decodes.
+    Extension {
+        /// The EDID block holding it.
+        block: u8,
+        /// The extension block's tag (byte 0).
+        tag: u8,
+        /// The declaration's position, as the handler numbers them.
+        index: u8,
+    },
+}
+
+impl ModeSource {
+    /// The CTA-861 VIC the declaration carries: an SVD's or a Y420 VDB's, or a DisplayID or
+    /// table code that is a VIC.
+    pub const fn vic(&self) -> Option<Vic> {
+        match *self {
+            Self::Svd { vic, .. } | Self::Y420Vdb { vic, .. } => Some(vic),
+            Self::DisplayId {
+                code: Some(code), ..
+            }
+            | Self::Table(code) => code.vic(),
+            _ => None,
+        }
+    }
+
+    /// The HDMI VIC the declaration carries: a DisplayID or table code that is one.
+    pub const fn hdmi_vic(&self) -> Option<HdmiVic> {
+        match *self {
+            Self::DisplayId {
+                code: Some(code), ..
+            }
+            | Self::Table(code) => code.hdmi_vic(),
+            _ => None,
+        }
+    }
+
+    /// The DMT timing the declaration names: an established bit's (by Tables 3.18 and 3.36),
+    /// a standard timing's (by DMT 1.13 Table 2-1), or a DisplayID or table code that is a
+    /// DMT ID.
+    pub const fn dmt_id(&self) -> Option<DmtId> {
+        match *self {
+            Self::Established { timing } => timing.dmt_id(),
+            Self::EstablishedIii { timing, .. } => Some(timing.dmt_id()),
+            Self::Standard { dmt_id, .. } => dmt_id,
+            Self::DisplayId {
+                code: Some(code), ..
+            }
+            | Self::Table(code) => code.dmt_id(),
+            _ => None,
+        }
+    }
+
+    /// The EDID block holding the declaration: 0 for the kinds only the base block has,
+    /// `None` for [`Table`][Self::Table].
+    pub const fn block(&self) -> Option<u8> {
+        match *self {
+            Self::Established { .. } | Self::EstablishedIii { .. } => Some(0),
+            Self::Standard { place: None, .. } => Some(0),
+            Self::Standard {
+                place: Some(place), ..
+            }
+            | Self::Cvt3Byte { place, .. } => Some(place.block()),
+            Self::Dtd { block, .. }
+            | Self::Svd { block, .. }
+            | Self::Y420Vdb { block, .. }
+            | Self::DisplayId { block, .. }
+            | Self::Extension { block, .. } => Some(block),
+            Self::Table(_) => None,
+        }
+    }
+}
+
+/// Where a standard timing or a CVT 3-byte code sits outside the base block's standard
+/// timing bytes: the encodings are the same in both places.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DescriptorPlace {
+    /// A base-block display descriptor (FAh for standard timings, F8h for CVT codes).
+    Descriptor {
+        /// The descriptor's slot, 0–3.
+        slot: u8,
+    },
+    /// A VESA Video Timing Block Extension.
+    VtbExt {
+        /// The EDID block holding it.
+        block: u8,
+    },
+}
+
+impl DescriptorPlace {
+    /// The EDID block: 0 for a descriptor.
+    pub const fn block(self) -> u8 {
+        match self {
+            Self::Descriptor { .. } => 0,
+            Self::VtbExt { block } => block,
+        }
+    }
+}
+
+/// Which part of an EDID block holds a detailed timing.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DtdArea {
+    /// The block's 18-byte descriptors: the base block's four slots or a CTA extension's
+    /// DTD area.
+    Descriptors,
+    /// The Detailed Timing Blocks of a VESA Video Timing Block Extension.
+    VtbExt,
+}
+
+/// What carries a DisplayID timing.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DisplayIdContainer {
+    /// A DisplayID section (a DisplayID extension block, or a DisplayID structure).
+    Section,
+    /// A CTA-861 data block carrying a DisplayID timing descriptor (Type VII, VIII or X).
+    CtaDataBlock,
+}
+
+/// The DisplayID timing data block a timing comes from.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DisplayIdTiming {
+    /// Type I, detailed (DisplayID 1.3 §4.4.1).
+    TypeI,
+    /// Type II, detailed (DisplayID 1.3 §4.4.2).
+    TypeII,
+    /// Type III, short (DisplayID 1.3 §4.4.3).
+    TypeIII,
+    /// Type IV, timing codes (DisplayID 1.3 §4.4.4).
+    TypeIV,
+    /// Type V, short descriptor (DisplayID 1.3 §4.4.5).
+    TypeV,
+    /// Type VI, detailed descriptor (DisplayID 1.3 §4.4.6).
+    TypeVI,
+    /// Type VII, detailed (DisplayID 2.1a §4.3.1).
+    TypeVII,
+    /// Type VIII, enumerated timing codes (DisplayID 2.1a §4.3.2).
+    TypeVIII,
+    /// Type IX, formula-based (DisplayID 2.1a §4.3.3).
+    TypeIX,
+    /// Type X, formula-based (DisplayID 2.1a §4.3.4).
+    TypeX,
+    /// The VESA Timing Standard bitmap, DMT timings (DisplayID 1.3 §4.5.1).
+    VesaTimings,
+    /// The CEA Timing Standard bitmap, VICs (DisplayID 1.3 §4.5.2).
+    CtaTimings,
+}
+
+/// A timing code of any of the three tables.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TimingCode {
+    /// A VESA DMT ID.
+    Dmt(DmtId),
+    /// A CTA-861 VIC.
+    Vic(Vic),
+    /// An HDMI VIC.
+    HdmiVic(HdmiVic),
+}
+
+impl TimingCode {
+    /// The code if it is a VIC.
+    pub const fn vic(self) -> Option<Vic> {
+        match self {
+            Self::Vic(vic) => Some(vic),
+            _ => None,
+        }
+    }
+
+    /// The code if it is an HDMI VIC.
+    pub const fn hdmi_vic(self) -> Option<HdmiVic> {
+        match self {
+            Self::HdmiVic(hdmi_vic) => Some(hdmi_vic),
+            _ => None,
+        }
+    }
+
+    /// The code if it is a DMT ID.
+    pub const fn dmt_id(self) -> Option<DmtId> {
+        match self {
+            Self::Dmt(dmt_id) => Some(dmt_id),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1037,6 +1333,137 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&rates).unwrap(),
             "\"PREFERRED_RATE_0 | AT60 | AT60_RB\""
+        );
+    }
+
+    #[test]
+    fn accessors_read_the_code_each_kind_carries() {
+        let svd = ModeSource::Svd {
+            block: 1,
+            index: 3,
+            vic: Vic::new(16),
+        };
+        assert_eq!(svd.vic(), Some(Vic::new(16)));
+        assert_eq!(
+            (svd.dmt_id(), svd.hdmi_vic(), svd.block()),
+            (None, None, Some(1))
+        );
+
+        let y420 = ModeSource::Y420Vdb {
+            block: 2,
+            index: 0,
+            vic: Vic::new(97),
+        };
+        assert_eq!((y420.vic(), y420.block()), (Some(Vic::new(97)), Some(2)));
+
+        let est = ModeSource::Established {
+            timing: EstablishedTiming::M1024x768At60,
+        };
+        assert_eq!(
+            (est.dmt_id(), est.block()),
+            (Some(DmtId::new(0x10)), Some(0))
+        );
+        let apple = ModeSource::Established {
+            timing: EstablishedTiming::M1152x870At75,
+        };
+        assert_eq!(apple.dmt_id(), None);
+
+        let est3 = ModeSource::EstablishedIii {
+            slot: 2,
+            timing: EstablishedIiiTiming::M1280x768At60Rb,
+        };
+        assert_eq!(
+            (est3.dmt_id(), est3.block()),
+            (Some(DmtId::new(0x16)), Some(0))
+        );
+
+        let std_base = ModeSource::Standard {
+            place: None,
+            index: 7,
+            dmt_id: Some(DmtId::new(0x23)),
+        };
+        assert_eq!(
+            (std_base.dmt_id(), std_base.block()),
+            (Some(DmtId::new(0x23)), Some(0))
+        );
+        let std_vtb = ModeSource::Standard {
+            place: Some(DescriptorPlace::VtbExt { block: 3 }),
+            index: 0,
+            dmt_id: None,
+        };
+        assert_eq!((std_vtb.dmt_id(), std_vtb.block()), (None, Some(3)));
+
+        let cvt = ModeSource::Cvt3Byte {
+            place: DescriptorPlace::Descriptor { slot: 1 },
+            index: 0,
+            rate: CvtRate::At60Rb,
+        };
+        assert_eq!(
+            (cvt.dmt_id(), cvt.vic(), cvt.block()),
+            (None, None, Some(0))
+        );
+
+        let dtd = ModeSource::Dtd {
+            block: 1,
+            area: DtdArea::VtbExt,
+            index: 0,
+        };
+        assert_eq!(
+            (dtd.vic(), dtd.dmt_id(), dtd.block()),
+            (None, None, Some(1))
+        );
+
+        let did = |code| ModeSource::DisplayId {
+            block: 1,
+            container: DisplayIdContainer::Section,
+            timing: DisplayIdTiming::TypeVIII,
+            index: 0,
+            code,
+        };
+        assert_eq!(
+            did(Some(TimingCode::Vic(Vic::new(118)))).vic(),
+            Some(Vic::new(118))
+        );
+        assert_eq!(
+            did(Some(TimingCode::HdmiVic(HdmiVic::new(1)))).hdmi_vic(),
+            Some(HdmiVic::new(1))
+        );
+        assert_eq!(
+            did(Some(TimingCode::Dmt(DmtId::new(0x52)))).dmt_id(),
+            Some(DmtId::new(0x52))
+        );
+        let detailed = did(None);
+        assert_eq!(
+            (detailed.vic(), detailed.dmt_id(), detailed.block()),
+            (None, None, Some(1))
+        );
+
+        let table = ModeSource::Table(TimingCode::Vic(Vic::new(16)));
+        assert_eq!((table.vic(), table.block()), (Some(Vic::new(16)), None));
+        let table = ModeSource::Table(TimingCode::Dmt(DmtId::new(0x52)));
+        assert_eq!(table.dmt_id(), Some(DmtId::new(0x52)));
+        let table = ModeSource::Table(TimingCode::HdmiVic(HdmiVic::new(4)));
+        assert_eq!(table.hdmi_vic(), Some(HdmiVic::new(4)));
+
+        let ext = ModeSource::Extension {
+            block: 4,
+            tag: 0x70,
+            index: 2,
+        };
+        assert_eq!(
+            (ext.vic(), ext.dmt_id(), ext.hdmi_vic(), ext.block()),
+            (None, None, None, Some(4))
+        );
+    }
+
+    #[test]
+    fn table_lookups_set_table() {
+        let mode = crate::cea861::vic_to_mode(16).unwrap();
+        assert_eq!(mode.source.and_then(|s| s.vic()), Some(Vic::new(16)));
+        let mode = crate::cea861::dmt_to_mode(0x52).unwrap();
+        assert_eq!(
+            mode.source,
+            Some(ModeSource::Table(TimingCode::Dmt(DmtId::new(0x52))))
         );
     }
 
