@@ -55,8 +55,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Table 5.1 by each mode's source: base DTDs, extension DTDs, CVT 3-byte codes, standard
   timings, established timings, then the kinds the table does not place. `DetailOrder` puts
   a DTD first, then a mode with a pixel clock, then one with a source.
-- **`ModeMatch`, whether two declarations are one mode** (`mode_list`): a trait, with
-  closures as rules, and the default `ExactTiming`. Two declarations with a timing are one
+- **`ModeMatch`, whether two declarations are one mode, and why not** (`mode_list`): a
+  trait whose one required method, `differences`, decides and explains: `None` for one
+  mode, otherwise the reasons in the rule's own `Difference` type (`Some` never empty), so
+  the explanation cannot disagree with the decision. `same` is derived in `ModeMatchExt`,
+  which cannot be overridden. Closures returning `Option<D>` are rules. The default,
+  `ExactTiming`, reports every differing field as `TimingFields`. Two declarations with a timing are one
   mode when every signal field both carry is equal (a 60 Hz VIC and a 59.94 Hz DTD stay
   apart); a declaration without one matches by size, scan and the rate to the hertz. How or
   where a declaration was read (`source`, the readings, `cvt_algorithm`,

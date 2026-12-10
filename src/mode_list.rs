@@ -278,16 +278,33 @@ impl ModeOrder for DetailOrder {
     }
 }
 
-/// Whether two declarations are one mode: the rule a list of modes is grouped by.
+/// Whether two declarations are one mode, and if not, why: the rule a list of modes is
+/// grouped by.
 ///
 /// Which declarations an implementation lists as one mode is behaviour an integrator
 /// replacing a driver may depend on, so the rule is the caller's. The default,
 /// [`ExactTiming`], is chosen, not surveyed. A rule should be symmetric; it need not be
 /// transitive (grouping takes each declaration to the first group whose leader it matches).
-/// Closures `Fn(&VideoMode, &VideoMode) -> bool` are rules.
+///
+/// **One method decides and explains.** [`differences`][Self::differences] is the rule:
+/// `None` when the two are one mode, otherwise the reasons in the rule's own terms
+/// ([`Difference`][Self::Difference]), so the explanation cannot disagree with the
+/// decision. [`same`][ModeMatchExt::same] is derived from it and cannot be overridden, and
+/// grouping uses `differences` alone. A consumer generic over the rule can always ask why,
+/// and show the answer through its `Debug`.
+///
+/// **Contract:** `Some` holds at least one reason. A rule whose `Difference` is a
+/// collection must not return `Some` of an empty one; [`TimingFields::non_empty`] shows
+/// one way to make that hold by construction.
+///
+/// Closures `Fn(&VideoMode, &VideoMode) -> Option<D>` are rules, with `D` their difference:
+/// `|a, b| (a.width != b.width).then_some("width")`.
 pub trait ModeMatch {
-    /// Whether `a` and `b` declare one mode.
-    fn same(&self, a: &VideoMode, b: &VideoMode) -> bool;
+    /// Why two declarations are not one mode, in this rule's own terms.
+    type Difference: core::fmt::Debug;
+
+    /// `None` when `a` and `b` declare one mode; otherwise why they do not.
+    fn differences(&self, a: &VideoMode, b: &VideoMode) -> Option<Self::Difference>;
 
     /// Which rule this is, for a result or a trace to record. [`ExactTiming`] names itself;
     /// a caller's type returns `MatchKind::Custom(Some(name))` to be told apart from its
@@ -297,12 +314,81 @@ pub trait ModeMatch {
     }
 }
 
-impl<F> ModeMatch for F
-where
-    F: Fn(&VideoMode, &VideoMode) -> bool,
-{
+/// Whether two declarations are one mode, derived from [`ModeMatch::differences`].
+///
+/// Implemented for every [`ModeMatch`] and for nothing else, so `same` always agrees with
+/// `differences`.
+pub trait ModeMatchExt: ModeMatch {
+    /// Whether `a` and `b` declare one mode: `differences(a, b).is_none()`.
     fn same(&self, a: &VideoMode, b: &VideoMode) -> bool {
+        self.differences(a, b).is_none()
+    }
+}
+
+impl<M: ModeMatch + ?Sized> ModeMatchExt for M {}
+
+impl<F, D> ModeMatch for F
+where
+    F: Fn(&VideoMode, &VideoMode) -> Option<D>,
+    D: core::fmt::Debug,
+{
+    type Difference = D;
+
+    fn differences(&self, a: &VideoMode, b: &VideoMode) -> Option<D> {
         self(a, b)
+    }
+}
+
+bitflags::bitflags! {
+    /// The fields on which [`ExactTiming`] finds two declarations apart: its
+    /// [`Difference`][ModeMatch::Difference].
+    ///
+    /// Each flag is a compared [`VideoMode`] field. Between two declarations with a timing a
+    /// set flag means the field differs; with a declaration without a timing on one side
+    /// only `WIDTH`, `HEIGHT`, `SCAN` and `REFRESH_RATE` are compared, the rate to the
+    /// hertz. The values are the modes' own.
+    #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub struct TimingFields: u16 {
+        /// [`VideoMode::width`].
+        const WIDTH = 1 << 0;
+        /// [`VideoMode::height`].
+        const HEIGHT = 1 << 1;
+        /// [`VideoMode::scan`]: progressive against interlaced, or two known field rules.
+        const SCAN = 1 << 2;
+        /// [`VideoMode::refresh_rate`]: exactly, or to the hertz without a timing.
+        const REFRESH_RATE = 1 << 3;
+        /// [`VideoMode::h_front_porch`].
+        const H_FRONT_PORCH = 1 << 4;
+        /// [`VideoMode::h_sync_width`].
+        const H_SYNC_WIDTH = 1 << 5;
+        /// [`VideoMode::v_front_porch`].
+        const V_FRONT_PORCH = 1 << 6;
+        /// [`VideoMode::v_sync_width`].
+        const V_SYNC_WIDTH = 1 << 7;
+        /// [`VideoMode::h_border`].
+        const H_BORDER = 1 << 8;
+        /// [`VideoMode::v_border`].
+        const V_BORDER = 1 << 9;
+        /// [`VideoMode::h_blank`].
+        const H_BLANK = 1 << 10;
+        /// [`VideoMode::v_blank`].
+        const V_BLANK = 1 << 11;
+        /// [`VideoMode::stereo`].
+        const STEREO = 1 << 12;
+        /// [`VideoMode::sync`].
+        const SYNC = 1 << 13;
+        /// [`VideoMode::pixel_clock_khz`].
+        const PIXEL_CLOCK = 1 << 14;
+        /// [`VideoMode::type_ix_stereo`].
+        const TYPE_IX_STEREO = 1 << 15;
+    }
+}
+
+impl TimingFields {
+    /// `None` for the empty set, so a rule returning it never gives `Some` with no reason.
+    pub const fn non_empty(self) -> Option<Self> {
+        if self.is_empty() { None } else { Some(self) }
     }
 }
 
@@ -324,6 +410,9 @@ where
 /// `ntsc_fractional_refresh`, and `y420` (a declaration's 4:2:0-only property, which a
 /// group combines rather than splits by). So VIC 2 and VIC 3, one timing in two picture
 /// aspects, are one mode.
+///
+/// Its [`differences`][ModeMatch::differences] are every compared field that differs
+/// ([`TimingFields`]), not only the first.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct ExactTiming;
 
@@ -357,7 +446,9 @@ impl ExactTiming {
 }
 
 impl ModeMatch for ExactTiming {
-    fn same(&self, a: &VideoMode, b: &VideoMode) -> bool {
+    type Difference = TimingFields;
+
+    fn differences(&self, a: &VideoMode, b: &VideoMode) -> Option<TimingFields> {
         // Every field, by name and without `..`: a field added to `VideoMode` does not
         // compile here until it is placed among the compared or the not compared.
         let VideoMode {
@@ -385,31 +476,55 @@ impl ModeMatch for ExactTiming {
             type_ix_stereo,
         } = a;
 
-        if (*width, *height) != (b.width, b.height) || !Self::scans_agree(*scan, b.scan) {
-            return false;
-        }
+        let mut apart = TimingFields::empty();
+        apart.set(TimingFields::WIDTH, *width != b.width);
+        apart.set(TimingFields::HEIGHT, *height != b.height);
+        apart.set(TimingFields::SCAN, !Self::scans_agree(*scan, b.scan));
+
         if pixel_clock_khz.is_none() || b.pixel_clock_khz.is_none() {
             // Without a timing on one side: size, scan and the rate to the hertz.
-            return match (refresh_rate, b.refresh_rate) {
-                (Some(x), Some(y)) => Self::whole_hz(*x) == Self::whole_hz(y),
-                _ => true,
+            let rate_apart = match (refresh_rate, b.refresh_rate) {
+                (Some(x), Some(y)) => Self::whole_hz(*x) != Self::whole_hz(y),
+                _ => false,
             };
+            apart.set(TimingFields::REFRESH_RATE, rate_apart);
+            return apart.non_empty();
         }
-        Self::agree(*refresh_rate, b.refresh_rate)
-            && (*h_front_porch, *h_sync_width, *v_front_porch, *v_sync_width)
-                == (
-                    b.h_front_porch,
-                    b.h_sync_width,
-                    b.v_front_porch,
-                    b.v_sync_width,
-                )
-            && (*h_border, *v_border) == (b.h_border, b.v_border)
-            && Self::agree(*h_blank, b.h_blank)
-            && Self::agree(*v_blank, b.v_blank)
-            && *stereo == b.stereo
-            && Self::agree(*sync, b.sync)
-            && Self::agree(*pixel_clock_khz, b.pixel_clock_khz)
-            && Self::agree(*type_ix_stereo, b.type_ix_stereo)
+
+        let fields = [
+            (
+                TimingFields::REFRESH_RATE,
+                Self::agree(*refresh_rate, b.refresh_rate),
+            ),
+            (
+                TimingFields::H_FRONT_PORCH,
+                *h_front_porch == b.h_front_porch,
+            ),
+            (TimingFields::H_SYNC_WIDTH, *h_sync_width == b.h_sync_width),
+            (
+                TimingFields::V_FRONT_PORCH,
+                *v_front_porch == b.v_front_porch,
+            ),
+            (TimingFields::V_SYNC_WIDTH, *v_sync_width == b.v_sync_width),
+            (TimingFields::H_BORDER, *h_border == b.h_border),
+            (TimingFields::V_BORDER, *v_border == b.v_border),
+            (TimingFields::H_BLANK, Self::agree(*h_blank, b.h_blank)),
+            (TimingFields::V_BLANK, Self::agree(*v_blank, b.v_blank)),
+            (TimingFields::STEREO, *stereo == b.stereo),
+            (TimingFields::SYNC, Self::agree(*sync, b.sync)),
+            (
+                TimingFields::PIXEL_CLOCK,
+                Self::agree(*pixel_clock_khz, b.pixel_clock_khz),
+            ),
+            (
+                TimingFields::TYPE_IX_STEREO,
+                Self::agree(*type_ix_stereo, b.type_ix_stereo),
+            ),
+        ];
+        for (flag, agrees) in fields {
+            apart.set(flag, !agrees);
+        }
+        apart.non_empty()
     }
 
     fn kind(&self) -> MatchKind {
@@ -703,7 +818,7 @@ mod tests {
         assert_eq!(ExactTiming.kind(), MatchKind::ExactTiming);
         let order = |_: &VideoMode, _: &VideoMode| Ordering::Equal;
         assert_eq!(order.kind(), OrderKind::Custom(None));
-        let rule = |_: &VideoMode, _: &VideoMode| true;
+        let rule = |_: &VideoMode, _: &VideoMode| None::<()>;
         assert_eq!(rule.kind(), MatchKind::Custom(None));
     }
 
@@ -720,8 +835,10 @@ mod tests {
         }
         struct SameSize;
         impl ModeMatch for SameSize {
-            fn same(&self, a: &VideoMode, b: &VideoMode) -> bool {
-                (a.width, a.height) == (b.width, b.height)
+            type Difference = ((u16, u16), (u16, u16));
+            fn differences(&self, a: &VideoMode, b: &VideoMode) -> Option<Self::Difference> {
+                let (x, y) = ((a.width, a.height), (b.width, b.height));
+                (x != y).then_some((x, y))
             }
             fn kind(&self) -> MatchKind {
                 MatchKind::Custom(Some(PolicyName::new("same-size")))
@@ -765,10 +882,143 @@ mod tests {
     }
 
     #[test]
-    fn closures_are_match_rules() {
-        let same_size = |a: &VideoMode, b: &VideoMode| (a.width, a.height) == (b.width, b.height);
+    fn closures_are_match_rules_with_their_own_difference() {
+        let same_size = |a: &VideoMode, b: &VideoMode| {
+            ((a.width, a.height) != (b.width, b.height)).then_some("size")
+        };
         assert!(same_size.same(&vic(2), &vic(3)));
-        assert!(!same_size.same(&vic(16), &vic(4)));
+        assert_eq!(same_size.differences(&vic(16), &vic(4)), Some("size"));
+    }
+
+    /// A change to one field of a mode.
+    type Change = fn(&mut VideoMode);
+
+    /// The flag each compared field is reported by, and a change to that field alone.
+    fn one_field_changes() -> [(TimingFields, Change); 16] {
+        use crate::{FieldRule, RefreshRate, Scan, StereoMode};
+        [
+            (TimingFields::WIDTH, |m| m.width += 1),
+            (TimingFields::HEIGHT, |m| m.height += 1),
+            (TimingFields::SCAN, |m| {
+                m.scan = Scan::Interlaced(FieldRule::FieldsEqual)
+            }),
+            (TimingFields::REFRESH_RATE, |m| {
+                m.refresh_rate = Some(RefreshRate::fractional(60_000, 1001));
+            }),
+            (TimingFields::H_FRONT_PORCH, |m| m.h_front_porch += 1),
+            (TimingFields::H_SYNC_WIDTH, |m| m.h_sync_width += 1),
+            (TimingFields::V_FRONT_PORCH, |m| m.v_front_porch += 1),
+            (TimingFields::V_SYNC_WIDTH, |m| m.v_sync_width += 1),
+            (TimingFields::H_BORDER, |m| m.h_border += 1),
+            (TimingFields::V_BORDER, |m| m.v_border += 1),
+            (TimingFields::H_BLANK, |m| {
+                m.h_blank = m.h_blank.map(|v| v + 1)
+            }),
+            (TimingFields::V_BLANK, |m| {
+                m.v_blank = m.v_blank.map(|v| v + 1)
+            }),
+            (TimingFields::STEREO, |m| {
+                m.stereo = StereoMode::FieldSequentialRightFirst
+            }),
+            (TimingFields::SYNC, |m| {
+                m.sync = Some(crate::SyncDefinition::DigitalSeparate {
+                    v_sync_positive: false,
+                    h_sync_positive: true,
+                });
+            }),
+            (TimingFields::PIXEL_CLOCK, |m| {
+                m.pixel_clock_khz = Some(148_351)
+            }),
+            (TimingFields::TYPE_IX_STEREO, |m| {
+                m.type_ix_stereo = Some(crate::TypeIxStereoMode::Mono);
+            }),
+        ]
+    }
+
+    #[test]
+    fn exact_timing_reports_exactly_the_field_that_differs() {
+        let base = {
+            let mut m = vic16_dtd();
+            // Both sides carry the optional fields, so each is compared.
+            m.type_ix_stereo = Some(crate::TypeIxStereoMode::Stereo);
+            m.sync = Some(crate::SyncDefinition::DigitalSeparate {
+                v_sync_positive: true,
+                h_sync_positive: true,
+            });
+            m
+        };
+        assert!(base.h_blank.is_some() && base.v_blank.is_some());
+        for (flag, change) in one_field_changes() {
+            let mut other = base.clone();
+            change(&mut other);
+            let expected = Some(flag);
+            assert_eq!(ExactTiming.differences(&base, &other), expected, "{flag:?}");
+            assert_eq!(
+                ExactTiming.differences(&other, &base),
+                expected,
+                "{flag:?} reversed"
+            );
+        }
+        // Every compared field has its flag, and every flag a field.
+        let all = one_field_changes()
+            .iter()
+            .fold(TimingFields::empty(), |acc, (f, _)| acc | *f);
+        assert_eq!(all, TimingFields::all());
+    }
+
+    #[test]
+    fn exact_timing_reports_every_field_that_differs() {
+        let mut other = vic16_dtd();
+        other.h_front_porch += 1;
+        other.pixel_clock_khz = Some(148_351);
+        assert_eq!(
+            ExactTiming.differences(&vic(16), &other),
+            Some(TimingFields::H_FRONT_PORCH | TimingFields::PIXEL_CLOCK)
+        );
+        other.width = 1280;
+        other.stereo = crate::StereoMode::FieldSequentialRightFirst;
+        assert_eq!(
+            ExactTiming.differences(&vic(16), &other),
+            Some(
+                TimingFields::WIDTH
+                    | TimingFields::H_FRONT_PORCH
+                    | TimingFields::PIXEL_CLOCK
+                    | TimingFields::STEREO
+            )
+        );
+    }
+
+    #[test]
+    fn exact_timing_without_a_timing_reports_size_scan_and_hertz_only() {
+        let size_only = VideoMode::new(1280, 1080, 50u32, true);
+        assert_eq!(
+            ExactTiming.differences(&size_only, &vic(16)),
+            Some(TimingFields::WIDTH | TimingFields::SCAN | TimingFields::REFRESH_RATE)
+        );
+    }
+
+    #[test]
+    fn exact_timing_decides_and_explains_alike_on_every_pair_of_table_modes() {
+        let modes: [Option<VideoMode>; 256] =
+            core::array::from_fn(|n| crate::cea861::vic_to_mode(n as u8));
+        let size_only = |m: &VideoMode| {
+            let mut s = VideoMode::new(m.width, m.height, 60u32, false).with_scan(m.scan);
+            s.refresh_rate = m.refresh_rate;
+            s
+        };
+        let mut pairs = 0;
+        for a in modes.iter().flatten() {
+            for b in modes.iter().flatten() {
+                for (a, b) in [(a.clone(), b.clone()), (size_only(a), b.clone())] {
+                    let d = ExactTiming.differences(&a, &b);
+                    assert_eq!(ExactTiming.same(&a, &b), d.is_none());
+                    assert_ne!(d, Some(TimingFields::empty()), "never Some of nothing");
+                    assert_eq!(d, ExactTiming.differences(&b, &a), "symmetric");
+                    pairs += 1;
+                }
+            }
+        }
+        assert!(pairs > 10_000);
     }
 
     #[test]
