@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`mode_source`, the parts a mode's source will name.**
+  - **Code newtypes `DmtId`, `Vic` and `HdmiVic`**: two bytes each, since DisplayID 2.1a
+    §4.3.2 allows 2-byte codes for all three. A code is held as the data carries it, 0
+    included. With `serde` each serializes as a number.
+  - **Timing enums `EstablishedTiming`** (E-EDID A.2 Table 3.18), **`EstablishedIiiTiming`**
+    (Table 3.36) **and `CvtRate`** (Table 3.35): one variant per bit, named by size and rate
+    (`M1280x768At60Rb`). Each has `ALL` in address order and gives its bit's `address()`
+    (`CvtRate`: `bit()`); the established ones give `dmt_id()`.
+  - **Flags types `EstablishedTimings`, `EstablishedIiiTimings` and `CvtRates`**: the bytes
+    as read, every bit named, reserved and manufacturer bits included, with `from_bytes`
+    (`CvtRates::from_byte`), `timings()` / `rates()` and `CvtRates::preferred_rate_hz()`.
+
 ### Fixed
 
 - **The `serde` feature builds without `std`.** `serde` is taken with `default-features = false`,

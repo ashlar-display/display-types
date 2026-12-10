@@ -15,6 +15,12 @@
 //! A timing enum ([`EstablishedTiming`], [`EstablishedIiiTiming`], [`CvtRate`]) names one
 //! bit of a bit set that declares timings, so a declaration names its timing rather than a
 //! bit number, and each bit's address is written once, in the enum.
+//!
+//! A flags type ([`EstablishedTimings`], [`EstablishedIiiTimings`], [`CvtRates`]) holds a
+//! whole bit set as read, reserved and manufacturer bits included: the raw record a
+//! diagnostic tool asks for. Its timing constants are built from the enum's discriminants
+//! and named after its variants. With the `serde` feature a human-readable format writes the
+//! names (`M640X480_AT60 | M800X600_AT60`), any other format the integer.
 
 /// Defines a two-byte timing code newtype with `new`, `get`, the `u16` conversions and a
 /// `Debug` that prints the number.
@@ -436,6 +442,283 @@ impl CvtRate {
     }
 }
 
+bitflags::bitflags! {
+    /// The Established Timings I & II bytes (E-EDID A.2 Table 3.18, base block 23h–25h), as
+    /// read: the raw record of which bits a sink sets.
+    ///
+    /// The three bytes are one word, most significant first: byte 23h bit 7 is bit 23, byte
+    /// 25h bit 0 is bit 0. Each timing's flag is built from its [`EstablishedTiming`]
+    /// discriminant and named after it. Every bit has a name: byte 25h bits 6–0, "Reserved
+    /// for Manufacturer Specified Timings", are `MANUFACTURER_6`…`MANUFACTURER_0`.
+    #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub struct EstablishedTimings: u32 {
+        /// [`EstablishedTiming::M720x400At70`].
+        const M720X400_AT70 = 1 << EstablishedTiming::M720x400At70 as u32;
+        /// [`EstablishedTiming::M720x400At88`].
+        const M720X400_AT88 = 1 << EstablishedTiming::M720x400At88 as u32;
+        /// [`EstablishedTiming::M640x480At60`].
+        const M640X480_AT60 = 1 << EstablishedTiming::M640x480At60 as u32;
+        /// [`EstablishedTiming::M640x480At67`].
+        const M640X480_AT67 = 1 << EstablishedTiming::M640x480At67 as u32;
+        /// [`EstablishedTiming::M640x480At72`].
+        const M640X480_AT72 = 1 << EstablishedTiming::M640x480At72 as u32;
+        /// [`EstablishedTiming::M640x480At75`].
+        const M640X480_AT75 = 1 << EstablishedTiming::M640x480At75 as u32;
+        /// [`EstablishedTiming::M800x600At56`].
+        const M800X600_AT56 = 1 << EstablishedTiming::M800x600At56 as u32;
+        /// [`EstablishedTiming::M800x600At60`].
+        const M800X600_AT60 = 1 << EstablishedTiming::M800x600At60 as u32;
+        /// [`EstablishedTiming::M800x600At72`].
+        const M800X600_AT72 = 1 << EstablishedTiming::M800x600At72 as u32;
+        /// [`EstablishedTiming::M800x600At75`].
+        const M800X600_AT75 = 1 << EstablishedTiming::M800x600At75 as u32;
+        /// [`EstablishedTiming::M832x624At75`].
+        const M832X624_AT75 = 1 << EstablishedTiming::M832x624At75 as u32;
+        /// [`EstablishedTiming::M1024x768At87I`].
+        const M1024X768_AT87_I = 1 << EstablishedTiming::M1024x768At87I as u32;
+        /// [`EstablishedTiming::M1024x768At60`].
+        const M1024X768_AT60 = 1 << EstablishedTiming::M1024x768At60 as u32;
+        /// [`EstablishedTiming::M1024x768At70`].
+        const M1024X768_AT70 = 1 << EstablishedTiming::M1024x768At70 as u32;
+        /// [`EstablishedTiming::M1024x768At75`].
+        const M1024X768_AT75 = 1 << EstablishedTiming::M1024x768At75 as u32;
+        /// [`EstablishedTiming::M1280x1024At75`].
+        const M1280X1024_AT75 = 1 << EstablishedTiming::M1280x1024At75 as u32;
+        /// [`EstablishedTiming::M1152x870At75`].
+        const M1152X870_AT75 = 1 << EstablishedTiming::M1152x870At75 as u32;
+        /// Byte 25h bit 6, reserved for a manufacturer specified timing.
+        const MANUFACTURER_6 = 1 << 6;
+        /// Byte 25h bit 5, reserved for a manufacturer specified timing.
+        const MANUFACTURER_5 = 1 << 5;
+        /// Byte 25h bit 4, reserved for a manufacturer specified timing.
+        const MANUFACTURER_4 = 1 << 4;
+        /// Byte 25h bit 3, reserved for a manufacturer specified timing.
+        const MANUFACTURER_3 = 1 << 3;
+        /// Byte 25h bit 2, reserved for a manufacturer specified timing.
+        const MANUFACTURER_2 = 1 << 2;
+        /// Byte 25h bit 1, reserved for a manufacturer specified timing.
+        const MANUFACTURER_1 = 1 << 1;
+        /// Byte 25h bit 0, reserved for a manufacturer specified timing.
+        const MANUFACTURER_0 = 1 << 0;
+    }
+}
+
+impl EstablishedTimings {
+    /// The flags in bytes 23h–25h, `bytes[0]` being byte 23h.
+    pub const fn from_bytes(bytes: [u8; 3]) -> Self {
+        Self::from_bits_retain(u32::from_be_bytes([0, bytes[0], bytes[1], bytes[2]]))
+    }
+
+    /// The timings whose bits are set, in address order; the manufacturer bits name none.
+    pub fn timings(self) -> impl Iterator<Item = EstablishedTiming> {
+        EstablishedTiming::ALL
+            .into_iter()
+            .filter(move |&timing| self.contains(timing.into()))
+    }
+}
+
+impl From<EstablishedTiming> for EstablishedTimings {
+    fn from(timing: EstablishedTiming) -> Self {
+        Self::from_bits_retain(1 << timing as u32)
+    }
+}
+
+bitflags::bitflags! {
+    /// The timing bytes of an Established Timings III descriptor (E-EDID A.2 Table 3.36,
+    /// descriptor bytes 6–11), as read: the raw record of which bits a sink sets.
+    ///
+    /// The six bytes are one word, most significant first: byte 6 bit 7 is bit 47, byte 11
+    /// bit 0 is bit 0. Each timing's flag is built from its [`EstablishedIiiTiming`]
+    /// discriminant and named after it. Every bit has a name: byte 11 bits 3–0, reserved, are
+    /// `RESERVED_3`…`RESERVED_0`.
+    #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub struct EstablishedIiiTimings: u64 {
+        /// [`EstablishedIiiTiming::M640x350At85`].
+        const M640X350_AT85 = 1 << EstablishedIiiTiming::M640x350At85 as u64;
+        /// [`EstablishedIiiTiming::M640x400At85`].
+        const M640X400_AT85 = 1 << EstablishedIiiTiming::M640x400At85 as u64;
+        /// [`EstablishedIiiTiming::M720x400At85`].
+        const M720X400_AT85 = 1 << EstablishedIiiTiming::M720x400At85 as u64;
+        /// [`EstablishedIiiTiming::M640x480At85`].
+        const M640X480_AT85 = 1 << EstablishedIiiTiming::M640x480At85 as u64;
+        /// [`EstablishedIiiTiming::M848x480At60`].
+        const M848X480_AT60 = 1 << EstablishedIiiTiming::M848x480At60 as u64;
+        /// [`EstablishedIiiTiming::M800x600At85`].
+        const M800X600_AT85 = 1 << EstablishedIiiTiming::M800x600At85 as u64;
+        /// [`EstablishedIiiTiming::M1024x768At85`].
+        const M1024X768_AT85 = 1 << EstablishedIiiTiming::M1024x768At85 as u64;
+        /// [`EstablishedIiiTiming::M1152x864At75`].
+        const M1152X864_AT75 = 1 << EstablishedIiiTiming::M1152x864At75 as u64;
+        /// [`EstablishedIiiTiming::M1280x768At60Rb`].
+        const M1280X768_AT60_RB = 1 << EstablishedIiiTiming::M1280x768At60Rb as u64;
+        /// [`EstablishedIiiTiming::M1280x768At60`].
+        const M1280X768_AT60 = 1 << EstablishedIiiTiming::M1280x768At60 as u64;
+        /// [`EstablishedIiiTiming::M1280x768At75`].
+        const M1280X768_AT75 = 1 << EstablishedIiiTiming::M1280x768At75 as u64;
+        /// [`EstablishedIiiTiming::M1280x768At85`].
+        const M1280X768_AT85 = 1 << EstablishedIiiTiming::M1280x768At85 as u64;
+        /// [`EstablishedIiiTiming::M1280x960At60`].
+        const M1280X960_AT60 = 1 << EstablishedIiiTiming::M1280x960At60 as u64;
+        /// [`EstablishedIiiTiming::M1280x960At85`].
+        const M1280X960_AT85 = 1 << EstablishedIiiTiming::M1280x960At85 as u64;
+        /// [`EstablishedIiiTiming::M1280x1024At60`].
+        const M1280X1024_AT60 = 1 << EstablishedIiiTiming::M1280x1024At60 as u64;
+        /// [`EstablishedIiiTiming::M1280x1024At85`].
+        const M1280X1024_AT85 = 1 << EstablishedIiiTiming::M1280x1024At85 as u64;
+        /// [`EstablishedIiiTiming::M1360x768At60`].
+        const M1360X768_AT60 = 1 << EstablishedIiiTiming::M1360x768At60 as u64;
+        /// [`EstablishedIiiTiming::M1440x900At60Rb`].
+        const M1440X900_AT60_RB = 1 << EstablishedIiiTiming::M1440x900At60Rb as u64;
+        /// [`EstablishedIiiTiming::M1440x900At60`].
+        const M1440X900_AT60 = 1 << EstablishedIiiTiming::M1440x900At60 as u64;
+        /// [`EstablishedIiiTiming::M1440x900At75`].
+        const M1440X900_AT75 = 1 << EstablishedIiiTiming::M1440x900At75 as u64;
+        /// [`EstablishedIiiTiming::M1440x900At85`].
+        const M1440X900_AT85 = 1 << EstablishedIiiTiming::M1440x900At85 as u64;
+        /// [`EstablishedIiiTiming::M1400x1050At60Rb`].
+        const M1400X1050_AT60_RB = 1 << EstablishedIiiTiming::M1400x1050At60Rb as u64;
+        /// [`EstablishedIiiTiming::M1400x1050At60`].
+        const M1400X1050_AT60 = 1 << EstablishedIiiTiming::M1400x1050At60 as u64;
+        /// [`EstablishedIiiTiming::M1400x1050At75`].
+        const M1400X1050_AT75 = 1 << EstablishedIiiTiming::M1400x1050At75 as u64;
+        /// [`EstablishedIiiTiming::M1400x1050At85`].
+        const M1400X1050_AT85 = 1 << EstablishedIiiTiming::M1400x1050At85 as u64;
+        /// [`EstablishedIiiTiming::M1680x1050At60Rb`].
+        const M1680X1050_AT60_RB = 1 << EstablishedIiiTiming::M1680x1050At60Rb as u64;
+        /// [`EstablishedIiiTiming::M1680x1050At60`].
+        const M1680X1050_AT60 = 1 << EstablishedIiiTiming::M1680x1050At60 as u64;
+        /// [`EstablishedIiiTiming::M1680x1050At75`].
+        const M1680X1050_AT75 = 1 << EstablishedIiiTiming::M1680x1050At75 as u64;
+        /// [`EstablishedIiiTiming::M1680x1050At85`].
+        const M1680X1050_AT85 = 1 << EstablishedIiiTiming::M1680x1050At85 as u64;
+        /// [`EstablishedIiiTiming::M1600x1200At60`].
+        const M1600X1200_AT60 = 1 << EstablishedIiiTiming::M1600x1200At60 as u64;
+        /// [`EstablishedIiiTiming::M1600x1200At65`].
+        const M1600X1200_AT65 = 1 << EstablishedIiiTiming::M1600x1200At65 as u64;
+        /// [`EstablishedIiiTiming::M1600x1200At70`].
+        const M1600X1200_AT70 = 1 << EstablishedIiiTiming::M1600x1200At70 as u64;
+        /// [`EstablishedIiiTiming::M1600x1200At75`].
+        const M1600X1200_AT75 = 1 << EstablishedIiiTiming::M1600x1200At75 as u64;
+        /// [`EstablishedIiiTiming::M1600x1200At85`].
+        const M1600X1200_AT85 = 1 << EstablishedIiiTiming::M1600x1200At85 as u64;
+        /// [`EstablishedIiiTiming::M1792x1344At60`].
+        const M1792X1344_AT60 = 1 << EstablishedIiiTiming::M1792x1344At60 as u64;
+        /// [`EstablishedIiiTiming::M1792x1344At75`].
+        const M1792X1344_AT75 = 1 << EstablishedIiiTiming::M1792x1344At75 as u64;
+        /// [`EstablishedIiiTiming::M1856x1392At60`].
+        const M1856X1392_AT60 = 1 << EstablishedIiiTiming::M1856x1392At60 as u64;
+        /// [`EstablishedIiiTiming::M1856x1392At75`].
+        const M1856X1392_AT75 = 1 << EstablishedIiiTiming::M1856x1392At75 as u64;
+        /// [`EstablishedIiiTiming::M1920x1200At60Rb`].
+        const M1920X1200_AT60_RB = 1 << EstablishedIiiTiming::M1920x1200At60Rb as u64;
+        /// [`EstablishedIiiTiming::M1920x1200At60`].
+        const M1920X1200_AT60 = 1 << EstablishedIiiTiming::M1920x1200At60 as u64;
+        /// [`EstablishedIiiTiming::M1920x1200At75`].
+        const M1920X1200_AT75 = 1 << EstablishedIiiTiming::M1920x1200At75 as u64;
+        /// [`EstablishedIiiTiming::M1920x1200At85`].
+        const M1920X1200_AT85 = 1 << EstablishedIiiTiming::M1920x1200At85 as u64;
+        /// [`EstablishedIiiTiming::M1920x1440At60`].
+        const M1920X1440_AT60 = 1 << EstablishedIiiTiming::M1920x1440At60 as u64;
+        /// [`EstablishedIiiTiming::M1920x1440At75`].
+        const M1920X1440_AT75 = 1 << EstablishedIiiTiming::M1920x1440At75 as u64;
+        /// Byte 11 bit 3, reserved.
+        const RESERVED_3 = 1 << 3;
+        /// Byte 11 bit 2, reserved.
+        const RESERVED_2 = 1 << 2;
+        /// Byte 11 bit 1, reserved.
+        const RESERVED_1 = 1 << 1;
+        /// Byte 11 bit 0, reserved.
+        const RESERVED_0 = 1 << 0;
+    }
+}
+
+impl EstablishedIiiTimings {
+    /// The flags in descriptor bytes 6–11, `bytes[0]` being byte 6.
+    pub const fn from_bytes(bytes: [u8; 6]) -> Self {
+        let [b6, b7, b8, b9, b10, b11] = bytes;
+        Self::from_bits_retain(u64::from_be_bytes([0, 0, b6, b7, b8, b9, b10, b11]))
+    }
+
+    /// The timings whose bits are set, in address order; the reserved bits name none.
+    pub fn timings(self) -> impl Iterator<Item = EstablishedIiiTiming> {
+        EstablishedIiiTiming::ALL
+            .into_iter()
+            .filter(move |&timing| self.contains(timing.into()))
+    }
+}
+
+impl From<EstablishedIiiTiming> for EstablishedIiiTimings {
+    fn from(timing: EstablishedIiiTiming) -> Self {
+        Self::from_bits_retain(1 << timing as u64)
+    }
+}
+
+bitflags::bitflags! {
+    /// The third byte of a CVT 3-byte code (E-EDID A.2 Table 3.35), as read: the supported
+    /// rates (bits 4–0), the preferred rate (bits 6–5) and a reserved bit (7).
+    ///
+    /// Each rate's flag is built from its [`CvtRate`] discriminant and named after it. Every
+    /// bit has a name: the preferred rate is a two-bit field, read with
+    /// [`preferred_rate_hz`][Self::preferred_rate_hz], whose bits are `PREFERRED_RATE_1`
+    /// (bit 6) and `PREFERRED_RATE_0` (bit 5).
+    #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub struct CvtRates: u8 {
+        /// Bit 7, reserved (Table 3.35: "shall be set to '0'").
+        const RESERVED_7 = 1 << 7;
+        /// Bit 6, the high bit of the preferred rate.
+        const PREFERRED_RATE_1 = 1 << 6;
+        /// Bit 5, the low bit of the preferred rate.
+        const PREFERRED_RATE_0 = 1 << 5;
+        /// [`CvtRate::At50`].
+        const AT50 = 1 << CvtRate::At50 as u8;
+        /// [`CvtRate::At60`].
+        const AT60 = 1 << CvtRate::At60 as u8;
+        /// [`CvtRate::At75`].
+        const AT75 = 1 << CvtRate::At75 as u8;
+        /// [`CvtRate::At85`].
+        const AT85 = 1 << CvtRate::At85 as u8;
+        /// [`CvtRate::At60Rb`].
+        const AT60_RB = 1 << CvtRate::At60Rb as u8;
+    }
+}
+
+impl CvtRates {
+    /// The flags in a code's third byte.
+    pub const fn from_byte(byte: u8) -> Self {
+        Self::from_bits_retain(byte)
+    }
+
+    /// The supported rates whose bits are set, in address order (bit 4 first).
+    pub fn rates(self) -> impl Iterator<Item = CvtRate> {
+        CvtRate::ALL
+            .into_iter()
+            .filter(move |&rate| self.contains(rate.into()))
+    }
+
+    /// The preferred vertical rate in Hz, from bits 6–5: 50, 60, 75 or 85.
+    ///
+    /// 60 Hz names no blanking: Table 3.35's notes prefer reduced blanking when both 60 Hz
+    /// rates are supported. The table requires the preferred rate to be among the supported
+    /// ones; this reads the field as it is and does not check that.
+    pub const fn preferred_rate_hz(self) -> u8 {
+        match (self.bits() >> 5) & 0b11 {
+            0 => 50,
+            1 => 60,
+            2 => 75,
+            _ => 85,
+        }
+    }
+}
+
+impl From<CvtRate> for CvtRates {
+    fn from(rate: CvtRate) -> Self {
+        Self::from_bits_retain(1 << rate as u8)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -636,6 +919,125 @@ mod tests {
         for timing in EstablishedIiiTiming::ALL {
             assert_name_matches_dmt(&std::format!("{timing:?}"), timing.dmt_id());
         }
+    }
+
+    /// Sets bit `bit` of byte `byte` in a block of bytes that starts at address `first`.
+    fn with_bit<const N: usize>(first: u8, byte: u8, bit: u8) -> [u8; N] {
+        let mut bytes = [0; N];
+        bytes[usize::from(byte - first)] = 1 << bit;
+        bytes
+    }
+
+    #[test]
+    fn established_flags_read_each_bit_at_its_address() {
+        extern crate std;
+        use std::vec::Vec;
+        for &(timing, byte, bit, _) in &TABLE_3_18 {
+            let flags = EstablishedTimings::from_bytes(with_bit(0x23, byte, bit));
+            assert_eq!(flags, timing.into(), "{timing:?}");
+            assert_eq!(flags.timings().collect::<Vec<_>>(), [timing]);
+        }
+        // Byte 25h bits 6–0 name no timing.
+        let manufacturer = EstablishedTimings::from_bytes([0, 0, 0x7F]);
+        assert_eq!(manufacturer.timings().count(), 0);
+        assert!(manufacturer.contains(EstablishedTimings::MANUFACTURER_6));
+        assert!(manufacturer.contains(EstablishedTimings::MANUFACTURER_0));
+    }
+
+    #[test]
+    fn established_iii_flags_read_each_bit_at_its_address() {
+        extern crate std;
+        use std::vec::Vec;
+        for &(timing, byte, bit, _) in &TABLE_3_36 {
+            let flags = EstablishedIiiTimings::from_bytes(with_bit(6, byte, bit));
+            assert_eq!(flags, timing.into(), "{timing:?}");
+            assert_eq!(flags.timings().collect::<Vec<_>>(), [timing]);
+        }
+        // Byte 11 bits 3–0 are reserved.
+        let reserved = EstablishedIiiTimings::from_bytes([0, 0, 0, 0, 0, 0x0F]);
+        assert_eq!(reserved.timings().count(), 0);
+        assert!(reserved.contains(EstablishedIiiTimings::RESERVED_3));
+        assert!(reserved.contains(EstablishedIiiTimings::RESERVED_0));
+    }
+
+    #[test]
+    fn cvt_rates_read_each_bit_and_the_preferred_rate() {
+        extern crate std;
+        use std::vec::Vec;
+        for &(rate, bit) in &TABLE_3_35 {
+            let flags = CvtRates::from_byte(1 << bit);
+            assert_eq!(flags, rate.into(), "{rate:?}");
+            assert_eq!(flags.rates().collect::<Vec<_>>(), [rate]);
+        }
+        // Table 3.35, bits 6–5: 00 50 Hz, 01 60 Hz, 10 75 Hz, 11 85 Hz.
+        for (field, hz) in [(0b00, 50), (0b01, 60), (0b10, 75), (0b11, 85)] {
+            let flags = CvtRates::from_byte(field << 5);
+            assert_eq!(flags.preferred_rate_hz(), hz);
+            assert_eq!(flags.rates().count(), 0);
+        }
+        // A real code's byte: 60 Hz preferred, 60 Hz standard and reduced blanking.
+        let flags = CvtRates::from_byte(0b0010_1001);
+        assert_eq!(flags.preferred_rate_hz(), 60);
+        assert_eq!(
+            flags.rates().collect::<Vec<_>>(),
+            [CvtRate::At60, CvtRate::At60Rb]
+        );
+    }
+
+    #[test]
+    fn every_flag_bit_is_named() {
+        // A raw record names every bit it holds, so `iter()` never yields an unnamed rest.
+        assert_eq!(EstablishedTimings::all().bits(), 0x00FF_FFFF);
+        assert_eq!(EstablishedIiiTimings::all().bits(), 0xFFFF_FFFF_FFFF);
+        assert_eq!(CvtRates::all().bits(), 0xFF);
+    }
+
+    #[test]
+    fn flag_names_are_the_timing_names() {
+        extern crate std;
+        use std::string::String;
+        // `M1280x768At60Rb` → `M1280X768_AT60_RB`, `At60Rb` → `AT60_RB`.
+        fn screaming(name: &str) -> String {
+            let mut out = String::new();
+            for (i, c) in name.char_indices() {
+                if c.is_ascii_uppercase() && i > 0 {
+                    out.push('_');
+                }
+                out.push(c.to_ascii_uppercase());
+            }
+            out.replace('x', "X")
+        }
+        for timing in EstablishedTiming::ALL {
+            let flag = EstablishedTimings::from(timing);
+            let (name, _) = flag.iter_names().next().unwrap();
+            assert_eq!(name, screaming(&std::format!("{timing:?}")));
+        }
+        for timing in EstablishedIiiTiming::ALL {
+            let flag = EstablishedIiiTimings::from(timing);
+            let (name, _) = flag.iter_names().next().unwrap();
+            assert_eq!(name, screaming(&std::format!("{timing:?}")));
+        }
+        for rate in CvtRate::ALL {
+            let (name, _) = CvtRates::from(rate).iter_names().next().unwrap();
+            assert_eq!(name, screaming(&std::format!("{rate:?}")));
+        }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn flags_serialize_as_text_in_human_readable_formats() {
+        let flags = EstablishedTimings::M640X480_AT60 | EstablishedTimings::M800X600_AT60;
+        let json = serde_json::to_string(&flags).unwrap();
+        assert_eq!(json, "\"M640X480_AT60 | M800X600_AT60\"");
+        assert_eq!(
+            serde_json::from_str::<EstablishedTimings>(&json).unwrap(),
+            flags
+        );
+        let rates = CvtRates::from_byte(0b0010_1001);
+        assert_eq!(
+            serde_json::to_string(&rates).unwrap(),
+            "\"PREFERRED_RATE_0 | AT60 | AT60_RB\""
+        );
     }
 
     #[cfg(feature = "serde")]
