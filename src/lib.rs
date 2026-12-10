@@ -67,7 +67,9 @@ pub use timing::{
 
 /// Ordering and grouping a list of modes.
 pub mod mode_list;
-pub use mode_list::{DetailOrder, EEdidOrder, ListOrder, ModeOrder, sort_modes};
+pub use mode_list::{
+    DetailOrder, EEdidOrder, ExactTiming, ListOrder, ModeMatch, ModeOrder, sort_modes,
+};
 
 /// Mode sources: the codes and named timings a declaration carries.
 pub mod mode_source;

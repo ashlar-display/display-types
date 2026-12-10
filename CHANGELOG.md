@@ -55,6 +55,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Table 5.1 by each mode's source: base DTDs, extension DTDs, CVT 3-byte codes, standard
   timings, established timings, then the kinds the table does not place. `DetailOrder` puts
   a DTD first, then a mode with a pixel clock, then one with a source.
+- **`ModeMatch`, whether two declarations are one mode** (`mode_list`): a trait, with
+  closures as rules, and the default `ExactTiming`. Two declarations with a timing are one
+  mode when every signal field both carry is equal (a 60 Hz VIC and a 59.94 Hz DTD stay
+  apart); a declaration without one matches by size, scan and the rate to the hertz. How or
+  where a declaration was read (`source`, the readings, `cvt_algorithm`,
+  `ntsc_fractional_refresh`, `y420`) is not compared, so VIC 2 and VIC 3 are one mode.
+  Chosen as the least judgement, not yet surveyed.
 - **`Display` on `ModeSource`** and the parts it prints (the code newtypes, `TimingCode`,
   `CvtRate`, `DisplayIdTiming`): text for people, after edid-decode's wording and counting
   from 1 (`block 0, DTD 1`, `block 1, SVD 4 (VIC 16)`, `block 0, established timing 23h bit

@@ -136,6 +136,134 @@ impl ModeOrder for DetailOrder {
     }
 }
 
+/// Whether two declarations are one mode: the rule a list of modes is grouped by.
+///
+/// Which declarations an implementation lists as one mode is behaviour an integrator
+/// replacing a driver may depend on, so the rule is the caller's. The default,
+/// [`ExactTiming`], is chosen, not surveyed. A rule should be symmetric; it need not be
+/// transitive (grouping takes each declaration to the first group whose leader it matches).
+/// Closures `Fn(&VideoMode, &VideoMode) -> bool` are rules.
+pub trait ModeMatch {
+    /// Whether `a` and `b` declare one mode.
+    fn same(&self, a: &VideoMode, b: &VideoMode) -> bool;
+}
+
+impl<F> ModeMatch for F
+where
+    F: Fn(&VideoMode, &VideoMode) -> bool,
+{
+    fn same(&self, a: &VideoMode, b: &VideoMode) -> bool {
+        self(a, b)
+    }
+}
+
+/// One mode when the timings are the same: the default rule, chosen as the least judgement.
+///
+/// **Two declarations with a timing** (a pixel clock) are one mode when every field that
+/// describes the signal is equal: size, refresh rate (exactly: a 60 Hz VIC and a 59.94 Hz
+/// DTD stay apart), scan, porches, sync widths, borders, blanking, sync, pixel clock and
+/// stereo. A field one of them does not carry (an `Option` that is `None`, an interlaced
+/// field rule that is [`Unknown`][crate::FieldRule::Unknown]) is not compared.
+///
+/// **A declaration without a timing** (a standard timing DMT does not list, an established
+/// format known by size and rate, a DisplayID short timing) matches by size, scan and
+/// refresh rate rounded to the nearest hertz: the one documented judgement, since it carries
+/// nothing else to compare.
+///
+/// **Not compared**, because they record how or where a declaration was read, not the
+/// signal: `source`, `dtd_border_reading`, `interlace_reading`, `cvt_algorithm`,
+/// `ntsc_fractional_refresh`, and `y420` (a declaration's 4:2:0-only property, which a
+/// group combines rather than splits by). So VIC 2 and VIC 3, one timing in two picture
+/// aspects, are one mode.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct ExactTiming;
+
+impl ExactTiming {
+    /// Whether two interlaced field rules, or progressive scans, agree; `Unknown` is a rule
+    /// not carried.
+    fn scans_agree(a: crate::Scan, b: crate::Scan) -> bool {
+        use crate::{FieldRule, Scan};
+        match (a, b) {
+            (Scan::Progressive, Scan::Progressive) => true,
+            (Scan::Interlaced(x), Scan::Interlaced(y)) => {
+                x == y || x == FieldRule::Unknown || y == FieldRule::Unknown
+            }
+            _ => false,
+        }
+    }
+
+    /// Equal when both are `Some`; `None` on either side is not compared.
+    fn agree<T: PartialEq>(a: Option<T>, b: Option<T>) -> bool {
+        match (a, b) {
+            (Some(a), Some(b)) => a == b,
+            _ => true,
+        }
+    }
+
+    /// The rate rounded to the nearest hertz, halves up.
+    fn whole_hz(rate: crate::RefreshRate) -> u64 {
+        let (numer, denom) = (u64::from(rate.numer()), u64::from(rate.denom()));
+        (numer + denom / 2) / denom
+    }
+}
+
+impl ModeMatch for ExactTiming {
+    fn same(&self, a: &VideoMode, b: &VideoMode) -> bool {
+        // Every field, by name and without `..`: a field added to `VideoMode` does not
+        // compile here until it is placed among the compared or the not compared.
+        let VideoMode {
+            width,
+            height,
+            refresh_rate,
+            scan,
+            h_front_porch,
+            h_sync_width,
+            h_blank,
+            v_front_porch,
+            v_sync_width,
+            h_border,
+            v_border,
+            v_blank,
+            dtd_border_reading: _,
+            interlace_reading: _,
+            stereo,
+            sync,
+            pixel_clock_khz,
+            source: _,
+            cvt_algorithm: _,
+            y420: _,
+            ntsc_fractional_refresh: _,
+            type_ix_stereo,
+        } = a;
+
+        if (*width, *height) != (b.width, b.height) || !Self::scans_agree(*scan, b.scan) {
+            return false;
+        }
+        if pixel_clock_khz.is_none() || b.pixel_clock_khz.is_none() {
+            // Without a timing on one side: size, scan and the rate to the hertz.
+            return match (refresh_rate, b.refresh_rate) {
+                (Some(x), Some(y)) => Self::whole_hz(*x) == Self::whole_hz(y),
+                _ => true,
+            };
+        }
+        Self::agree(*refresh_rate, b.refresh_rate)
+            && (*h_front_porch, *h_sync_width, *v_front_porch, *v_sync_width)
+                == (
+                    b.h_front_porch,
+                    b.h_sync_width,
+                    b.v_front_porch,
+                    b.v_sync_width,
+                )
+            && (*h_border, *v_border) == (b.h_border, b.v_border)
+            && Self::agree(*h_blank, b.h_blank)
+            && Self::agree(*v_blank, b.v_blank)
+            && *stereo == b.stereo
+            && Self::agree(*sync, b.sync)
+            && Self::agree(*pixel_clock_khz, b.pixel_clock_khz)
+            && Self::agree(*type_ix_stereo, b.type_ix_stereo)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -296,6 +424,106 @@ mod tests {
             m.iter()
                 .all(|x| cyc.iter().filter(|y| *y == x).count() == 1)
         );
+    }
+
+    fn vic(n: u8) -> VideoMode {
+        crate::cea861::vic_to_mode(n).unwrap()
+    }
+
+    /// VIC 16's timing as a DTD declares it: the same signal, another source.
+    fn vic16_dtd() -> VideoMode {
+        let mut m = vic(16);
+        m.source = Some(ModeSource::Dtd {
+            block: 0,
+            area: DtdArea::Descriptors,
+            index: 0,
+        });
+        m
+    }
+
+    #[test]
+    fn exact_timing_matches_one_timing_from_two_places() {
+        assert!(ExactTiming.same(&vic(16), &vic16_dtd()));
+        // One timing in two picture aspects.
+        assert!(ExactTiming.same(&vic(2), &vic(3)));
+        assert!(!ExactTiming.same(&vic(16), &vic(4)));
+    }
+
+    #[test]
+    fn exact_timing_keeps_apart_what_differs_in_the_signal() {
+        let mut ntsc = vic16_dtd();
+        ntsc.refresh_rate = Some(crate::RefreshRate::fractional(60_000, 1001));
+        ntsc.pixel_clock_khz = Some(148_352);
+        assert!(!ExactTiming.same(&vic(16), &ntsc), "60 Hz and 59.94 Hz");
+
+        let mut porch = vic16_dtd();
+        porch.h_front_porch += 1;
+        assert!(!ExactTiming.same(&vic(16), &porch), "a front porch");
+
+        let mut border = vic16_dtd();
+        border.h_border = 2;
+        assert!(!ExactTiming.same(&vic(16), &border), "a border");
+
+        let mut stereo = vic16_dtd();
+        stereo.stereo = crate::StereoMode::FieldSequentialRightFirst;
+        assert!(!ExactTiming.same(&vic(16), &stereo), "stereo");
+    }
+
+    #[test]
+    fn exact_timing_ignores_how_and_where_a_declaration_was_read() {
+        let mut other = vic16_dtd();
+        other.y420 = true;
+        other.ntsc_fractional_refresh = true;
+        other.cvt_algorithm = Some(crate::CvtAlgorithm::CvtRb);
+        other.source = None;
+        assert!(ExactTiming.same(&vic(16), &other));
+        // A field one side does not carry is not compared.
+        let mut no_blank = vic16_dtd();
+        no_blank.h_blank = None;
+        no_blank.sync = None;
+        assert!(ExactTiming.same(&vic(16), &no_blank));
+    }
+
+    #[test]
+    fn exact_timing_matches_a_declaration_without_a_timing_by_size_scan_and_hertz() {
+        let size_only = VideoMode::new(1920, 1080, 60u32, false);
+        assert!(ExactTiming.same(&size_only, &vic(16)));
+        assert!(ExactTiming.same(&vic(16), &size_only), "symmetric");
+        // 59.94 Hz rounds to 60: the documented judgement at the edge.
+        let mut ntsc = vic16_dtd();
+        ntsc.refresh_rate = Some(crate::RefreshRate::fractional(60_000, 1001));
+        ntsc.pixel_clock_khz = Some(148_352);
+        assert!(ExactTiming.same(&size_only, &ntsc));
+        assert!(!ExactTiming.same(&VideoMode::new(1920, 1080, 50u32, false), &vic(16)));
+        assert!(!ExactTiming.same(&VideoMode::new(1920, 1200, 60u32, false), &vic(16)));
+        assert!(!ExactTiming.same(&VideoMode::new(1920, 1080, 60u32, true), &vic(16)));
+    }
+
+    #[test]
+    fn exact_timing_takes_an_unknown_field_rule_as_not_carried() {
+        use crate::{FieldRule, Scan};
+        let interlaced =
+            |rule| VideoMode::new(1920, 1080, 60u32, false).with_scan(Scan::Interlaced(rule));
+        assert!(ExactTiming.same(
+            &interlaced(FieldRule::Unknown),
+            &interlaced(FieldRule::SecondFieldLonger)
+        ));
+        assert!(!ExactTiming.same(
+            &interlaced(FieldRule::FieldsEqual),
+            &interlaced(FieldRule::SecondFieldLonger)
+        ));
+        // VIC 5 (1080i60) against itself from a DTD.
+        let mut dtd = vic(5);
+        dtd.source = None;
+        assert!(ExactTiming.same(&vic(5), &dtd));
+        assert!(!ExactTiming.same(&vic(5), &vic(16)));
+    }
+
+    #[test]
+    fn closures_are_match_rules() {
+        let same_size = |a: &VideoMode, b: &VideoMode| (a.width, a.height) == (b.width, b.height);
+        assert!(same_size.same(&vic(2), &vic(3)));
+        assert!(!same_size.same(&vic(16), &vic(4)));
     }
 
     #[test]
