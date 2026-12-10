@@ -65,6 +65,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Internal
 
+- **The `serde` form of mode sources is pinned** in `testdata/serde/mode_source.json`: every
+  `ModeSource` variant, each alternative of its parts, and every name of the timing enums and
+  `DisplayIdTiming`, compared verbatim (`tests/serde_fixture.rs`). A rename fails there and
+  is changed by hand, with a changelog entry.
 - **Release Prep calls the shared workflow in `ashlar-display/.github`** (pinned to v1.0.0),
   which the crates keep in one place. Besides `cargo semver-checks`, it finds breaking changes
   that the check cannot see: a public dependency whose requirement no longer accepts a release
