@@ -108,6 +108,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ModeSource` variant, each alternative of its parts, and every name of the timing enums and
   `DisplayIdTiming`, compared verbatim (`tests/serde_fixture.rs`). A rename fails there and
   is changed by hand, with a changelog entry.
+- **Docs no longer cite licensed standards by edition, table or erratum.** The VIC table,
+  the speaker location codes, the vendor-specific blocks and the HDMI Forum types name the
+  standard as a concept and cite the public implementations their data was checked against
+  (libdisplay-info, the Linux kernel, edid-decode); older entries in this changelog are
+  reworded the same way.
 - **Release Prep calls the shared workflow in `ashlar-display/.github`** (pinned to v1.0.0),
   which the crates keep in one place. Besides `cargo semver-checks`, it finds breaking changes
   that the check cannot see: a public dependency whose requirement no longer accepts a release
@@ -334,9 +339,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does not give it. Link capacity checks that work per line, such as HDMI FRL's, need it;
   the pixel clock alone does not give it.
 - `vic_to_mode` and `dmt_to_mode` fill `h_blank` for every entry. The VIC values are
-  CTA-861-I's (via libdisplay-info's generated table), checked against the Linux kernel's
-  CTA mode table for every VIC; the DMT values are the kernel's, checked against
-  libdisplay-info's DMT 1.13 table.
+  from libdisplay-info's table, which is generated from the standard, checked against the
+  Linux kernel's CTA mode table for every VIC; the DMT values are the kernel's, checked
+  against libdisplay-info's DMT 1.13 table.
 - **`VideoMode::dtd_border_reading`**: `Some(DtdBorderReading::Edid13 | Edid14)` when the
   decoder's caller settled whether a Detailed Timing Descriptor's blanking includes its
   borders (EDID 1.3) or not (EDID 1.4), with `VideoMode::with_dtd_border_reading`. `None`
@@ -757,10 +762,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `HdmiForumFrl` is now `#[repr(u8)]` with explicit discriminants matching the HDMI 2.1a
+- `HdmiForumFrl` is now `#[repr(u8)]` with explicit discriminants matching the
   `Max_FRL_Rate` nibble values (0–6).
-- `vic_to_mode` now populates `pixel_clock_khz` for all VICs 1–64 (CEA-861-E) and
-  65–127, 193–219 (CTA-861-I). Pixel clocks are sourced from CEA-861/CTA-861.
+- `vic_to_mode` now populates `pixel_clock_khz` for all VICs 1–64 and 65–127, 193–219,
+  from the standard's VIC table.
 - `dmt_to_mode` now populates `pixel_clock_khz` for all DMT IDs 0x01–0x58. Pixel clocks
   are sourced from VESA DMT v1.13.
 
@@ -814,7 +819,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `0x11`; `alloc`/`std` only)
 - `VesaDisplayDeviceBlock` — VESA Display Device Data Block (extended tag `0x02`)
 - `vic_to_mode(vic: u8) -> Option<VideoMode>` — resolves a CEA-861 Video Identification
-  Code (VICs 1–64 and CTA-861-I VICs 65–127, 193–219) to a `VideoMode`
+  Code (VICs 1–64, 65–127 and 193–219) to a `VideoMode`
 - `dmt_to_mode(id: u16) -> Option<VideoMode>` — resolves a VESA DMT ID (0x01–0x58) to
   a `VideoMode`
 

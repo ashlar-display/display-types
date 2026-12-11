@@ -1,13 +1,13 @@
 use crate::mode_source::{TimingCode, Vic};
 use crate::{FieldRule, ModeSource, Scan, StereoMode, SyncDefinition, VideoMode};
 
-/// Returns the [`VideoMode`] for the given CEA-861-E Video Identification Code (VIC),
+/// Returns the [`VideoMode`] for the given CTA-861 Video Identification Code (VIC),
 /// or `None` if the VIC is not in the table (VICs 1–127 and 193–219; 0 and 128–192 are not
 /// defined).
 ///
-/// Timing parameters are sourced from CEA-861-E Table 1. The horizontal blanking
-/// (`h_front + h_sync + h_back`) is from libdisplay-info's `cta-vic-table.c`, generated
-/// from ANSI/CTA-861-I Errata, and agrees with the Linux kernel's `drm_edid.c` CTA mode
+/// The timings are the standard's VIC table. The horizontal blanking
+/// (`h_front + h_sync + h_back`) is from libdisplay-info's `cta-vic-table.c`, which is
+/// generated from the standard, and agrees with the Linux kernel's `drm_edid.c` CTA mode
 /// table for every VIC (the kernel stores pixel-repeated modes at half width and clock).
 ///
 /// The vertical blanking (`v_front + v_sync + v_back`) is from libdisplay-info's
@@ -249,7 +249,7 @@ pub fn vic_to_mode(vic: u8) -> Option<VideoMode> {
             1920, 1080, 100, false, 528, 44, 720, 4, 5, 45, true, true, 297000,
         ),
 
-        // --- CTA-861-I: VICs 65–127, 193–219 ---
+        // --- VICs 65–127, 193–219 ---
 
         // 720p aliases (same timings as earlier VICs)
         65 => (
@@ -661,7 +661,7 @@ mod tests {
 
     #[test]
     fn test_extended_vics_are_some() {
-        // VICs 65–127 (continuous range in CTA-861-I)
+        // VICs 65–127, a continuous range
         for vic in 65..=127 {
             assert!(vic_to_mode(vic).is_some(), "VIC {vic} returned None");
         }
@@ -724,7 +724,7 @@ mod tests {
 
     #[test]
     fn test_h_blank_from_cta_861() {
-        // h_front + h_sync + h_back, CTA-861-I.
+        // h_front + h_sync + h_back, as libdisplay-info's `cta-vic-table.c` has them.
         assert_eq!(vic_to_mode(97).unwrap().h_blank, Some(560)); // 3840×2160 @ 60, h_total 4400
         assert_eq!(vic_to_mode(93).unwrap().h_blank, Some(1660)); // 3840×2160 @ 24, h_total 5500
         assert_eq!(vic_to_mode(16).unwrap().h_blank, Some(280)); // 1920×1080 @ 60, h_total 2200
