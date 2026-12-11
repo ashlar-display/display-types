@@ -1,8 +1,15 @@
 # Testing strategy
 
-display-types holds data types, their constructors and a few pure computations (timing
-formulas, lookup tables, color capability derivation). Every test is a small deterministic
-unit test or a doctest; there is no I/O to simulate and no input parser to fuzz.
+display-types holds data types, the standards' fixed data and pure functions over it:
+lookup tables, timing formulas, single-field decoders, color capability derivation, and
+ordering and grouping a list of modes. Every test is deterministic: unit tests, property
+checks over generated lists, a fixture for the `serde` wire form, and doctests. There is no
+I/O to simulate.
+
+Nothing is fuzzed. Each decoder takes one field's value, a small domain the tests cover
+exhaustively (every bit of a flags byte, every code of a table); walking EDID bytes from a
+display is the parser's, and the arithmetic reachable from them runs under piaf's fuzz
+targets.
 
 ## Test structure
 
@@ -14,8 +21,10 @@ file:
 | File | What the tests check |
 |---|---|
 | `src/timing.rs` | Pixel clock estimation (exact clocks returned unchanged, saturation on oversized geometry) and the CVT reduced-blanking formulas, v1 and v2, against known modes and degenerate input |
-| `src/cea861/vic_table.rs` | Lookups of individual VICs (including interlaced and aliased entries), the codes that have no mode, and that every entry carries its horizontal blanking from CTA-861 |
-| `src/cea861/dmt_table.rs` | Lookups by DMT ID, the fractional NTSC rate, every entry's horizontal blanking, and the rows corrected against VESA DMT |
+| `src/cea861/vic_table.rs` | Lookups of individual VICs (including interlaced and aliased entries), the codes that have no mode, that every entry carries its horizontal blanking, and that every VIC the table answers (154, counted) records itself as its `Table` source |
+| `src/cea861/dmt_table.rs` | Lookups by DMT ID, the fractional NTSC rate, every entry's horizontal blanking, the rows corrected against VESA DMT, and that every ID the table answers (88, 01h to 58h) records itself as its `Table` source |
+| `src/mode_source.rs` | The named timings against E-EDID A.2's Tables 3.18, 3.35 and 3.36 row by row (address, bit, DMT ID), each name against its DMT mode, every bit of the flags types named and decoded from its byte, the flag names matching the enum names, the accessors, `Display` for each kind of declaration, and the `serde` text forms |
+| `src/mode_list.rs` | The presets' orders on a list in address order; `sort_modes`' stability and that it neither panics nor loses a mode on an inconsistent order; `ExactTiming` reporting exactly the field that differs, for each compared field, and deciding as it explains on every pair of table modes; policy names and kinds; the leader rule on worked examples, representatives, short storage, the storage kinds, and its properties on generated lists |
 | `src/cea861/hdmi_forum.rs` | Lane count and order for every FRL rate; `HdmiForumDsc::new` keeps each flag in its field |
 | `src/cea861/hdr.rs` | `HdrStaticMetadata::new` keeps each luminance value in its field |
 | `src/cea861/vesa_dddb.rs` | `VesaDisplayDeviceBlock::new` keeps each number and each flag in its field |
@@ -25,6 +34,24 @@ file:
 | `src/manufacture.rs` | `ManufacturerId` invariants, `MonitorString` trimming, and their serde wire format |
 | `src/screen.rs`, `src/resolved.rs` | Aspect ratio formulas; `ResolvedDisplayConfig` construction |
 | `src/panel.rs` | `PowerSequencing::new` keeps each delay in its field |
+
+### Property checks
+
+`mode_list`'s grouping is checked on 300 lists of 20 declarations from a fixed generator
+(duplicates, DTD and size-only twins, 59.94 Hz variants, a changed porch), under
+`ExactTiming` and under a rule that is deliberately not transitive: every declaration in
+exactly one group, members matching their leader, leaders never matching, the leader
+first, representatives ranked first, and the grouping of every prefix equal to the whole
+grouping restricted to it. The generator is part of the test, so a failure reproduces from
+its seed.
+
+### Integration tests
+
+`tests/serde_fixture.rs` pins the `serde` wire form of mode sources: every `ModeSource`
+variant and the names of the enums a dump holds, compared verbatim with
+`testdata/serde/mode_source.json`, with the old forms rejected. A rename fails it; such a
+change breaks existing dumps, so the fixture is changed by hand and the change recorded as
+breaking. There is deliberately no mode that rewrites the fixture.
 
 ### Doctests
 
@@ -56,5 +83,8 @@ a push improves it. See [setup.md](setup.md#coverage) for the commands.
   the code produced once.
 - **Test the edges.** Zero and unreachable inputs, reserved and unknown codes, and
   saturation are tested explicitly, so a type never panics or wraps on unusual data.
+- **Check a mechanism's properties, not only examples.** Where code applies a caller's
+  policy (an order, a match rule), the tests state what must hold for any policy and check
+  it on generated input, with a policy that breaks the easy assumptions.
 - **Every build is tested, not only compiled.** A feature gate that hides a test or an
   example is exercised by the feature set that turns it off.
