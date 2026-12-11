@@ -95,6 +95,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   links with `alloc` and plain code text without it; before, `cargo doc
   --no-default-features` reported them as broken. CI runs rustdoc without default features
   too.
+- **The README and crate docs describe the bare `no_std` build as it is.** They said it
+  exposes only scalar types; it has everything that holds no list, the tables, formulas and
+  `DisplayCapabilities` without its list fields included. They, and the package
+  description, now also state what the crate holds beside the types: the standards' fixed
+  data and pure functions over it, with ordering and grouping a list of modes left to the
+  caller's policy.
 
 ### Internal
 
