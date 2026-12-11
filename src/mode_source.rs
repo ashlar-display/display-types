@@ -481,6 +481,17 @@ impl CvtRate {
     pub const fn bit(self) -> u8 {
         self as u8
     }
+
+    /// The vertical rate Table 3.35 gives the bit, in hertz: 60 for both 60 Hz bits, the
+    /// blanking being the variant's.
+    pub const fn refresh_hz(self) -> u16 {
+        match self {
+            Self::At50 => 50,
+            Self::At60 | Self::At60Rb => 60,
+            Self::At75 => 75,
+            Self::At85 => 85,
+        }
+    }
 }
 
 bitflags::bitflags! {
@@ -1335,13 +1346,13 @@ mod tests {
         ]
     };
 
-    /// E-EDID A.2 Table 3.35, the code's third byte: (rate, bit).
-    const TABLE_3_35: [(CvtRate, u8); 5] = [
-        (CvtRate::At50, 4),
-        (CvtRate::At60, 3),
-        (CvtRate::At75, 2),
-        (CvtRate::At85, 1),
-        (CvtRate::At60Rb, 0),
+    /// E-EDID A.2 Table 3.35, the code's third byte: (rate, bit, hertz).
+    const TABLE_3_35: [(CvtRate, u8, u16); 5] = [
+        (CvtRate::At50, 4, 50),
+        (CvtRate::At60, 3, 60),
+        (CvtRate::At75, 2, 75),
+        (CvtRate::At85, 1, 85),
+        (CvtRate::At60Rb, 0, 60),
     ];
 
     #[test]
@@ -1364,9 +1375,10 @@ mod tests {
 
     #[test]
     fn cvt_rates_match_table_3_35() {
-        for (i, &(rate, bit)) in TABLE_3_35.iter().enumerate() {
+        for (i, &(rate, bit, hz)) in TABLE_3_35.iter().enumerate() {
             assert_eq!(CvtRate::ALL[i], rate);
             assert_eq!(rate.bit(), bit, "{rate:?}");
+            assert_eq!(rate.refresh_hz(), hz, "{rate:?}");
         }
     }
 
@@ -1483,7 +1495,7 @@ mod tests {
     fn cvt_rates_read_each_bit_and_the_preferred_rate() {
         extern crate std;
         use std::vec::Vec;
-        for &(rate, bit) in &TABLE_3_35 {
+        for &(rate, bit, _) in &TABLE_3_35 {
             let flags = CvtRates::from_byte(1 << bit);
             assert_eq!(flags, rate.into(), "{rate:?}");
             assert_eq!(flags.rates().collect::<Vec<_>>(), [rate]);
