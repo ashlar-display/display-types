@@ -528,6 +528,30 @@ pub fn dmt_cvt_code(id: u16) -> Option<[u8; 3]> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn every_dmt_lookup_names_its_dmt_id_as_its_source() {
+        let mut known = 0;
+        for id in 0..=u16::MAX {
+            let Some(mode) = dmt_to_mode(id) else {
+                continue;
+            };
+            let code = DmtId::new(id);
+            assert_eq!(
+                mode.source,
+                Some(ModeSource::Table(TimingCode::Dmt(code))),
+                "DMT {id:#04x}"
+            );
+            assert_eq!(
+                mode.source.and_then(|s| s.dmt_id()),
+                Some(code),
+                "DMT {id:#04x}"
+            );
+            known += 1;
+        }
+        // DMT IDs 01h to 58h, every ID VESA DMT 1.13 assigns; a change to the table shows here.
+        assert_eq!(known, 0x58);
+    }
+
     /// The size and rate a standard timing code decodes to (VESA E-EDID A.2 Table 3.19), with
     /// aspect `00` as 16:10 (EDID 1.3 and later).
     fn std_code_size_and_rate(code: [u8; 2]) -> (u16, u16, u32) {

@@ -529,6 +529,26 @@ mod tests {
     use crate::RefreshRate;
 
     #[test]
+    fn every_vic_lookup_names_its_vic_as_its_source() {
+        let mut known = 0;
+        for vic in 0..=u8::MAX {
+            let Some(mode) = vic_to_mode(vic) else {
+                continue;
+            };
+            let code = Vic::new(u16::from(vic));
+            assert_eq!(
+                mode.source,
+                Some(ModeSource::Table(TimingCode::Vic(code))),
+                "VIC {vic}"
+            );
+            assert_eq!(mode.source.and_then(|s| s.vic()), Some(code), "VIC {vic}");
+            known += 1;
+        }
+        // The table holds VICs 1 to 127 and 193 to 219; a change to it shows here.
+        assert_eq!(known, 127 + 27);
+    }
+
+    #[test]
     fn test_vic1_640x480p60() {
         let mode = vic_to_mode(1).unwrap();
         assert_eq!(mode.width, 640);
