@@ -1,4 +1,5 @@
-//! Shared display capability types for display connection negotiation.
+//! The shared display vocabulary: capability types, mode sources and the standards' timing
+//! tables, for parsing and negotiation.
 //!
 #![cfg_attr(
     feature = "alloc",
@@ -10,14 +11,26 @@
 )]
 //! display data parsers (e.g. EDID, DisplayID) and consumed by negotiation engines.
 //!
+//! Beside the types it holds the standards' fixed data: the VIC and DMT timing tables
+//! ([`cea861::vic_to_mode`], [`cea861::dmt_to_mode`]), the codes and named timings a mode
+//! can be declared by ([`ModeSource`], [`EstablishedTimings`], [`CvtRates`]), and the CVT
+//! formulas ([`timing`]). Its functions are pure and make no judgement: they look a code
+//! up, compute a formula, or decode one field's value from that field's bytes; reading an
+//! EDID (walking it, locating and validating fields, warning) is the parser's. Where a list
+//! of modes has to be ordered or grouped, [`mode_list`] offers the mechanism and presets,
+//! and the caller chooses the policy.
+//!
 //! # Feature flags
 //!
 //! - **`std`** *(default)* — enables `std`-dependent types; implies `alloc`.
 //! - **`alloc`** — enables heap-allocated types (`Vec`, `Arc`, `String`) without full `std`.
-//! - **`serde`** — derives `Serialize`/`Deserialize` for all public types.
+//! - **`serde`** — derives `Serialize`/`Deserialize` for all public types, with or without
+//!   `alloc`.
 //!
-//! With neither `std` nor `alloc` the crate compiles in bare `no_std` mode, exposing
-//! only the scalar types (enums and copy structs).
+//! With neither `std` nor `alloc` the crate compiles in bare `no_std` mode. Everything that
+//! holds no list is there: the timing tables and formulas, mode sources, ordering and
+//! grouping a list of modes (into storage the caller provides), and `DisplayCapabilities`
+//! without its list fields.
 #![no_std]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![forbid(unsafe_code)]
