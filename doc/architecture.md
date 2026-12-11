@@ -10,7 +10,9 @@ driver can be replaced without converting between private models.
 
 The crate holds data and the small pure computations that belong to the data: the CTA-861
 VIC and VESA DMT tables, the CVT reduced-blanking timing formulas, pixel clock estimation,
-and color capability derivation. It parses nothing and decides nothing.
+and color capability derivation. It parses nothing and decides nothing, except where the
+stack's provenance rule puts a behaviour's settings in the crate that implements it: the
+mode → VIC lookup's defaults.
 
 ## The two models
 
@@ -31,8 +33,8 @@ depend on negotiation.
 
 | Module | Contents |
 |---|---|
-| `capabilities` | `DisplayCapabilities`, `VideoMode` and its signal fields, `Scan` and `FieldRule` (progressive or interlaced, and how an interlaced frame's fields share its blanking), the interlace readings a decoder records, `ModeSource` (which descriptor or table a mode came from), `RefreshRate` (an exact fraction), `ParseWarning`, `ExtensionData` |
-| `cea861` | Types of the CTA-861 extension blocks (audio, colorimetry, HDR, HDMI and HDMI Forum VSDBs, speaker allocation, video capability, VESA blocks, video timing blocks), the VIC and DMT tables (`vic_to_mode`, `dmt_to_mode`), well-known OUIs |
+| `capabilities` | `DisplayCapabilities`, `VideoMode` and its signal fields, `PictureAspect`, `Scan` and `FieldRule` (progressive or interlaced, and how an interlaced frame's fields share its blanking), the interlace readings a decoder records, `ModeSource` (which descriptor or table a mode came from), `RefreshRate` (an exact fraction), `ParseWarning`, `ExtensionData` |
+| `cea861` | Types of the CTA-861 extension blocks (audio, colorimetry, HDR, HDMI and HDMI Forum VSDBs, speaker allocation, video capability, VESA blocks, video timing blocks), the VIC and DMT tables (`vic_to_mode`, `dmt_to_mode`), the reverse lookup (`mode_to_vic`, `mode_to_vic_with`, `VicMatch`, `NoVic`, `VicCaveat`, `VicMatchOptions` and its setting enums), the HDMI_VIC table (`hdmi_vic_to_vic`, `hdmi_vic_to_mode`), well-known OUIs |
 | `displayid` | Types of the DisplayID 1.x and 2.x data blocks, the block tags and product types |
 | `color` | Chromaticity, gamma, color formats and bit depths, and `color_capabilities_from_edid` |
 | `timing` | The CVT reduced-blanking formulas, v1 and v2 (`compute_type_ix_timing`), `pixel_clock_khz`, and the GTF and CVT parameters a display declares |
@@ -115,7 +117,7 @@ compare or merge rates at whole hertz.
 |---|---|
 | `std` (default) | Everything |
 | `alloc` | Everything; heap types come from `alloc` |
-| neither | The types that hold no lists (enums, flags and plain structs such as `VideoMode`, `RefreshRate` and `ResolvedDisplayConfig`), `DisplayCapabilities` without its list fields, the tables and the formulas |
+| neither | The types that hold no lists (enums, flags and plain structs such as `VideoMode`, `RefreshRate` and `ResolvedDisplayConfig`), `DisplayCapabilities` without its list fields, the tables, the mode → VIC lookup and the formulas |
 
 Without `alloc`, `DisplayCapabilities` has no supported modes, warnings, extension data or
 DisplayID transfer characteristic, and the block types that hold lists do not exist. A
@@ -133,7 +135,8 @@ features, so today it needs `std`; making it build without `std` is on the roadm
   display did not give.
 - **No judgement.** The types describe what the display declares. Choosing among modes,
   correcting quirks and resolving contradictions belong to the parser or the negotiation
-  engine.
+  engine. The mode → VIC lookup's defaults are the exception the provenance rule makes:
+  they are the sources' majority or a recorded choice, and every other value is a setting.
 - **Stable for consumers.** Structs that may gain fields are `#[non_exhaustive]`, so a
   field can be added without a breaking release; small values that are complete by
   definition (a chromaticity point, a refresh rate, a manufacturer ID) are not. Crates
@@ -149,6 +152,189 @@ features, so today it needs `std`; making it build without `std` is on the roadm
   `DisplayCapabilities::extension_data`, keyed by extension tag, and reports its own
   warning types as `ParseWarning` (any `core::error::Error`); consumers recover them by
   downcasting.
+
+## Mode → VIC lookup
+
+`vic_to_mode` turns a VIC into its mode; `mode_to_vic` goes the other way, for code that
+builds InfoFrames from a `ResolvedDisplayConfig`: which VIC, and which HDMI 1.4 HDMI_VIC,
+carry a given mode. How a mode is taken to be a VIC is behaviour of HDMI sources, so the
+rules come from public source implementations, read at the commits under [Lookup
+sources](#lookup-sources). Where all agree the behaviour is fixed; where a majority agrees it
+is the default of a setting and the others are its values; where none does, the default is
+chosen and recorded as chosen. The evidence, with verbatim excerpts, is the reference survey
+in the stack repository (`reviews/vic-lookup-refsurvey-2026-11/`).
+
+**What it answers, and what it leaves.** The lookup says which VIC and HDMI_VIC carry the
+mode's timing, and how sure it is. Which one to send (the AVI VIC or the HDMI_VIC, under the
+sink's capabilities, 3D or an HF-VSIF), which member of an aspect pair, and the pixel
+repetition a VIC requires are the InfoFrame builder's.
+
+**The mode.** The lookup reads a `VideoMode` as [Interlaced modes](#interlaced-modes) defines
+it: `height` in frame lines, `v_front_porch`, `v_sync_width` and `v_blank` of the first field,
+`refresh_rate` the field rate, and the vertical total from `frame_total_lines`. One field
+serves the lookup alone:
+- `picture_aspect: Option<PictureAspect>`, the picture aspect the source declares for the
+  format. It is not the shape of the pixel grid: VICs 2 and 3 share 720×480 and differ only
+  here. `PictureAspect` has the eight ratios a DisplayID timing can declare (DisplayID 2.1a,
+  Table 4-18): `R1_1`, `R5_4`, `R4_3`, `R15_9`, `R16_9`, `R16_10`, `R64_27`, `R256_135`;
+  `#[non_exhaustive]`. The field is `#[serde(default)]`.
+
+`vic_to_mode` and `hdmi_vic_to_mode` fill `picture_aspect` from the table. A parser fills it
+where the data declares one of the eight: DisplayID Type I and Type III timings (DisplayID
+1.3, Tables 4-18 and 4-22) and Type VII timings and the CTA T7VTDB (DisplayID 2.1a,
+Table 4-18) carry a code whose values 0 to 7 are the eight ratios, decoded alike by
+edid-decode and NVIDIA [6][2] (NVIDIA's DisplayID 1.x decoder predates 64:27 and 256:135).
+Value 8 is "not defined" in DisplayID 1.3 and "calculated from the active size" in 2.1a; how
+a parser reads it is the parser's. A Detailed Timing Descriptor declares an aspect for a
+DTV timing by an image size of 16 mm × 9 mm (16:9) or 4 mm × 3 mm (4:3) (E-EDID A.2,
+Table 3.21, note 18.2), and a parser that reads it fills `picture_aspect` from it. Of the
+surveyed sources only libdisplay-info recognises those sizes, and it discards them without
+exposing the aspect [10]; Linux, NVIDIA and edid-decode read them as
+millimetres [1][2][6].
+
+Callers pass pixel-repeated modes at full width and full clock (VIC 6 is 1440 wide at
+27 MHz), the convention of `vic_to_mode`, not KMS's 720 wide with a doubled clock.
+
+`ModeSource` has an `HdmiVic(u8)` variant: `hdmi_vic_to_mode(n)` returns the mode with
+`source: Some(ModeSource::HdmiVic(n))`, at the integral rate, so a mode taken from a sink's
+HDMI_VIC list keeps that origin.
+
+**Shape.** `mode_to_vic(&VideoMode)` uses `VicMatchOptions::new()`, the defaults;
+`mode_to_vic_with(&VideoMode, &VicMatchOptions)` takes the settings. Both return
+`Result<VicMatch, NoVic>` and are available in every build.
+
+| `VicMatch` | Meaning |
+|---|---|
+| `vic` | The VIC carrying the timing |
+| `pair` | The other member of `vic`'s aspect pair (4:3/16:9 or 16:9/64:27), whatever the mode says; `None` when `vic` has none |
+| `aspect_known` | `true` when the mode determines the member (a `picture_aspect`, or a `ModeSource::Vic`/`HdmiVic`); `false` when `vic` is the lower member by default |
+| `fractional` | `true` when the mode matched the VIC's ×1000/1001 (or ×1001/1000) variant |
+| `hdmi_vic` | `vic`'s HDMI_VIC, if any; it belongs to `vic` alone, never to `pair` (VIC 105, the 64:27 member of 95, has none) |
+| `caveats()` | What the match could not check or found to differ, a fixed-size set of `VicCaveat`: `PolarityDiffers`, `BordersAsBlanking`, `SourceVicDiffers`, `VerticalTotalUnchecked`, `TimingUnchecked` |
+
+| `NoVic` | Meaning |
+|---|---|
+| `NotACtaTiming` | The timing is no VIC's |
+| `Undetermined { missing }` | The mode lacks what a match needs (no detailed timing and no source VIC; blanking without porches; no clock and no rate; an interlace reading its decoder assumed) |
+| `SourceVicMismatch { vic }` | The mode says it is VIC `vic` (or that VIC's HDMI_VIC), and its timing is no VIC's |
+
+`VicMatch`, `NoVic`, `VicCaveat` and every options enum are `#[non_exhaustive]`.
+`hdmi_vic_to_vic` gives an HDMI_VIC's VIC.
+
+**How a mode matches a VIC.**
+- **A mode that carries its VIC** (`ModeSource::Vic(n)`, or `HdmiVic(k)` for `k`'s VIC) is
+  that VIC, with `aspect_known`, when its timing is that VIC's by the rules below [1][2]. When
+  its timing is not, the timing decides, as for a mode that carries none [1][3][4]: a timing
+  that is another VIC's gives that VIC with the caveat `SourceVicDiffers`, and a timing that
+  is no VIC's gives `SourceVicMismatch { vic }`. Linux, Tegra and Qualcomm carry no VIC with a
+  mode and look it up from the timing every time; NVIDIA returns a stored VIC without
+  comparing anything [2], the setting's other value. A carried VIC with no detailed timing is
+  that VIC when width, height, interlace and rate agree, with `TimingUnchecked` (chosen: the
+  sources that match by timing have no such mode, and NVIDIA compares nothing). The source
+  identifies the VIC, not the sink's list: a parser may have dropped the other member of a
+  pair as a duplicate, so the InfoFrame builder checks the sink's list.
+- **Detailed timing** means the porches were decoded (`h_blank` with a non-zero horizontal
+  front porch and sync width). A mode with blanking but no porches is `Undetermined`; without
+  detailed timing and without a source VIC, too.
+- **An assumed interlace reading.** A mode whose `interlace_reading` is
+  `Some(InterlaceReading::Assumed(_))` is `Undetermined`: its decoder applied a default where
+  the descriptor's readings give different modes, so its vertical timing may not be the one
+  the sink declared. `Agreed`, `Chosen` and no reading are looked up as given.
+- **Timing.** Width, height, horizontal front porch, sync width and blanking, vertical front
+  porch and sync width, and the frame total (`frame_total_lines`) are compared exactly; the
+  lowest VIC that matches is returned [1][2][3][4]. The frame total carries the field rule, so
+  VIC 20 (1125 lines) and VIC 39 (1250 lines) stay apart. When `frame_total_lines` is `None`
+  (no `v_blank`, or `FieldRule::Unknown`) the total is not checked and the match carries
+  `VerticalTotalUnchecked`.
+- **Vertical variants.** VICs 8, 9, 12 and 13 (240 lines) and 23, 24, 27 and 28 (288 lines)
+  have more than one vertical timing, differing in one or two lines of vertical front porch.
+  display-types' table holds the shortest: front porch 4 and 262 lines, front porch 2 and 312
+  lines, as Linux's, libdisplay-info's and edid-decode's tables do [1][10][6]. Front porch 5
+  and 263 lines, and front porch 4 and 314 lines, are fbdev's and Amlogic's rows [4][5];
+  front porch 3 and 313 lines is Xilinx's [8]. Linux's match accepts all of them [1], and
+  Xilinx sends the VIC for each [8]. By default the lookup accepts all of them (chosen: of the
+  sources that match by timing, Linux accepts every variant, Tegra only fbdev's rows [4] and
+  NVIDIA only its own [2]). `LongestFrontPorch` reproduces Tegra. `NvidiaRows` reproduces
+  NVIDIA: VICs 8 and 9 at front porch 4 and 263 lines (the extra line in the back porch, a row
+  no other source has), 12 and 13 at front porch 5 and 263 lines, 23 to 28 at 312 lines [2].
+- **Borders.** No VIC has borders. A mode's borders count as blanking: its width and height
+  are compared without them, its totals with them (the line total
+  `width + 2 × h_border + h_blank`, and `frame_total_lines`), and a match of a bordered mode
+  carries `BordersAsBlanking` [1][3][4]. Those sources never read a Detailed Timing
+  Descriptor's border bytes and take its totals as active plus its blanking, which is this
+  comparison for a mode decoded under `DtdBorderReading::Edid13` (the blanking includes the
+  borders), the reading a decoder assumes when it has none (`dtd_border_reading` `None`). A
+  mode decoded under `Edid14` has its borders outside the blanking, and the comparison takes
+  its totals as decoded. NVIDIA compares the borders, so a bordered mode matches no VIC [2]:
+  that is a setting. HiSilicon, Amlogic and Xilinx look a VIC up by their own mode
+  identifiers, not by timing, and have no border behaviour [5][7][8].
+- **Interlace**, progressive or interlaced, is compared [1][2][4]; not comparing it [3] is a
+  setting. The field rule is compared through the frame total.
+- **Sync polarities**: a difference does not reject the match, and is reported as
+  `PolarityDiffers` (chosen: the sources split, Linux and Tegra compare [1][4], NVIDIA and
+  Qualcomm do not [2][3]); rejecting, and ignoring silently, are settings.
+- **Picture aspect.** A `picture_aspect` selects the member of a pair [1][2][4][7]; without
+  one (and without a source VIC) the lower member is `vic` [1][2][3][4] and `aspect_known`
+  is `false`.
+- **Rate.** Every VIC has its table clock; the VICs whose rate is a multiple of 6 also have a
+  ×1000/1001 variant, which for the 240- and 480-line VICs, stored at 59.94 Hz, is ×1001/1000
+  of the table clock [1][2][5][6]; any VIC having one is a setting. The mode's
+  `pixel_clock_khz` must be within the tolerance of either, bounds included. The tolerance is
+  ±0.5% of the VIC's clock by default (chosen: the only figure two sources share [3][4];
+  Linux's match is exact to the picosecond [1], with a ±5 kHz correction of a DTD's clock
+  while parsing the EDID [1]; NVIDIA compares the rate rounded to whole hertz [2]). Without a
+  clock, `refresh_rate` must equal the VIC's rate or its variant.
+- **640×480p60 is VIC 1** [1][2][8].
+
+**HDMI_VIC.** HDMI_VIC 1, 2, 3, 4 carry the timings of VIC 95, 94, 93 and 98 [1][2][5][6][9].
+HDMI_VIC 1 and 3 also cover their ×1000/1001 rate; HDMI_VIC 2 is 25 Hz and has none. HDMI_VIC
+4 covers 23.976 Hz too by default [1][4][5]; with 24 Hz only [2], a 4096×2160 timing at
+23.976 Hz is VIC 98 with no HDMI_VIC.
+
+**`VicMatchOptions`** is `Copy`, `Clone`, `Debug`, `PartialEq` and `Eq`; `const fn new()` gives
+the defaults (`Default` returns the same), and `const fn with_*` methods change one setting,
+so a caller without `alloc` can keep its settings in a `static`.
+
+| Setting | Default | Other values |
+|---|---|---|
+| `clock_tolerance: ClockTolerance` | `RelativePpm(5000)`, ±0.5% [3][4] | `AbsoluteKhz(khz)`, e.g. 5 for Linux's DTD correction [1]; `Either { khz, ppm }`, within either range; `ExactPeriod`, Linux's match [1]; `RoundedRate`, NVIDIA [2] |
+| `fractional_variants: FractionalVariants` | `MultiplesOfSix` [1][2][5][6] | `Any` |
+| `vertical_variants: VerticalVariants` | `AnyFrontPorch` (chosen) [1][8] | `LongestFrontPorch` [4]; `NvidiaRows` [2] |
+| `borders: BorderRule` | `AsBlanking` [1][3][4] | `Reject` [2] |
+| `interlace: InterlaceRule` | `Compare` [1][2][4] | `Ignore` [3] |
+| `polarity: PolarityRule` | `Report` (chosen) | `Reject` [1][4]; `Ignore` [2][3] |
+| `source_vic: SourceVicRule` | `TimingDecides` [1][3][4] | `Trust` [2] |
+| `hdmi_vic_4: HdmiVic4Rates` | `BothRates` [1][4][5] | `IntegerOnly` [2] |
+
+**Changing a default** changes which VIC the same mode gives, and so the frames a sink
+receives: it is a breaking change of this crate, released as one.
+
+### Lookup sources
+
+Source read at these commits; line numbers refer to them.
+
+- Linux, github.com/torvalds/linux `4dce97c6c265` (2026-11-24)
+- NVIDIA, github.com/NVIDIA/open-gpu-kernel-modules `a4b95f6a2db0` (2026-11-18)
+- Qualcomm, github.com/LineageOS/android_kernel_qcom_msm8998 `d152ec623891` (2026-08-14)
+- NVIDIA Tegra, github.com/OE4T/linux-tegra-4.9 `ea4853708c52` (2024-06-29)
+- Amlogic, github.com/CoreELEC/common_drivers `44c281f03228` (2026-11-24)
+- edid-decode, git.linuxtv.org/v4l-utils.git `d2e89246cefc` (2026-10-30)
+- HiSilicon, gitee.com/openharmony/device_soc_hisilicon `1ee91262fff0` (2025-07-07)
+- Xilinx embeddedsw, github.com/Xilinx/embeddedsw `5aebf0defbcc` (2026-11-18)
+- libdisplay-info, gitlab.freedesktop.org/emersion/libdisplay-info `548330bca9bd` (2026-11-26)
+
+|     | Source | Location |
+|-----|--------|----------|
+| [1] | Linux | `drivers/gpu/drm/drm_edid.c:4320–4338` (the variant clock: ×1001/1000 for the 240- and 480-line VICs, ×1000/1001 otherwise, multiples of 6 only), `4341–4372` (one or two more lines of vertical front porch), `854–862`, `878–885`, `936–944`, `960–967` (the 240- and 288-line rows: the shortest), `4417–4449` (first VIC whose clock, timings and flags match; `4426` the aspect when stated), `4472–4480` (the same for HDMI_VICs), `1624–1652` (HDMI_VIC timings), `5411–5423` (±5 kHz correction of a DTD's clock), `3640–3641` (a DTD's image size read as millimetres), `3557–3560`, `3607`, `3612` (a DTD's totals: active plus blanking, its border bytes never read); `drivers/gpu/drm/drm_modes.c:1491–1504` (timings, totals included), `1519–1524` (flags: polarities, interlace) |
+| [2] | NVIDIA | `src/common/modeset/timing/nvt_edidext_861.c:2214–2278` (first match; `2226–2230` a stored VIC is returned, nothing compared; `2245–2266` the pair member by aspect), `54–270` (VIC rates: ×1000/1001 for multiples of 6), `64–84` (one vertical timing each: VICs 8 and 9 front porch 4 and 263 lines, 12 and 13 front porch 5 and 263, 23 to 28 front porch 2 and 312), `428–431` (HDMI_VIC timings; HDMI_VIC 4 at 24.000 Hz), `155` (VIC 98 at 23.976/24 Hz), `2348–2355` (VIC 1 for 640×480p60); `nvt_util.c:417–438` (borders compared, polarities not); `nvt_edid.c:607` (rate rounded); `nvt_displayid20.c:1644–1684` (DisplayID 2.x Type VII aspect code: the eight ratios, 8 calculated from the active size); `nvt_edidext_displayid.c:536–559` (DisplayID 1.x Type I aspect code: 1:1 to 16:10); `nvt_edid.c:2310–2313` (a DTD's image size read as millimetres, against the base block's size in cm) |
+| [3] | Qualcomm | `drivers/video/fbdev/msm/mdss_hdmi_util.c:713–763` (first match; `725` polarities and interlace not compared; `732` ±0.5% of clock and rate); `mdss_hdmi_panel.c:845–855` (the VIC looked up from the timing on each mode set, the previous one kept when none matches); `mdss_hdmi_edid.c:1842–1849` (a DTD's back porches: blanking less front porch and sync, its border bytes never read) |
+| [4] | NVIDIA Tegra | `nvidia/drivers/video/tegra/dc/hdmi2.0.c:1919–1967` (CEA lookup: first match, the member by aspect), `2238–2264` (HDMI_VIC lookup; `2246` ×1000/1001 removed first); `drivers/video/fbdev/core/modedb.c:2266–2293` (porches, sync widths, `sync` and `vmode` exact, clock within tolerance), `367–416`, `502–550` (fbdev's `cea_modes` rows for VICs 8, 9, 12, 13 and 23, 24, 27, 28: front porch 5 and 263 lines, front porch 4 and 314); `include/linux/fb.h:757–759` (±0.5%); `nvidia/drivers/video/tegra/dc/mode.c:782–785` (polarities kept); `nvidia/drivers/video/tegra/dc/edid.c:786` (the EDID decoded by fbdev); `drivers/video/fbdev/core/fbmon.c:592–597` (a DTD's porches from its blanking, its border bytes never read) |
+| [5] | Amlogic | `drivers/media/vout/hdmitx_common/hdmitx_mode.c:599–609` (×1000/1001 for multiples of 6); `hdmitx_edid_parse.c:359–371` (HDMI_VIC → VIC); `hdmitx_packet.c:30` (HDMI_VIC 4 for VIC 98 at either rate); `hdmitx_mode.c:40–51`, `70–81` (VICs 8, 9, 12, 13 at front porch 5 and 263 lines, 23, 24, 27, 28 at front porch 4 and 314) |
+| [6] | edid-decode | `utils/edid-decode/parse-cta-block.cpp:269` (HDMI_VIC → VIC); `edid-decode.cpp:563–573` (reduced rate for multiples of 6, HDMI_VICs included); `parse-displayid-block.cpp:274–321` (DisplayID Type I and VII aspect code: the eight ratios, 8 "undefined"), `476–525` (the same for Type III); `parse-cta-block.cpp:25–31`, `42–47` (the 240- and 288-line rows: the shortest); `edid-decode.cpp:694–695` (a DTD's image size printed in mm), `790–792` (a size under 100 mm warned as dubious) |
+| [7] | HiSilicon | `hi3516dv300/sdk_linux/drv/mpp/component/hdmi/src/mkp/drv_hdmi_common.c:191–216` (VIC by timing and aspect) |
+| [8] | Xilinx | `XilinxProcessorIPLib/drivers/v_hdmi_common/src/xv_hdmic.c:50–90` (VIC 1; the lower VIC first; the vertical variants of VICs 8, 9, 12, 13, 23, 24, 27, 28); `video_common/src/xvidc_timings_table.c:330–344` (their vertical totals) |
+| [9] | Linux, amdgpu DC | `drivers/gpu/drm/amd/display/dc/core/dc_resource.c:5188–5203` (HDMI_VIC → VIC) |
+| [10] | libdisplay-info | `edid.c:401–406` (a DTD image size of 16 × 9 or 4 × 3 mm read as an aspect, the size zeroed and the aspect not exposed); `cta-vic-table.c:1382–1394`, `1479–1490`, `902–914`, `998–1010` (the 240- and 288-line rows: the shortest) |
 
 ## Versioning
 
