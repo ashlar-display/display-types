@@ -192,6 +192,47 @@ impl EstablishedTiming {
         };
         Some(DmtId::new(id))
     }
+
+    /// The active size Table 3.18 gives, `(width, height)` in pixels and lines; for the
+    /// interlaced timing the frame's lines, as [`VideoMode`][crate::VideoMode] counts them.
+    pub const fn size(self) -> (u16, u16) {
+        match self {
+            Self::M720x400At70 | Self::M720x400At88 => (720, 400),
+            Self::M640x480At60 | Self::M640x480At67 | Self::M640x480At72 | Self::M640x480At75 => {
+                (640, 480)
+            }
+            Self::M800x600At56 | Self::M800x600At60 | Self::M800x600At72 | Self::M800x600At75 => {
+                (800, 600)
+            }
+            Self::M832x624At75 => (832, 624),
+            Self::M1024x768At87I
+            | Self::M1024x768At60
+            | Self::M1024x768At70
+            | Self::M1024x768At75 => (1024, 768),
+            Self::M1280x1024At75 => (1280, 1024),
+            Self::M1152x870At75 => (1152, 870),
+        }
+    }
+
+    /// The refresh rate Table 3.18 gives, in hertz; for the interlaced timing the field
+    /// rate, as [`VideoMode`][crate::VideoMode] counts it.
+    pub const fn refresh_hz(self) -> u16 {
+        match self {
+            Self::M640x480At60 | Self::M800x600At60 | Self::M1024x768At60 => 60,
+            Self::M640x480At67 => 67,
+            Self::M720x400At70 | Self::M1024x768At70 => 70,
+            Self::M640x480At72 | Self::M800x600At72 => 72,
+            Self::M640x480At75
+            | Self::M800x600At75
+            | Self::M832x624At75
+            | Self::M1024x768At75
+            | Self::M1280x1024At75
+            | Self::M1152x870At75 => 75,
+            Self::M800x600At56 => 56,
+            Self::M1024x768At87I => 87,
+            Self::M720x400At88 => 88,
+        }
+    }
 }
 
 /// One bit of an Established Timings III descriptor (E-EDID A.2 Table 3.36, tag F7h,
@@ -1384,6 +1425,18 @@ mod tests {
         }
         for timing in EstablishedIiiTiming::ALL {
             assert_name_matches_dmt(&std::format!("{timing:?}"), timing.dmt_id());
+        }
+    }
+
+    /// Every established timing's size and rate are the ones its name gives, which
+    /// `names_match_the_dmt_timing` checks against DMT where DMT lists the timing.
+    #[test]
+    fn established_size_and_rate_match_the_name() {
+        extern crate std;
+        for timing in EstablishedTiming::ALL {
+            let (width, height, rate, _, _) = parse_name(&std::format!("{timing:?}"));
+            assert_eq!(timing.size(), (width, height), "{timing:?}");
+            assert_eq!(u32::from(timing.refresh_hz()), rate, "{timing:?}");
         }
     }
 

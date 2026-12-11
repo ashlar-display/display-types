@@ -42,7 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Timing enums `EstablishedTiming`** (E-EDID A.2 Table 3.18), **`EstablishedIiiTiming`**
     (Table 3.36) **and `CvtRate`** (Table 3.35): one variant per bit, named by size and rate
     (`M1280x768At60Rb`). Each has `ALL` in address order and gives its bit's `address()`
-    (`CvtRate`: `bit()`); the established ones give `dmt_id()`.
+    (`CvtRate`: `bit()`); the established ones give `dmt_id()`, and `EstablishedTiming`
+    the table's `size()` and `refresh_hz()`, for the five formats DMT does not list too.
   - **Flags types `EstablishedTimings`, `EstablishedIiiTimings` and `CvtRates`**: the bytes
     as read, every bit named, reserved and manufacturer bits included, with `from_bytes`
     (`CvtRates::from_byte`), `timings()` / `rates()` and `CvtRates::preferred_rate_hz()`.
