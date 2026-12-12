@@ -350,9 +350,12 @@ bitflags::bitflags! {
     /// set flag means the field differs; with a declaration without a timing on one side
     /// only `WIDTH`, `HEIGHT`, `SCAN` and `REFRESH_RATE` are compared, the rate to the
     /// hertz. The values are the modes' own.
+    ///
+    /// A `u32`, so a field added to `VideoMode` and compared gets a flag of its own without
+    /// changing the type: sixteen bits are in use.
     #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub struct TimingFields: u16 {
+    pub struct TimingFields: u32 {
         /// [`VideoMode::width`].
         const WIDTH = 1 << 0;
         /// [`VideoMode::height`].
