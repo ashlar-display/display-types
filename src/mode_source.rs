@@ -184,8 +184,10 @@ impl EstablishedTiming {
     /// The bit as E-EDID addresses it: `(byte, bit)`, the byte an offset in the base block
     /// (23h–25h).
     pub const fn address(self) -> (u8, u8) {
+        /// The last of the three bytes (E-EDID A.2 Table 3.18), whose bit 0 is position 0.
+        const LAST_BYTE: u8 = 0x25;
         let position = self as u8;
-        (0x25 - position / 8, position % 8)
+        (LAST_BYTE - position / 8, position % 8)
     }
 
     /// The DMT timing this bit declares, by DMT 1.13's ID; `None` for the IBM and Apple
@@ -420,8 +422,10 @@ impl EstablishedIiiTiming {
     /// The bit as E-EDID addresses it: `(byte, bit)`, the byte an offset in the 18-byte
     /// descriptor (6–11).
     pub const fn address(self) -> (u8, u8) {
+        /// The last of the six bytes (E-EDID A.2 Table 3.36), whose bit 0 is position 0.
+        const LAST_BYTE: u8 = 11;
         let position = self as u8;
-        (11 - position / 8, position % 8)
+        (LAST_BYTE - position / 8, position % 8)
     }
 
     /// The DMT timing this bit declares, by DMT 1.13's ID.
@@ -786,11 +790,14 @@ impl CvtRates {
     /// rates are supported. The table requires the preferred rate to be among the supported
     /// ones; this reads the field as it is and does not check that.
     pub const fn preferred_rate_hz(self) -> u8 {
-        match (self.bits() >> 5) & 0b11 {
-            0 => 50,
-            1 => 60,
-            2 => 75,
-            _ => 85,
+        match (
+            self.contains(Self::PREFERRED_RATE_1),
+            self.contains(Self::PREFERRED_RATE_0),
+        ) {
+            (false, false) => 50,
+            (false, true) => 60,
+            (true, false) => 75,
+            (true, true) => 85,
         }
     }
 }
