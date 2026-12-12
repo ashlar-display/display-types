@@ -335,7 +335,14 @@ impl InterfaceContentProtection {
 /// Identifies the physical interface type, link characteristics, pixel clock range,
 /// and supported content protection mechanism.
 ///
-/// Stored in [`DisplayCapabilities::display_id_interface`][crate::DisplayCapabilities::display_id_interface].
+#[cfg_attr(
+    feature = "alloc",
+    doc = " Stored in [`DisplayCapabilities::display_id_interface`][crate::DisplayCapabilities::display_id_interface]."
+)]
+#[cfg_attr(
+    not(feature = "alloc"),
+    doc = " Stored in `DisplayCapabilities::display_id_interface`."
+)]
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -440,7 +447,14 @@ impl TileBezelInfo {
 /// rectangular grid. Each tile reports its own position and dimensions; the host
 /// assembles the full image across all tiles.
 ///
-/// Stored in [`DisplayCapabilities::tiled_topology`][crate::DisplayCapabilities::tiled_topology].
+#[cfg_attr(
+    feature = "alloc",
+    doc = " Stored in [`DisplayCapabilities::tiled_topology`][crate::DisplayCapabilities::tiled_topology]."
+)]
+#[cfg_attr(
+    not(feature = "alloc"),
+    doc = " Stored in `DisplayCapabilities::tiled_topology`."
+)]
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -573,7 +587,14 @@ impl StereoSyncInterface {
 /// Describes how stereoscopic 3D content is encoded and how synchronization is delivered
 /// to active-shutter glasses.
 ///
-/// Stored in [`DisplayCapabilities::stereo_interface`][crate::DisplayCapabilities::stereo_interface].
+#[cfg_attr(
+    feature = "alloc",
+    doc = " Stored in [`DisplayCapabilities::stereo_interface`][crate::DisplayCapabilities::stereo_interface]."
+)]
+#[cfg_attr(
+    not(feature = "alloc"),
+    doc = " Stored in `DisplayCapabilities::stereo_interface`."
+)]
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

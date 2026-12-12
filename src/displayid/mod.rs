@@ -59,7 +59,14 @@ pub struct Chromaticity12 {
 /// transmitted on-wire as IEEE 754 half-precision (`f16`) and converted to `f32`
 /// by the decoder before storage. The image size is in
 /// `DisplayIdCapabilities::image_size` (`alloc`/`std`), and the pixel count on
-/// [`DisplayCapabilities`][crate::DisplayCapabilities] as `native_pixels`.
+#[cfg_attr(
+    feature = "alloc",
+    doc = " [`DisplayCapabilities`][crate::DisplayCapabilities] as `native_pixels`."
+)]
+#[cfg_attr(
+    not(feature = "alloc"),
+    doc = " `DisplayCapabilities` as `native_pixels`."
+)]
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -401,7 +408,14 @@ pub enum DualInterfaceMirroring {
 /// Encoded in bits 7:6 of the block's revision/flags byte. Variants `ExplicitAndListedTimings`
 /// and `ListedTimingCodesOnly` indicate that the block carries an inline list of timing codes
 /// (DMT/VIC/HDMI VIC); those codes are decoded into
-/// [`DisplayIdStereoInterfaceV2::timing_codes`].
+#[cfg_attr(
+    feature = "alloc",
+    doc = " [`DisplayIdStereoInterfaceV2::timing_codes`]."
+)]
+#[cfg_attr(
+    not(feature = "alloc"),
+    doc = " `DisplayIdStereoInterfaceV2::timing_codes`."
+)]
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -499,7 +513,14 @@ pub enum StereoViewingMethodV2 {
 ///
 /// When [`Self::has_timing_codes`] returns `true`, the block carries an inline list of
 /// timing codes (DMT/VIC/HDMI VIC) scoping the stereo configuration; those codes are
-/// decoded into [`timing_codes`][Self::timing_codes] (alloc/std builds only).
+#[cfg_attr(
+    feature = "alloc",
+    doc = " decoded into [`timing_codes`][Self::timing_codes] (alloc/std builds only)."
+)]
+#[cfg_attr(
+    not(feature = "alloc"),
+    doc = " decoded into `timing_codes` (alloc/std builds only)."
+)]
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]

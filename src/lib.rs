@@ -1,16 +1,39 @@
-//! Shared display capability types for display connection negotiation.
+//! The shared display vocabulary: capability types, mode sources and the standards' timing
+//! tables, for parsing and negotiation.
 //!
-//! Provides the [`DisplayCapabilities`] struct and all supporting types produced by
+#![cfg_attr(
+    feature = "alloc",
+    doc = " Provides the [`DisplayCapabilities`] struct and all supporting types produced by"
+)]
+#![cfg_attr(
+    not(feature = "alloc"),
+    doc = " Provides the `DisplayCapabilities` struct and all supporting types produced by"
+)]
 //! display data parsers (e.g. EDID, DisplayID) and consumed by negotiation engines.
+//!
+//! Beside the types it holds the standards' fixed data: the VIC and DMT timing tables
+//! ([`cea861::vic_to_mode`], [`cea861::dmt_to_mode`]), the codes and named timings a mode
+//! can be declared by ([`ModeSource`], [`EstablishedTimings`], [`CvtRates`]), and the CVT
+//! formulas ([`timing`]). Its functions are pure and make no judgement: they look a code
+//! up, compute a formula, or decode one field's value from that field's bytes; reading an
+//! EDID (walking it, locating and validating fields, warning) is the parser's. Where a list
+//! of modes has to be ordered or grouped, [`mode_list`] offers the mechanism and presets,
+//! and the caller chooses the policy.
 //!
 //! # Feature flags
 //!
 //! - **`std`** *(default)* — enables `std`-dependent types; implies `alloc`.
 //! - **`alloc`** — enables heap-allocated types (`Vec`, `Arc`, `String`) without full `std`.
-//! - **`serde`** — derives `Serialize`/`Deserialize` for all public types.
+//! - **`serde`** — derives `Serialize`/`Deserialize` for the data types (capabilities,
+//!   modes, their sources and codes, the policy kinds a result records), with or without
+//!   `alloc`. Not for what orders and groups a list of modes (the `ModeOrder` and
+//!   `ModeMatch` policies, `GroupSlot`, `ModeGroups` and the iterators over it), which is
+//!   behaviour or borrows the list rather than data.
 //!
-//! With neither `std` nor `alloc` the crate compiles in bare `no_std` mode, exposing
-//! only the scalar types (enums and copy structs).
+//! With neither `std` nor `alloc` the crate compiles in bare `no_std` mode. Everything that
+//! holds no list is there: the timing tables and formulas, mode sources, ordering and
+//! grouping a list of modes (into storage the caller provides), and `DisplayCapabilities`
+//! without its list fields.
 #![no_std]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![forbid(unsafe_code)]
@@ -58,6 +81,22 @@ pub use timing::{
     GtfSecondaryParams, TimingFormula, compute_type_ix_timing, pixel_clock_khz,
 };
 
+/// Ordering and grouping a list of modes.
+pub mod mode_list;
+pub use mode_list::{
+    DetailOrder, EEdidOrder, ExactTiming, GroupSlot, Groups, ListOrder, MatchKind, ModeGroup,
+    ModeGroups, ModeMatch, ModeMatchExt, ModeOrder, OrderKind, PolicyName, TimingFields,
+    group_modes, sort_modes,
+};
+
+/// Mode sources: the codes and named timings a declaration carries.
+pub mod mode_source;
+pub use mode_source::{
+    CvtRate, CvtRates, DescriptorPlace, DisplayIdContainer, DisplayIdTiming, DmtId, DtdArea,
+    EstablishedIiiTiming, EstablishedIiiTimings, EstablishedTiming, EstablishedTimings, HdmiVic,
+    ModeSource, TimingCode, Vic,
+};
+
 /// Panel hardware characteristic types.
 pub mod panel;
 pub use panel::{
@@ -87,8 +126,8 @@ pub use displayid::{
 pub mod capabilities;
 pub use capabilities::{
     CvtAlgorithm, DisplayIdInterlaceReading, DtdBorderReading, DtdInterlaceReading, EdidVersion,
-    FieldRule, InterlaceDecoding, InterlaceReading, ModeSource, RefreshRate, Scan, StereoMode,
-    SyncDefinition, TypeIiiRate, TypeIxStereoMode, VideoMode,
+    FieldRule, InterlaceDecoding, InterlaceReading, RefreshRate, Scan, StereoMode, SyncDefinition,
+    TypeIiiRate, TypeIxStereoMode, VideoMode,
 };
 #[cfg(any(feature = "alloc", feature = "std"))]
 pub use capabilities::{DisplayCapabilities, ExtensionData, ParseWarning};

@@ -7,8 +7,115 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **`ModeSource` names every kind of declaration**, one variant per encoding, so a mode's
+  source tells apart every declaration of it: `Established`, `EstablishedIii`, `Standard`,
+  `Cvt3Byte`, `Dtd`, `Svd`, `Y420Vdb`, `DisplayId`, `Table` and `Extension`, with the parts
+  `DescriptorPlace`, `DtdArea`, `DisplayIdContainer`, `DisplayIdTiming` and `TimingCode`.
+  The accessors `vic()`, `hdmi_vic()`, `dmt_id()` and `block()` read the code or block
+  whatever the variant. From the old variants:
+
+  | 0.7 | now | to read the code |
+  |---|---|---|
+  | `ModeSource::Vic(n)` (from `vic_to_mode`) | `ModeSource::Table(TimingCode::Vic(Vic::new(n)))` | `source.vic()` |
+  | `ModeSource::DmtId(id)` (from `dmt_to_mode`) | `ModeSource::Table(TimingCode::Dmt(DmtId::new(id)))` | `source.dmt_id()` |
+  | `ModeSource::Dtd { block, index }` | `ModeSource::Dtd { block, area: DtdArea::Descriptors, index }` | |
+
+  `Vic` and `DmtId` are removed, not deprecated: a parser never produces them, so a match
+  on them would compile and never match. Match on the accessors instead
+  (`source.and_then(|s| s.vic())`).
+  - **The `serde` form changes for every source**: `{"Vic":16}` is now
+    `{"Table":{"Vic":16}}`, `{"DmtId":82}` is `{"Table":{"Dmt":82}}`, and
+    `{"Dtd":{"block":0,"index":0}}` is `{"Dtd":{"block":0,"area":"Descriptors","index":0}}`.
+    Dumps with the old forms no longer deserialize.
+  - **`ModeSource` moved from `capabilities` to `mode_source`**; the crate-root path
+    `display_types::ModeSource` is unchanged.
+  - **`VideoMode` grows from 60 to 64 bytes**; `Option<ModeSource>` is 7 bytes, up from 4.
+
+### Added
+
+- **`mode_source`, the codes and timings a mode's source names.**
+  - **Code newtypes `DmtId`, `Vic` and `HdmiVic`**: two bytes each, since DisplayID 2.1a
+    §4.3.2 allows 2-byte codes for all three. A code is held as the data carries it, 0
+    included. With `serde` each serializes as a number.
+  - **Timing enums `EstablishedTiming`** (E-EDID A.2 Table 3.18), **`EstablishedIiiTiming`**
+    (Table 3.36) **and `CvtRate`** (Table 3.35): one variant per bit, named by size and rate
+    (`M1280x768At60Rb`). Each has `ALL` in address order, is ordered (`Ord`) in that order,
+    and gives its bit's `address()`
+    (`CvtRate`: `bit()`); the established ones give `dmt_id()`, and `EstablishedTiming`
+    the table's `size()` and `refresh_hz()`, for the five formats DMT does not list too;
+    `CvtRate` gives its `refresh_hz()`.
+  - **Flags types `EstablishedTimings`, `EstablishedIiiTimings` and `CvtRates`**: the bytes
+    as read, every bit named, reserved and manufacturer bits included, with `from_bytes`
+    (`CvtRates::from_byte`), `timings()` / `rates()` and `CvtRates::preferred_rate_hz()`.
+- **`ModeOrder`, the order a list of modes is kept in** (`mode_list`): a trait ranking two
+  modes, ties keeping the list's order, with closures as orders and three presets. The
+  presets assume a list in address order, as piaf gives it; `sort_modes` sorts a list by
+  an order stably, without allocating and without panicking on an inconsistent order, so
+  any order can be derived from piaf's list in every build. `ListOrder` ranks every pair
+  equal (the default). `EEdidOrder` follows E-EDID A.2
+  Table 5.1 by each mode's source: base DTDs, extension DTDs, CVT 3-byte codes, standard
+  timings, established timings, then the kinds the table does not place. `DetailOrder` puts
+  a DTD first, then a mode with a pixel clock, then one with a source.
+- **`ModeMatch`, whether two declarations are one mode, and why not** (`mode_list`): a
+  trait whose one required method, `differences`, decides and explains: `None` for one
+  mode, otherwise the reasons in the rule's own `Difference` type (`Some` never empty), so
+  the explanation cannot disagree with the decision. `same` is derived in `ModeMatchExt`,
+  which cannot be overridden. Closures returning `Option<D>` are rules. The default,
+  `ExactTiming`, reports every differing field as `TimingFields`. Two declarations with a timing are one
+  mode when every signal field both carry is equal (a 60 Hz VIC and a 59.94 Hz DTD stay
+  apart); a declaration without one matches by size, scan and the rate to the hertz. How or
+  where a declaration was read (`source`, the readings, `cvt_algorithm`,
+  `ntsc_fractional_refresh`, `y420`) is not compared, so VIC 2 and VIC 3 are one mode.
+  Chosen as the least judgement, not yet surveyed.
+- **`group_modes`, grouping a list of modes** (`mode_list`): by a `ModeMatch`, in one
+  O(n²) pass, without allocating. The leader rule: a declaration that matches no earlier
+  leader leads a new group, every other joins the first leader it matches, so the rule
+  need not be transitive. The caller owns the storage, one opaque `GroupSlot` per
+  declaration (`[GroupSlot::EMPTY; N]`, a `Vec` or `&mut [GroupSlot]`); a list longer than
+  it is grouped up to the storage's length and the rest counted by `ungrouped()`, a correct
+  grouping of that prefix. `ModeGroups` records the rule's `MatchKind`; each `ModeGroup`
+  has its `leader()`, `position()`, `members()`, `len()` and `representative(&order)`.
+- **`OrderKind` and `MatchKind`, which order or rule was used** (`mode_list`): `kind()` on
+  `ModeOrder` and `ModeMatch` names the policy for a result or a trace to record. The
+  presets name themselves; a caller's type gives `Custom(Some(name))` with a `PolicyName`
+  (1 to 16 printable ASCII characters, stored inline, serialized as a string, checked at
+  compile time in a `const`) to tell its policies apart; closures are `Custom(None)`.
+- **`Display` on `ModeSource`** and the parts it prints (the code newtypes, `TimingCode`,
+  `CvtRate`, `DisplayIdTiming`): text for people, after edid-decode's wording and counting
+  from 1 (`block 0, DTD 1`, `block 1, SVD 4 (VIC 16)`, `block 0, established timing 23h bit
+  5 (DMT 0x04)`). The text is not covered by semver; the `serde` form is.
+
+### Fixed
+
+- **The `serde` feature builds without `std`.** `serde` is taken with `default-features = false`,
+  and the `alloc` feature turns on `serde/alloc`; before, `--features serde` pulled in `std`
+  and failed on bare targets. CI builds `serde` for `thumbv7em-none-eabi`, with and without
+  `alloc`.
+- **The docs build without `alloc`.** Nine doc links to items that exist only with `alloc`
+  (`DisplayCapabilities` and its fields, `DisplayIdStereoInterfaceV2::timing_codes`) are
+  links with `alloc` and plain code text without it; before, `cargo doc
+  --no-default-features` reported them as broken. CI runs rustdoc without default features
+  too.
+- **The README and crate docs describe the bare `no_std` build as it is.** They said it
+  exposes only scalar types; it has everything that holds no list, the tables, formulas and
+  `DisplayCapabilities` without its list fields included. They, and the package
+  description, now also state what the crate holds beside the types: the standards' fixed
+  data and pure functions over it, with ordering and grouping a list of modes left to the
+  caller's policy.
+
 ### Internal
 
+- **The `serde` form of mode sources is pinned** in `testdata/serde/mode_source.json`: every
+  `ModeSource` variant, each alternative of its parts, and every name of the timing enums and
+  `DisplayIdTiming`, compared verbatim (`tests/serde_fixture.rs`). A rename fails there and
+  is changed by hand, with a changelog entry.
+- **Docs no longer cite licensed standards by edition, table or erratum.** The VIC table,
+  the speaker location codes, the vendor-specific blocks and the HDMI Forum types name the
+  standard as a concept and cite the public implementations their data was checked against
+  (libdisplay-info, the Linux kernel, edid-decode); older entries in this changelog are
+  reworded the same way.
 - **Release Prep calls the shared workflow in `ashlar-display/.github`** (pinned to v1.0.0),
   which the crates keep in one place. Besides `cargo semver-checks`, it finds breaking changes
   that the check cannot see: a public dependency whose requirement no longer accepts a release
@@ -235,9 +342,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does not give it. Link capacity checks that work per line, such as HDMI FRL's, need it;
   the pixel clock alone does not give it.
 - `vic_to_mode` and `dmt_to_mode` fill `h_blank` for every entry. The VIC values are
-  CTA-861-I's (via libdisplay-info's generated table), checked against the Linux kernel's
-  CTA mode table for every VIC; the DMT values are the kernel's, checked against
-  libdisplay-info's DMT 1.13 table.
+  from libdisplay-info's table, which is generated from the standard, checked against the
+  Linux kernel's CTA mode table for every VIC; the DMT values are the kernel's, checked
+  against libdisplay-info's DMT 1.13 table.
 - **`VideoMode::dtd_border_reading`**: `Some(DtdBorderReading::Edid13 | Edid14)` when the
   decoder's caller settled whether a Detailed Timing Descriptor's blanking includes its
   borders (EDID 1.3) or not (EDID 1.4), with `VideoMode::with_dtd_border_reading`. `None`
@@ -658,10 +765,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `HdmiForumFrl` is now `#[repr(u8)]` with explicit discriminants matching the HDMI 2.1a
+- `HdmiForumFrl` is now `#[repr(u8)]` with explicit discriminants matching the
   `Max_FRL_Rate` nibble values (0–6).
-- `vic_to_mode` now populates `pixel_clock_khz` for all VICs 1–64 (CEA-861-E) and
-  65–127, 193–219 (CTA-861-I). Pixel clocks are sourced from CEA-861/CTA-861.
+- `vic_to_mode` now populates `pixel_clock_khz` for all VICs 1–64 and 65–127, 193–219,
+  from the standard's VIC table.
 - `dmt_to_mode` now populates `pixel_clock_khz` for all DMT IDs 0x01–0x58. Pixel clocks
   are sourced from VESA DMT v1.13.
 
@@ -715,7 +822,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `0x11`; `alloc`/`std` only)
 - `VesaDisplayDeviceBlock` — VESA Display Device Data Block (extended tag `0x02`)
 - `vic_to_mode(vic: u8) -> Option<VideoMode>` — resolves a CEA-861 Video Identification
-  Code (VICs 1–64 and CTA-861-I VICs 65–127, 193–219) to a `VideoMode`
+  Code (VICs 1–64, 65–127 and 193–219) to a `VideoMode`
 - `dmt_to_mode(id: u16) -> Option<VideoMode>` — resolves a VESA DMT ID (0x01–0x58) to
   a `VideoMode`
 
