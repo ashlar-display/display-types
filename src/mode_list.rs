@@ -871,6 +871,19 @@ mod tests {
         );
     }
 
+    /// Table 5.1 ranks base-block DTDs before extension DTDs whatever the list's order: a
+    /// list with an extension DTD first (not in address order) still sorts the base DTD
+    /// first, so the two are separate categories.
+    #[test]
+    fn eedid_order_ranks_base_dtds_before_extension_dtds() {
+        let list = [
+            dtd(1, DtdArea::Descriptors, 0),
+            dtd(2, DtdArea::VtbExt, 0),
+            dtd(0, DtdArea::Descriptors, 0),
+        ];
+        assert_eq!(sorted(&EEdidOrder, &list), [2, 0, 1]);
+    }
+
     #[test]
     fn detail_order_puts_dtds_then_timings_then_sources_first() {
         let [established, _, base_dtd, ..] = in_address_order();
@@ -1386,6 +1399,21 @@ mod tests {
         assert_eq!((none.len(), none.ungrouped()), (0, 5));
         let empty: [VideoMode; 0] = [];
         assert!(group_modes(&empty, &ExactTiming, [GroupSlot::EMPTY; 4]).is_empty());
+    }
+
+    /// Storage longer than `GroupSlot::MAX_CAPACITY` groups no more than that many: one
+    /// declaration past it is counted as ungrouped, though a slot is free for it.
+    #[test]
+    fn group_modes_groups_at_most_max_capacity() {
+        const N: usize = GroupSlot::MAX_CAPACITY + 1;
+        let one = vic(16);
+        // Every declaration matches the first, so each finds its leader at once.
+        let same = |_: &VideoMode, _: &VideoMode| None::<()>;
+        let groups = group_modes(core::iter::repeat_n(&one, N), &same, [GroupSlot::EMPTY; N]);
+        assert_eq!(
+            (groups.len(), groups.grouped(), groups.ungrouped()),
+            (1, GroupSlot::MAX_CAPACITY, 1)
+        );
     }
 
     #[test]
