@@ -85,18 +85,40 @@ timing_code! {
     HdmiVic
 }
 
+/// Orders a named-bit enum in address order, as its `ALL` lists the bits: the first byte
+/// first and, within a byte, bit 7 first. That is the reverse of the discriminant (the
+/// bit's position in the word read most significant first), which a derived `Ord` would
+/// follow.
+macro_rules! address_order {
+    ($name:ident) => {
+        impl PartialOrd for $name {
+            fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+                Some(self.cmp(other))
+            }
+        }
+
+        impl Ord for $name {
+            fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+                (*other as u8).cmp(&(*self as u8))
+            }
+        }
+    };
+}
+
 /// One bit of the Established Timings I & II (E-EDID A.2 Table 3.18, bytes 23h–25h).
 ///
 /// The discriminant is the bit's position in the three bytes read as one word, most
 /// significant first: byte 23h bit 7 is 23, byte 25h bit 7 is 7. Byte 25h bits 6–0
 /// ("Reserved for Manufacturer Specified Timings") name no timing and have no variant.
+/// The timings are ordered by address, as [`ALL`][Self::ALL] lists them (23h bit 7 first),
+/// not by discriminant.
 ///
 /// Names give size and rate as the table writes them; `I` marks the interlaced timing.
 /// libdisplay-info (`548330bca9bd`, `edid.c:308`–`:327`) and edid-decode (v4l-utils
 /// `d2e89246cefc`, `utils/edid-decode/parse-base-block.cpp:252`–`:278`) read the same bits.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum EstablishedTiming {
     /// 720 × 400 @ 70 Hz (IBM, VGA); byte 23h bit 7.
@@ -134,6 +156,8 @@ pub enum EstablishedTiming {
     /// 1152 × 870 @ 75 Hz (Apple, Mac II); byte 25h bit 7.
     M1152x870At75 = 7,
 }
+
+address_order!(EstablishedTiming);
 
 impl EstablishedTiming {
     /// Every timing, in address order (byte 23h bit 7 first).
@@ -240,7 +264,8 @@ impl EstablishedTiming {
 ///
 /// The discriminant is the bit's position in the six bytes read as one word, most
 /// significant first: byte 6 bit 7 is 47, byte 11 bit 4 is 4. Byte 11 bits 3–0 are
-/// reserved and have no variant.
+/// reserved and have no variant. The timings are ordered by address, as
+/// [`ALL`][Self::ALL] lists them (byte 6 bit 7 first), not by discriminant.
 ///
 /// Every bit is a DMT timing; `Rb` marks reduced blanking, as the table's "(RB)" does.
 /// libdisplay-info (`548330bca9bd`, `edid.c:757`–`:808`) and edid-decode (v4l-utils
@@ -248,7 +273,7 @@ impl EstablishedTiming {
 /// IDs in the same order.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum EstablishedIiiTiming {
     /// 640 × 350 @ 85 Hz; byte 6 bit 7.
@@ -340,6 +365,8 @@ pub enum EstablishedIiiTiming {
     /// 1920 × 1440 @ 75 Hz; byte 11 bit 4.
     M1920x1440At75 = 4,
 }
+
+address_order!(EstablishedIiiTiming);
 
 impl EstablishedIiiTiming {
     /// Every timing, in address order (byte 6 bit 7 first).
@@ -453,12 +480,13 @@ impl EstablishedIiiTiming {
 ///
 /// The discriminant is the bit's position in that byte. The byte's place depends on the
 /// code (descriptor byte 8, 11, 14 or 17 in an F8h descriptor, or within a VTB-EXT block),
-/// so the bit is all the type fixes. libdisplay-info (`548330bca9bd`, `edid.c:978`–`:982`)
-/// and edid-decode (v4l-utils `d2e89246cefc`,
+/// so the bit is all the type fixes. The rates are ordered as [`ALL`][Self::ALL] lists
+/// them (bit 4 first, as Table 3.35 does), not by discriminant. libdisplay-info
+/// (`548330bca9bd`, `edid.c:978`–`:982`) and edid-decode (v4l-utils `d2e89246cefc`,
 /// `utils/edid-decode/parse-base-block.cpp:469`–`:487`) read the same bits.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum CvtRate {
     /// 50 Hz, standard blanking; bit 4.
@@ -472,6 +500,8 @@ pub enum CvtRate {
     /// 60 Hz, reduced blanking; bit 0.
     At60Rb = 0,
 }
+
+address_order!(CvtRate);
 
 impl CvtRate {
     /// Every rate, in address order (bit 4 first).
@@ -1380,6 +1410,21 @@ mod tests {
             assert_eq!(rate.bit(), bit, "{rate:?}");
             assert_eq!(rate.refresh_hz(), hz, "{rate:?}");
         }
+    }
+
+    /// Each list is strictly ascending under the type's `Ord`, so the order is `ALL`'s, the
+    /// address order, and not the discriminants' (which descend along `ALL`).
+    fn assert_ordered_as_listed<T: Ord + core::fmt::Debug>(all: &[T]) {
+        for pair in all.windows(2) {
+            assert!(pair[0] < pair[1], "{:?} before {:?}", pair[0], pair[1]);
+        }
+    }
+
+    #[test]
+    fn named_bits_are_ordered_by_address() {
+        assert_ordered_as_listed(&EstablishedTiming::ALL);
+        assert_ordered_as_listed(&EstablishedIiiTiming::ALL);
+        assert_ordered_as_listed(&CvtRate::ALL);
     }
 
     /// Reads a timing's name (`M1280x768At60Rb`): width, height, rate, interlaced, reduced

@@ -41,7 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     included. With `serde` each serializes as a number.
   - **Timing enums `EstablishedTiming`** (E-EDID A.2 Table 3.18), **`EstablishedIiiTiming`**
     (Table 3.36) **and `CvtRate`** (Table 3.35): one variant per bit, named by size and rate
-    (`M1280x768At60Rb`). Each has `ALL` in address order and gives its bit's `address()`
+    (`M1280x768At60Rb`). Each has `ALL` in address order, is ordered (`Ord`) in that order,
+    and gives its bit's `address()`
     (`CvtRate`: `bit()`); the established ones give `dmt_id()`, and `EstablishedTiming`
     the table's `size()` and `refresh_hz()`, for the five formats DMT does not list too;
     `CvtRate` gives its `refresh_hz()`.
