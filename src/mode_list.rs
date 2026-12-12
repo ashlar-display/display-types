@@ -178,7 +178,10 @@ where
 /// Allocation-free, and it never panics: an `order` that is not a consistent total order
 /// gives a deterministic but unspecified permutation of `modes`. An insertion sort, so
 /// quadratic in comparisons, which suits the tens of modes an EDID declares.
-pub fn sort_modes(modes: &mut [VideoMode], order: &impl ModeOrder) {
+///
+/// `order` may be unsized, so an order held as `&dyn ModeOrder` or `Box<dyn ModeOrder>`
+/// (chosen at run time) can be passed as it is.
+pub fn sort_modes<O: ModeOrder + ?Sized>(modes: &mut [VideoMode], order: &O) {
     for i in 1..modes.len() {
         // Move `modes[i]` before the run of modes that rank strictly after it.
         let mut j = i;
@@ -895,6 +898,21 @@ mod tests {
         assert_eq!(modes, once);
         sort_modes(&mut modes, &ListOrder);
         assert_eq!(modes, once);
+    }
+
+    #[test]
+    fn sort_modes_takes_an_order_chosen_at_run_time() {
+        let m = in_address_order();
+        let mut by_static = m.clone();
+        sort_modes(&mut by_static, &DetailOrder);
+        let chosen: &dyn ModeOrder = if m.len() > 1 {
+            &DetailOrder
+        } else {
+            &ListOrder
+        };
+        let mut by_dyn = m.clone();
+        sort_modes(&mut by_dyn, chosen);
+        assert_eq!(by_dyn, by_static);
     }
 
     #[test]
