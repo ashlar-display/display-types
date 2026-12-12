@@ -1,4 +1,4 @@
-//! Where a [`VideoMode`] was declared: the codes and named timings a
+//! Where a [video mode][crate::VideoMode] was declared: the codes and named timings a
 //! mode source carries.
 //!
 //! A code newtype ([`DmtId`], [`Vic`], [`HdmiVic`]) holds a timing code as the data carries
