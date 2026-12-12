@@ -1167,7 +1167,9 @@ impl core::fmt::Display for DisplayIdTiming {
 
 /// Names the declaration for a person, after edid-decode's wording where it has one:
 /// `block 0, DTD 1`. Numbers count from 1 (`slot` 1 is `descriptor 2`, `index` 0 is
-/// `DTD 1`); a bit is named by its address (`established timing 23h bit 5`), and a code
+/// `DTD 1`); a bit is named by its address in E-EDID's notation for it: a base-block offset
+/// in hex (`established timing 23h bit 5`), a byte of an Established Timings III descriptor
+/// in decimal, as Table 3.36 numbers them (`established timing III byte 6 bit 7`). A code
 /// the declaration carries follows in brackets (`(DMT 0x04)`, `(VIC 16)`).
 ///
 /// An SVD's number is its position in the EDID's one list of SVDs, as `index` is, not its

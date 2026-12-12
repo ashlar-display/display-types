@@ -140,7 +140,7 @@ list.
 | `Cvt3Byte` | A CVT 3-byte code | the descriptor or VTB-EXT block it sits in, the index and the rate |
 | `Dtd` | A detailed timing descriptor | the block, the area (the block's 18-byte descriptors, or a VTB-EXT's detailed timing blocks) and the index among its timings |
 | `Svd`, `Y420Vdb` | A CTA-861 short video descriptor or 4:2:0 video data block entry | the block, the index and the VIC |
-| `DisplayId` | A DisplayID timing | the block, the container (a DisplayID section, or a CTA-861 data block carrying a DisplayID timing), the timing type, the index, and the VIC or DMT ID it names |
+| `DisplayId` | A DisplayID timing | the block, the container (a DisplayID section, or a CTA-861 data block carrying a DisplayID timing), the timing type, the index, and the VIC, HDMI VIC or DMT ID it names |
 | `Extension` | A declaration an extension handler records | the block, the handler's tag and the index |
 | `Table` | Not a display: a mode taken from a table | the code (`vic_to_mode`, `dmt_to_mode`) |
 

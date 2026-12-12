@@ -24,8 +24,11 @@
 //!
 //! - **`std`** *(default)* — enables `std`-dependent types; implies `alloc`.
 //! - **`alloc`** — enables heap-allocated types (`Vec`, `Arc`, `String`) without full `std`.
-//! - **`serde`** — derives `Serialize`/`Deserialize` for all public types, with or without
-//!   `alloc`.
+//! - **`serde`** — derives `Serialize`/`Deserialize` for the data types (capabilities,
+//!   modes, their sources and codes, the policy kinds a result records), with or without
+//!   `alloc`. Not for what orders and groups a list of modes (the `ModeOrder` and
+//!   `ModeMatch` policies, `GroupSlot`, `ModeGroups` and the iterators over it), which is
+//!   behaviour or borrows the list rather than data.
 //!
 //! With neither `std` nor `alloc` the crate compiles in bare `no_std` mode. Everything that
 //! holds no list is there: the timing tables and formulas, mode sources, ordering and
