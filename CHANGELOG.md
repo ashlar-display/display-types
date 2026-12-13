@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- **`PowerSequencing` follows DisplayID 1.3 §4.10**: its fields were six "minimum" delays in
+  2 ms units, a layout DisplayID does not define. It now holds T1's minimum (0.1 ms) and
+  maximum (2 ms), T2's and T3's maximums (2 ms), and T4's to T6's minimums (10 ms), named
+  `t1_min`, `t1_max`, `t2_max`, `t3_max`, `t4_min`, `t5_min`, `t6_min`, with a `_us` method for
+  each in microseconds. `PowerSequencing::new` is replaced by `PowerSequencing::from_bytes`,
+  which decodes the block's 6-byte payload and clears its reserved bits, as edid-decode and
+  NVIDIA's open-gpu-kernel-modules read it.
 - **`T7VtdbBlock` has no `y420` field**, and `T7VtdbBlock::new` takes the revision and the
   mode only. The flag was read from a second header byte that DisplayID 2.1a §4.3.1's Type VII
   block does not have (its revision byte is followed by the descriptor, the block packed in a

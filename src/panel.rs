@@ -625,56 +625,99 @@ impl DisplayIdStereoInterface {
     }
 }
 
-/// Panel interface power sequencing timing parameters, decoded from the Interface Power
-/// Sequencing Block (DisplayID 1.x `0x0D`).
+/// The power sequence delays T1–T6 of an Interface Power Sequencing Data Block (DisplayID 1.3
+/// §4.10, tag `0Dh`; the delays as Figure 4-11 there draws them).
 ///
-/// Describes the minimum delays required when powering the display panel on and off.
-/// All fields are raw counts in **2 ms units** per DisplayID 1.x §4.11;
-/// multiply by 2 to obtain milliseconds.
-///
-/// The six parameters (T1–T6) follow the standard LVDS/eDP power sequencing model:
-///
-/// ```text
-/// Power-on:   [VCC on] →T1→ [Signal on] →T2→ [Backlight on]
-/// Power-off:  [Backlight off] →T3→ [Signal off] →T4→ [VCC off]
-/// Minimum off time: T5 (VCC), T6 (Backlight)
-/// ```
+/// Each field is the count the block stores, reserved bits cleared; its unit differs by field,
+/// and each has a method giving it in microseconds. T1 has a range (a minimum and a maximum),
+/// T2 and T3 a maximum (their minimum is 0), T4–T6 a minimum.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PowerSequencing {
-    /// T1: minimum delay from power supply enable to interface signal valid (2 ms units).
-    pub t1_power_to_signal: u8,
-    /// T2: minimum delay from interface signal enable to backlight enable (2 ms units).
-    pub t2_signal_to_backlight: u8,
-    /// T3: minimum delay from backlight disable to interface signal disable (2 ms units).
-    pub t3_backlight_to_signal_off: u8,
-    /// T4: minimum delay from interface signal disable to power supply disable (2 ms units).
-    pub t4_signal_to_power_off: u8,
-    /// T5: minimum power supply off time before power can be re-applied (2 ms units).
-    pub t5_power_off_min: u8,
-    /// T6: minimum backlight off time (2 ms units).
-    pub t6_backlight_off_min: u8,
+    /// T1's minimum, in 0.1 ms (0–15: 0–1.5 ms).
+    pub t1_min: u8,
+    /// T1's maximum, in 2 ms (0–15: 0–30 ms).
+    pub t1_max: u8,
+    /// T2's maximum, in 2 ms (0–63: 0–126 ms).
+    pub t2_max: u8,
+    /// T3's maximum, in 2 ms (0–63: 0–126 ms).
+    pub t3_max: u8,
+    /// T4's minimum, in 10 ms (0–127: 0–1270 ms).
+    pub t4_min: u8,
+    /// T5's minimum, in 10 ms (0–63: 0–630 ms).
+    pub t5_min: u8,
+    /// T6's minimum, in 10 ms (0–63: 0–630 ms).
+    pub t6_min: u8,
 }
 
 impl PowerSequencing {
-    /// Constructs a [`PowerSequencing`] from its decoded T1–T6 timing fields.
-    pub fn new(
-        t1_power_to_signal: u8,
-        t2_signal_to_backlight: u8,
-        t3_backlight_to_signal_off: u8,
-        t4_signal_to_power_off: u8,
-        t5_power_off_min: u8,
-        t6_backlight_off_min: u8,
-    ) -> Self {
+    /// The block's payload length (DisplayID 1.3 §4.10: fixed, 6 bytes).
+    pub const PAYLOAD_LEN: usize = 6;
+
+    /// T1's minimum's unit, in µs (0.1 ms).
+    pub const T1_MIN_UNIT_US: u32 = 100;
+    /// The unit of T1's, T2's and T3's maximums, in µs (2 ms).
+    pub const MAX_UNIT_US: u32 = 2_000;
+    /// The unit of T4's, T5's and T6's minimums, in µs (10 ms).
+    pub const MIN_UNIT_US: u32 = 10_000;
+
+    /// Payload byte 0, bits 7:4: T1's minimum.
+    const T1_MIN_SHIFT: u32 = 4;
+    /// Payload byte 0, bits 3:0: T1's maximum.
+    const T1_MAX_MASK: u8 = 0x0F;
+    /// Payload bytes 1, 2, 4 and 5, bits 5:0: T2's and T3's maximums, T5's and T6's minimums.
+    const SIX_BIT_MASK: u8 = 0x3F;
+    /// Payload byte 3, bits 6:0: T4's minimum.
+    const SEVEN_BIT_MASK: u8 = 0x7F;
+
+    /// Decodes the block's 6-byte payload (after the tag, revision and length bytes),
+    /// clearing the reserved bits.
+    pub fn from_bytes(payload: &[u8; Self::PAYLOAD_LEN]) -> Self {
         Self {
-            t1_power_to_signal,
-            t2_signal_to_backlight,
-            t3_backlight_to_signal_off,
-            t4_signal_to_power_off,
-            t5_power_off_min,
-            t6_backlight_off_min,
+            t1_min: payload[0] >> Self::T1_MIN_SHIFT,
+            t1_max: payload[0] & Self::T1_MAX_MASK,
+            t2_max: payload[1] & Self::SIX_BIT_MASK,
+            t3_max: payload[2] & Self::SIX_BIT_MASK,
+            t4_min: payload[3] & Self::SEVEN_BIT_MASK,
+            t5_min: payload[4] & Self::SIX_BIT_MASK,
+            t6_min: payload[5] & Self::SIX_BIT_MASK,
         }
+    }
+
+    /// T1's minimum, in µs.
+    pub fn t1_min_us(&self) -> u32 {
+        u32::from(self.t1_min) * Self::T1_MIN_UNIT_US
+    }
+
+    /// T1's maximum, in µs.
+    pub fn t1_max_us(&self) -> u32 {
+        u32::from(self.t1_max) * Self::MAX_UNIT_US
+    }
+
+    /// T2's maximum, in µs.
+    pub fn t2_max_us(&self) -> u32 {
+        u32::from(self.t2_max) * Self::MAX_UNIT_US
+    }
+
+    /// T3's maximum, in µs.
+    pub fn t3_max_us(&self) -> u32 {
+        u32::from(self.t3_max) * Self::MAX_UNIT_US
+    }
+
+    /// T4's minimum, in µs.
+    pub fn t4_min_us(&self) -> u32 {
+        u32::from(self.t4_min) * Self::MIN_UNIT_US
+    }
+
+    /// T5's minimum, in µs.
+    pub fn t5_min_us(&self) -> u32 {
+        u32::from(self.t5_min) * Self::MIN_UNIT_US
+    }
+
+    /// T6's minimum, in µs.
+    pub fn t6_min_us(&self) -> u32 {
+        u32::from(self.t6_min) * Self::MIN_UNIT_US
     }
 }
 
@@ -682,14 +725,36 @@ impl PowerSequencing {
 mod tests {
     use super::*;
 
+    /// Each field is read from its own bits; a set reserved bit changes nothing. The bytes are
+    /// written here from DisplayID 1.3 §4.10, not from the type's constants.
     #[test]
-    fn power_sequencing_new_keeps_each_delay_in_its_field() {
-        let p = PowerSequencing::new(1, 2, 3, 4, 5, 6);
-        assert_eq!(p.t1_power_to_signal, 1);
-        assert_eq!(p.t2_signal_to_backlight, 2);
-        assert_eq!(p.t3_backlight_to_signal_off, 3);
-        assert_eq!(p.t4_signal_to_power_off, 4);
-        assert_eq!(p.t5_power_off_min, 5);
-        assert_eq!(p.t6_backlight_off_min, 6);
+    fn power_sequencing_reads_each_field_from_its_bits() {
+        // T1 min 0.5 ms, max 10 ms; T2 max 20 ms; T3 max 126 ms; T4 min 1270 ms; T5 min 50 ms;
+        // T6 min 630 ms. Every reserved bit set.
+        let p = PowerSequencing::from_bytes(&[
+            0x55,
+            0xC0 | 10,
+            0xC0 | 63,
+            0x80 | 127,
+            0xC0 | 5,
+            0xC0 | 63,
+        ]);
+        assert_eq!((p.t1_min, p.t1_max), (5, 5));
+        assert_eq!((p.t2_max, p.t3_max), (10, 63));
+        assert_eq!((p.t4_min, p.t5_min, p.t6_min), (127, 5, 63));
+        assert_eq!((p.t1_min_us(), p.t1_max_us()), (500, 10_000));
+        assert_eq!((p.t2_max_us(), p.t3_max_us()), (20_000, 126_000));
+        assert_eq!(
+            (p.t4_min_us(), p.t5_min_us(), p.t6_min_us()),
+            (1_270_000, 50_000, 630_000)
+        );
+    }
+
+    #[test]
+    fn power_sequencing_all_zero_is_zero_delays() {
+        assert_eq!(
+            PowerSequencing::from_bytes(&[0; 6]),
+            PowerSequencing::default()
+        );
     }
 }

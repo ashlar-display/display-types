@@ -33,7 +33,7 @@ file:
 | `src/capabilities.rs` | `RefreshRate` arithmetic (reduction, canonical equality, ordering, rounding to hertz), `VideoMode`'s scan type and frame total, extension data storage, the preferred timing, and the serde round trips |
 | `src/manufacture.rs` | `ManufacturerId` invariants, `MonitorString` trimming, and their serde wire format |
 | `src/screen.rs`, `src/resolved.rs` | Aspect ratio formulas; `ResolvedDisplayConfig` construction |
-| `src/panel.rs` | `PowerSequencing::new` keeps each delay in its field |
+| `src/panel.rs` | `PowerSequencing::from_bytes` reads each delay from its bits, reserved bits cleared; the units |
 
 ### Property checks
 

@@ -952,8 +952,8 @@ pub struct DisplayCapabilities {
     /// Pixel response time in milliseconds.
     /// `None` when the Display Device Data Block is absent or the value is zero.
     pub pixel_response_time_ms: Option<u8>,
-    /// Interface power sequencing timing parameters.
-    /// `None` when the Interface Power Sequencing Block is absent.
+    /// The power sequence delays of an Interface Power Sequencing Data Block (DisplayID 1.3
+    /// §4.10). `None` when the block is absent or its payload is not 6 bytes.
     pub power_sequencing: Option<crate::panel::PowerSequencing>,
     /// Display luminance transfer function.
     /// `None` when the Transfer Characteristics Block is absent.
