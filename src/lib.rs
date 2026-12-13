@@ -92,9 +92,9 @@ pub use mode_list::{
 /// Mode sources: the codes and named timings a declaration carries.
 pub mod mode_source;
 pub use mode_source::{
-    CvtRate, CvtRates, DescriptorPlace, DisplayIdContainer, DisplayIdTiming, DmtId, DtdArea,
-    EstablishedIiiTiming, EstablishedIiiTimings, EstablishedTiming, EstablishedTimings, HdmiVic,
-    ModeSource, TimingCode, Vic,
+    BaseTimingBits, CvtRate, CvtRates, DescriptorPlace, DisplayIdContainer, DisplayIdTiming, DmtId,
+    DtdArea, EstablishedIiiTiming, EstablishedIiiTimings, EstablishedTiming, EstablishedTimings,
+    HdmiVic, ModeSource, TimingCode, Vic,
 };
 
 /// Panel hardware characteristic types.

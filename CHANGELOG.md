@@ -85,6 +85,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `OrderKind::List` is the default.
 - **`DisplayCapabilities::modes_order`** (`alloc`): the `OrderKind` `supported_modes` was
   kept in, `List` by default.
+- **`BaseTimingBits` and `DisplayCapabilities::timing_bits`**, the base block's timing bit
+  sets as read, in every build: the established timings (bytes 23h–25h), each Established
+  Timings III descriptor's bytes by slot, and each CVT 3-byte code's third byte by slot and
+  code, indexed as the declarations' sources are. It keeps what no mode declares: byte 25h's
+  manufacturer bits, Established Timings III's reserved bits, and a CVT code's preferred
+  rate.
 - **`Display` on `ModeSource`** and the parts it prints (the code newtypes, `TimingCode`,
   `CvtRate`, `DisplayIdTiming`): text for people, after edid-decode's wording and counting
   from 1 (`block 0, DTD 1`, `block 1, SVD 4 (VIC 16)`, `block 0, established timing 23h bit

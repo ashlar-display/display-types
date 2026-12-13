@@ -808,6 +808,42 @@ impl From<CvtRate> for CvtRates {
     }
 }
 
+/// The base block's timing bit sets, as read: the raw record behind its established, Established
+/// Timings III and CVT 3-byte declarations, every bit included.
+///
+/// A declaration's [`ModeSource`] names one bit; this record keeps the whole bytes, so it
+/// also holds what declares no mode: byte 25h's manufacturer bits, Established Timings III's
+/// reserved bits, and each CVT code's preferred rate ([`CvtRates::preferred_rate_hz`]). Its
+/// arrays are indexed as the sources are: [`established_iii`][Self::established_iii] by the
+/// descriptor slot ([`ModeSource::EstablishedIii`]'s `slot`), [`cvt`][Self::cvt] by the slot
+/// and then the code's position in the descriptor ([`ModeSource::Cvt3Byte`]'s `place` and
+/// `index`).
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BaseTimingBits {
+    /// Bytes 23h–25h.
+    pub established: EstablishedTimings,
+    /// Bytes 6–11 of each descriptor slot holding an Established Timings III descriptor
+    /// (tag F7h); `None` for any other slot.
+    pub established_iii: [Option<EstablishedIiiTimings>; 4],
+    /// The third byte of each CVT 3-byte code in a CVT descriptor (tag F8h), by slot and then
+    /// code; `None` for a slot without one and for an unused code (first byte 0).
+    pub cvt: [[Option<CvtRates>; 4]; 4],
+}
+
+impl BaseTimingBits {
+    /// A record of the established timings, with no Established Timings III or CVT
+    /// descriptor.
+    pub const fn new(established: EstablishedTimings) -> Self {
+        Self {
+            established,
+            established_iii: [None; 4],
+            cvt: [[None; 4]; 4],
+        }
+    }
+}
+
 /// Where a [`VideoMode`][crate::VideoMode] was declared: one declaration, by its place in
 /// the EDID and the code it carries, or the timing table it was taken from.
 ///
@@ -1543,6 +1579,26 @@ mod tests {
         assert_eq!(reserved.timings().count(), 0);
         assert!(reserved.contains(EstablishedIiiTimings::RESERVED_3));
         assert!(reserved.contains(EstablishedIiiTimings::RESERVED_0));
+    }
+
+    #[test]
+    fn base_timing_bits_start_with_no_descriptor_records() {
+        let established = EstablishedTimings::from_bytes([0x21, 0x08, 0x01]);
+        let bits = BaseTimingBits::new(established);
+        assert_eq!(bits.established, established);
+        assert_eq!(bits.established_iii, [None; 4]);
+        assert_eq!(bits.cvt, [[None; 4]; 4]);
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn base_timing_bits_keep_every_bit_through_serde() {
+        // A manufacturer bit and a CVT code's preferred rate: bits no mode declares.
+        let mut bits = BaseTimingBits::new(EstablishedTimings::MANUFACTURER_0);
+        bits.cvt[1][2] = Some(CvtRates::from_byte(0x29)); // 60 Hz preferred; 60 Hz, 60 Hz RB
+        bits.established_iii[3] = Some(EstablishedIiiTimings::RESERVED_0);
+        let json = serde_json::to_string(&bits).unwrap();
+        assert_eq!(serde_json::from_str::<BaseTimingBits>(&json).unwrap(), bits);
     }
 
     #[test]

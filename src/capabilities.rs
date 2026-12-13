@@ -1024,9 +1024,8 @@ pub struct DisplayCapabilities {
     /// is set in [`display_features`][Self::display_features]. `None` when the EDID has no
     /// preferred timing, the base block holds no timing descriptor, or the descriptor's
     /// geometry does not decode; the decoder reports the last two as warnings. Extension
-    /// blocks never fill it. With `alloc` the same mode
-    /// is also in `supported_modes`, where it may have taken over an established or
-    /// standard timing's entry.
+    /// blocks never fill it. With `alloc` the same declaration is also in
+    /// `supported_modes`, with the same source, beside any other declaration of the mode.
     ///
     /// Available in every build, unlike `supported_modes`.
     ///
@@ -1036,6 +1035,11 @@ pub struct DisplayCapabilities {
     /// replaces it sets both. Extension decoders leave both alone (a preferred flag in
     /// another block belongs in that block's own data).
     pub preferred_timing: Option<VideoMode>,
+    /// The base block's timing bit sets as read (established, Established Timings III, CVT
+    /// 3-byte codes), every bit included: the raw record behind those declarations.
+    ///
+    /// Available in every build. Set by the base block's decoder; `None` until it runs.
+    pub timing_bits: Option<crate::mode_source::BaseTimingBits>,
     /// Video timing formula reported in the display range limits descriptor.
     pub timing_formula: Option<crate::timing::TimingFormula>,
     /// DCM polynomial coefficients.
