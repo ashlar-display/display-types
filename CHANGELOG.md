@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- **`T7VtdbBlock` has no `y420` field**, and `T7VtdbBlock::new` takes the revision and the
+  mode only. The flag was read from a second header byte that DisplayID 2.1a §4.3.1's Type VII
+  block does not have (its revision byte is followed by the descriptor, the block packed in a
+  CTA data block without its length byte), and edid-decode, libdisplay-info and NVIDIA's
+  open-gpu-kernel-modules read no 4:2:0 flag for it.
 - **`ModeSource` names every kind of declaration**, one variant per encoding, so a mode's
   source tells apart every declaration of it: `Established`, `EstablishedIii`, `Standard`,
   `Cvt3Byte`, `Dtd`, `Svd`, `Y420Vdb`, `DisplayId`, `Table` and `Extension`, with the parts
