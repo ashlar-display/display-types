@@ -1050,8 +1050,10 @@ pub struct DisplayCapabilities {
     pub supported_modes: crate::prelude::Vec<VideoMode>,
     /// The [`ModeOrder`][crate::ModeOrder] [`supported_modes`][Self::supported_modes] was
     /// kept in, so a result can say how its list was ordered: [`OrderKind::List`][crate::OrderKind::List] (the
-    /// default) when the decoder kept it as the declarations come.
+    /// default) when the decoder kept it as the declarations come. A serialized result
+    /// without the field (from before it existed) loads as [`OrderKind::List`][crate::OrderKind::List].
     #[cfg(any(feature = "alloc", feature = "std"))]
+    #[cfg_attr(feature = "serde", serde(default))]
     pub modes_order: crate::OrderKind,
     /// Non-fatal conditions collected from the parser and all handlers.
     ///
@@ -1396,6 +1398,21 @@ mod serde_tests {
         value.as_object_mut().unwrap().remove("preferred_timing");
         let back: DisplayCapabilities = serde_json::from_value(value).unwrap();
         assert_eq!(back.preferred_timing, None);
+    }
+
+    /// A dump written before `modes_order` existed (0.6.0) loads, its list taken as kept as
+    /// declared.
+    #[test]
+    fn dump_without_modes_order_still_loads() {
+        let caps = DisplayCapabilities {
+            modes_order: crate::OrderKind::Detail,
+            ..Default::default()
+        };
+        let mut value = serde_json::to_value(caps).unwrap();
+        let fields = value.as_object_mut().unwrap();
+        assert!(fields.remove("modes_order").is_some());
+        let back: DisplayCapabilities = serde_json::from_value(value).unwrap();
+        assert_eq!(back.modes_order, crate::OrderKind::List);
     }
 }
 

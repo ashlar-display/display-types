@@ -89,7 +89,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compile time in a `const`) to tell its policies apart; closures are `Custom(None)`.
   `OrderKind::List` is the default.
 - **`DisplayCapabilities::modes_order`** (`alloc`): the `OrderKind` `supported_modes` was
-  kept in, `List` by default.
+  kept in, `List` by default; serialized results without the field (0.6.0's) load with
+  `List`.
 - **`DisplayCapabilities::mode_groups(&rule)`** (`alloc`): `supported_modes` grouped by a
   `ModeMatch` with `group_modes`, storage for every declaration included, so none is left
   ungrouped; each group's representative is read with an order.
