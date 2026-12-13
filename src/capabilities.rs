@@ -1040,9 +1040,15 @@ pub struct DisplayCapabilities {
     pub timing_formula: Option<crate::timing::TimingFormula>,
     /// DCM polynomial coefficients.
     pub color_management: Option<crate::color::ColorManagementData>,
-    /// Video modes decoded from the display data.
+    /// Video modes decoded from the display data, kept in the order
+    /// [`modes_order`][Self::modes_order] names.
     #[cfg(any(feature = "alloc", feature = "std"))]
     pub supported_modes: crate::prelude::Vec<VideoMode>,
+    /// The [`ModeOrder`][crate::ModeOrder] [`supported_modes`][Self::supported_modes] was
+    /// kept in, so a result can say how its list was ordered: [`OrderKind::List`][crate::OrderKind::List] (the
+    /// default) when the decoder kept it as the declarations come.
+    #[cfg(any(feature = "alloc", feature = "std"))]
+    pub modes_order: crate::OrderKind,
     /// Non-fatal conditions collected from the parser and all handlers.
     ///
     /// Not serialized — use a custom handler to map warnings to a serializable form.

@@ -82,6 +82,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   presets name themselves; a caller's type gives `Custom(Some(name))` with a `PolicyName`
   (1 to 16 printable ASCII characters, stored inline, serialized as a string, checked at
   compile time in a `const`) to tell its policies apart; closures are `Custom(None)`.
+  `OrderKind::List` is the default.
+- **`DisplayCapabilities::modes_order`** (`alloc`): the `OrderKind` `supported_modes` was
+  kept in, `List` by default.
 - **`Display` on `ModeSource`** and the parts it prints (the code newtypes, `TimingCode`,
   `CvtRate`, `DisplayIdTiming`): text for people, after edid-decode's wording and counting
   from 1 (`block 0, DTD 1`, `block 1, SVD 4 (VIC 16)`, `block 0, established timing 23h bit

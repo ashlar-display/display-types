@@ -107,10 +107,11 @@ impl<'de> serde::Deserialize<'de> for PolicyName {
 /// Which [`ModeOrder`] a list was kept or a representative chosen by, for a result or a
 /// trace to record.
 #[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum OrderKind {
-    /// [`ListOrder`].
+    /// [`ListOrder`], the default.
+    #[default]
     List,
     /// [`EEdidOrder`].
     EEdid,
@@ -1090,6 +1091,16 @@ mod tests {
     fn policy_name_new_panics_at_run_time_on_a_bad_name() {
         let long = core::hint::black_box("0123456789abcdefg");
         let _ = PolicyName::new(long);
+    }
+
+    #[test]
+    fn the_list_order_is_the_default_kind() {
+        assert_eq!(OrderKind::default(), OrderKind::List);
+        #[cfg(any(feature = "alloc", feature = "std"))]
+        assert_eq!(
+            crate::DisplayCapabilities::default().modes_order,
+            OrderKind::List
+        );
     }
 
     #[test]
