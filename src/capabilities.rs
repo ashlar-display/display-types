@@ -959,8 +959,8 @@ pub struct DisplayCapabilities {
     /// `None` when the Transfer Characteristics Block is absent.
     #[cfg(any(feature = "alloc", feature = "std"))]
     pub transfer_characteristic: Option<crate::transfer::DisplayIdTransferCharacteristic>,
-    /// Physical display interface capabilities.
-    /// `None` when the Display Interface Data Block is absent.
+    /// A Display Interface Data Block (DisplayID 1.3 §4.12). `None` when the block is absent
+    /// or its payload is not 10 bytes.
     pub display_id_interface: Option<crate::panel::DisplayIdInterface>,
     /// Stereo display interface parameters.
     /// `None` when the Stereo Display Interface Data Block is absent.

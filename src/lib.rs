@@ -100,10 +100,12 @@ pub use mode_source::{
 /// Panel hardware characteristic types.
 pub mod panel;
 pub use panel::{
-    BacklightType, DisplayIdInterface, DisplayIdStereoInterface, DisplayIdTiledTopology,
-    DisplayInterfaceType, DisplayTechnology, InterfaceContentProtection, OperatingMode,
-    PhysicalOrientation, PowerSequencing, RotationCapability, ScanDirection, StereoSyncInterface,
-    StereoViewingMode, SubpixelLayout, TileBezelInfo, TileTopologyBehavior, ZeroPixelLocation,
+    AnalogInterfaceSubtype, BacklightType, DataEnableSettings, DisplayIdInterface,
+    DisplayIdStereoInterface, DisplayIdTiledTopology, DisplayInterfaceType, DisplayTechnology,
+    InterfaceColorDepths, InterfaceContentProtection, LvdsAttributes, OperatingMode,
+    PhysicalOrientation, PowerSequencing, RotationCapability, ScanDirection, SpreadSpectrumType,
+    StereoSyncInterface, StereoViewingMode, SubpixelLayout, TileBezelInfo, TileTopologyBehavior,
+    ZeroPixelLocation,
 };
 
 /// Luminance transfer characteristic types.
