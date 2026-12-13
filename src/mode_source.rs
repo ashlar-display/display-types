@@ -67,7 +67,13 @@ macro_rules! timing_code {
 timing_code! {
     /// A VESA Display Monitor Timings identifier.
     ///
-    /// DMT 1.13 Table 2-1 assigns 01h–58h; the type holds any two-byte value.
+    /// DMT 1.13 Table 2-1 assigns 01h–58h; the type holds any two-byte value. A DisplayID
+    /// Type VIII block's 2-byte DMT timing code (DisplayID 2.1a §4.3.2) is not always read as
+    /// one: edid-decode looks it up by its first byte as a DMT ID (v4l-utils `d2e8924`,
+    /// `utils/edid-decode/parse-base-block.cpp:335`), NVIDIA's open-gpu-kernel-modules as a
+    /// Standard Timing 2-byte code, DMT 1.13 Table 2-1's other column (`a4b95f6`,
+    /// `src/common/modeset/timing/nvt_dmt.c:192`). A decoder that reads it as a DMT ID stores
+    /// both bytes here.
     DmtId
 }
 
