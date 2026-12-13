@@ -1073,6 +1073,27 @@ pub struct DisplayCapabilities {
 
 #[cfg(any(feature = "alloc", feature = "std"))]
 impl DisplayCapabilities {
+    /// Groups [`supported_modes`][Self::supported_modes] into modes by `rule`, with
+    /// [`group_modes`][crate::group_modes]: which declarations are one mode is the caller's
+    /// rule ([`ExactTiming`][crate::ExactTiming] or its own), and each group's representative
+    /// is chosen by an order when it is read ([`ModeGroup::representative`]).
+    ///
+    /// The groups follow the list's order ([`modes_order`][Self::modes_order]). The storage
+    /// holds a slot per declaration, so every declaration is grouped
+    /// ([`ModeGroups::ungrouped`] is 0).
+    ///
+    /// [`ModeGroup::representative`]: crate::ModeGroup::representative
+    /// [`ModeGroups::ungrouped`]: crate::ModeGroups::ungrouped
+    pub fn mode_groups<M: crate::ModeMatch + ?Sized>(
+        &self,
+        rule: &M,
+    ) -> crate::ModeGroups<core::slice::Iter<'_, VideoMode>, crate::prelude::Vec<crate::GroupSlot>>
+    {
+        let mut storage = crate::prelude::Vec::new();
+        storage.resize(self.supported_modes.len(), crate::GroupSlot::EMPTY);
+        crate::group_modes(&self.supported_modes, rule, storage)
+    }
+
     /// Returns an iterator over all collected warnings.
     pub fn iter_warnings(&self) -> impl Iterator<Item = &ParseWarning> {
         self.warnings.iter()

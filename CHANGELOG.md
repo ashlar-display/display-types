@@ -85,6 +85,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `OrderKind::List` is the default.
 - **`DisplayCapabilities::modes_order`** (`alloc`): the `OrderKind` `supported_modes` was
   kept in, `List` by default.
+- **`DisplayCapabilities::mode_groups(&rule)`** (`alloc`): `supported_modes` grouped by a
+  `ModeMatch` with `group_modes`, storage for every declaration included, so none is left
+  ungrouped; each group's representative is read with an order.
 - **`BaseTimingBits` and `DisplayCapabilities::timing_bits`**, the base block's timing bit
   sets as read, in every build: the established timings (bytes 23h–25h), each Established
   Timings III descriptor's bytes by slot, and each CVT 3-byte code's third byte by slot and
