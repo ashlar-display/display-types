@@ -307,7 +307,8 @@ impl CustomColorSpaceEotfCombo {
     }
 }
 
-/// Code-space selector for a [`StereoTimingCode`] in a DisplayID 2.x block 0x27.
+/// The code type of a [`StereoTimingCode`] list in a Stereo Display Interface block (DisplayID
+/// 1.3 Table 4-63, 2.x `27h` the same): bits 7:6 of the list's header byte.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -318,11 +319,11 @@ pub enum StereoTimingCodeType {
     Vic,
     /// HDMI Forum VIC (bits 7:6 = `0b10`).
     HdmiVic,
-    /// Reserved code type (bits 7:6 = `0b11`).
+    /// A reserved code type (bits 7:6 = `0b11`): its codes are kept, their table unknown.
     Reserved,
 }
 
-/// One timing code entry from the inline list in a DisplayID 2.x block 0x27.
+/// One timing code from a list in a Stereo Display Interface block (1.x `10h`, 2.x `27h`).
 ///
 /// Constructed via [`StereoTimingCode::new`].
 #[non_exhaustive]
@@ -374,10 +375,8 @@ pub struct DisplayInterfaceFeatures {
     pub custom_color_space_eotf_count: u8,
 }
 
-/// Identifies the eye targeted by a stereo viewing-method parameter.
-///
-/// Encodes the `Left`/`Right` selector that several DisplayID 2.x stereo methods (0x27)
-/// use to label which half of the frame, or which physical interface, carries which eye.
+/// The eye a stereo method's parameter names: which half of the frame, which part of the sync
+/// signal or which interface carries which eye (DisplayID 1.3 §4.13, 2.x §4.6).
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -388,7 +387,8 @@ pub enum StereoEye {
     Right,
 }
 
-/// Mirroring applied to one of the dual interfaces in [`StereoViewingMethodV2::DualInterface`].
+/// Mirroring applied to one of the dual interfaces in [`StereoViewingMethod::DualInterface`]
+/// (bits 2:1 of its parameter).
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -399,158 +399,163 @@ pub enum DualInterfaceMirroring {
     LeftRight,
     /// Image is mirrored across the horizontal axis (top/bottom swap).
     TopBottom,
-    /// Reserved by DisplayID 2.x.
+    /// Reserved (`11b`).
     Reserved,
 }
 
-/// Scope of the timings to which a 2.x Stereo Display Interface block (0x27) applies.
-///
-/// Encoded in bits 7:6 of the block's revision/flags byte. Variants `ExplicitAndListedTimings`
-/// and `ListedTimingCodesOnly` indicate that the block carries an inline list of timing codes
-/// (DMT/VIC/HDMI VIC); those codes are decoded into
+/// Which timings a Stereo Display Interface block applies to (DisplayID 1.3 Table 4-64; 2.x
+/// `27h` the same): bits 7:6 of the block's revision byte. Bit 6 set means the block lists
+/// timing codes, decoded into
 #[cfg_attr(
     feature = "alloc",
-    doc = " [`DisplayIdStereoInterfaceV2::timing_codes`]."
+    doc = " [`DisplayIdStereoInterface::timing_codes`]."
 )]
 #[cfg_attr(
     not(feature = "alloc"),
-    doc = " `DisplayIdStereoInterfaceV2::timing_codes`."
+    doc = " `DisplayIdStereoInterface::timing_codes`."
 )]
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StereoTimingScopeV2 {
-    /// Applies only to timings that explicitly report 3D capability.
+pub enum StereoTimingScope {
+    /// The timings that report 3D capability (`00b`).
     ExplicitTimingsOnly,
-    /// Applies to explicit-3D timings AND the timing codes listed in this block.
+    /// Those and the timing codes listed in the block (`01b`).
     ExplicitAndListedTimings,
-    /// Applies to all listed timings.
+    /// Every timing listed in any timing block (`10b`).
     AllListedTimings,
-    /// Applies only to the timing codes listed in this block.
+    /// Only the timing codes listed in the block (`11b`).
     ListedTimingCodesOnly,
 }
 
-impl StereoTimingScopeV2 {
+impl StereoTimingScope {
     /// Decodes the scope from bits 7:6 of the block's revision byte.
     pub fn from_revision(revision: u8) -> Self {
         match revision >> 6 {
-            0b00 => StereoTimingScopeV2::ExplicitTimingsOnly,
-            0b01 => StereoTimingScopeV2::ExplicitAndListedTimings,
-            0b10 => StereoTimingScopeV2::AllListedTimings,
-            _ => StereoTimingScopeV2::ListedTimingCodesOnly,
+            0b00 => Self::ExplicitTimingsOnly,
+            0b01 => Self::ExplicitAndListedTimings,
+            0b10 => Self::AllListedTimings,
+            _ => Self::ListedTimingCodesOnly,
         }
     }
 
-    /// Returns `true` when the block payload includes an inline timing-code list.
+    /// Whether the block lists timing codes (bit 6 set).
     pub fn has_timing_codes(self) -> bool {
         matches!(
             self,
-            StereoTimingScopeV2::ExplicitAndListedTimings
-                | StereoTimingScopeV2::ListedTimingCodesOnly
+            Self::ExplicitAndListedTimings | Self::ListedTimingCodesOnly
         )
     }
 }
 
-/// Stereo viewing method advertised by a DisplayID 2.x Stereo Display Interface block (0x27).
-///
-/// Each variant carries the method-specific parameters. Method codes that are reserved by
-/// DisplayID 2.x are surfaced as [`StereoViewingMethodV2::Reserved`] with the raw method byte.
+/// Which eye the top of a stacked frame carries: the Stacked Frame method's parameter, bit 0
+/// (DisplayID 1.3 §4.13.7; 2.0 Table 4-35 and 2.1a Table 4-38 the same), in the reading the
+/// decoder was set to.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StereoViewingMethodV2 {
-    /// Method 0x00 — Field-sequential stereo. `eye_on_high_half` identifies which eye view
-    /// is delivered during the HIGH half of the sync signal; the other eye is delivered
-    /// during the LOW half. `Right` corresponds to payload bit 0 = 1 (DisplayID's wording
-    /// "L/R polarity 1"), `Left` to bit 0 = 0 ("L/R polarity 0").
+pub enum StackedFrameViews {
+    /// Bit 0 = 0: the top portion is the left-eye view, the bottom the right.
+    LeftOnTop,
+    /// Bit 0 = 1, which the standard reserves.
+    Reserved,
+    /// Bit 0 = 1 read as the top portion being the right-eye view, a reading of the reserved
+    /// value.
+    RightOnTop,
+    /// The parameter is not read: the method code is kept without it.
+    NotRead,
+}
+
+/// A stereo interface method and its parameters (DisplayID 1.3 §4.13.1, Table 4-65; 2.0 and
+/// 2.1a §4.6.1 the same), the method code at payload byte 1.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StereoViewingMethod {
+    /// `00h`, field sequential. Bit 0 of the parameter names the eye whose image is sent while
+    /// stereo sync is high: 0 the left, 1 the right.
     FieldSequential {
-        /// Eye view delivered during the HIGH half of the sync signal.
+        /// The eye whose image is sent while stereo sync is high.
         eye_on_high_half: StereoEye,
     },
-    /// Method 0x01 — Side-by-side stereo. `left_half` indicates which eye view occupies
-    /// the left half of the frame.
+    /// `01h`, side-by-side. Bit 0 names the eye in the left half: 0 the left, 1 the right.
     SideBySide {
-        /// Eye view that occupies the left half of the frame.
+        /// The eye whose view is the left half of the frame.
         left_half: StereoEye,
     },
-    /// Method 0x02 — Pixel-interleaved stereo. The 8-byte `pattern` describes an 8×8
-    /// L/R pixel mask (bit set = Left, clear = Right). MSB of each byte is the leftmost
-    /// pixel of that row.
+    /// `02h`, pixel interleaved: an 8 × 8 pattern, a byte per line from the top, bit 7 the
+    /// leftmost pixel, a set bit a left-eye pixel.
     PixelInterleaved {
-        /// 8×8 bitmap; row `i`, bit `7 − x` selects whether pixel `(x, i)` is Left (1) or Right (0).
+        /// The pattern's eight lines.
         pattern: [u8; 8],
     },
-    /// Method 0x03 — Dual-interface stereo. Each physical interface carries a single
-    /// eye view; `eye` identifies which eye is delivered on this interface, and
-    /// `mirroring` describes how the image is oriented.
+    /// `03h`, dual interface, left and right separate. Bit 0 names the eye this interface
+    /// carries (the standard: 1 the left, 0 the right), bits 2:1 the mirroring.
     DualInterface {
-        /// Eye view delivered over this interface.
+        /// The eye this interface carries, in the reading the decoder was set to.
         eye: StereoEye,
-        /// Mirroring applied to this interface's image.
+        /// The mirroring applied to this interface's image.
         mirroring: DualInterfaceMirroring,
     },
-    /// Method 0x04 — Multi-view stereo. `view_count` is the number of views and
-    /// `interleaving_method_code` is a vendor-defined identifier for how they interleave.
+    /// `04h`, multi-view: the number of views and a view interleaving method code.
     MultiView {
-        /// Number of distinct views in the multi-view configuration.
+        /// The number of views.
         view_count: u8,
-        /// Vendor-defined identifier describing how the views interleave.
+        /// The view interleaving method code.
         interleaving_method_code: u8,
     },
-    /// Method 0x05 — Stacked-frame stereo (top/bottom). `top_half` indicates which eye
-    /// view occupies the top half of the frame.
+    /// `05h`, stacked frame.
     StackedFrame {
-        /// Eye view that occupies the top half of the frame.
-        top_half: StereoEye,
+        /// Which eye the top portion carries.
+        views: StackedFrameViews,
     },
-    /// Method 0xFF — Proprietary / vendor-defined.
+    /// `FFh`, proprietary: the parameters are in a vendor-specific block.
     Proprietary,
-    /// Method codes reserved by DisplayID 2.x (0x06–0xFE).
+    /// A reserved method code (`06h`–`FEh`), kept without parameters.
     Reserved(u8),
 }
 
-/// Stereo display interface decoded from a DisplayID 2.x block 0x27.
+/// A Stereo Display Interface Data Block: DisplayID 1.3 §4.13 (tag `10h`) or DisplayID 2.0
+/// and 2.1a §4.6 (tag `27h`), one layout.
 ///
-/// When [`Self::has_timing_codes`] returns `true`, the block carries an inline list of
-/// timing codes (DMT/VIC/HDMI VIC) scoping the stereo configuration; those codes are
 #[cfg_attr(
     feature = "alloc",
-    doc = " decoded into [`timing_codes`][Self::timing_codes] (alloc/std builds only)."
+    doc = " Stored in [`DisplayIdCapabilities::stereo_interfaces`], one per block."
 )]
 #[cfg_attr(
     not(feature = "alloc"),
-    doc = " decoded into `timing_codes` (alloc/std builds only)."
+    doc = " Stored in `DisplayIdCapabilities::stereo_interfaces`, one per block."
 )]
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DisplayIdStereoInterfaceV2 {
-    /// Scope of timings to which this stereo configuration applies.
-    pub timing_scope: StereoTimingScopeV2,
-    /// Stereo viewing method and method-specific parameters.
-    pub method: StereoViewingMethodV2,
-    /// Inline timing codes scoping this stereo configuration (alloc/std builds only).
-    ///
-    /// Non-empty only when [`has_timing_codes`][Self::has_timing_codes] returns `true`.
-    /// Each entry names one timing (by DMT ID, CTA VIC, or HDMI VIC) to which this
-    /// stereo interface block applies.
+pub struct DisplayIdStereoInterface {
+    /// The block's tag: `10h` (DisplayID 1.x) or `27h` (2.x).
+    pub tag: u8,
+    /// Which timings the block applies to.
+    pub timing_scope: StereoTimingScope,
+    /// The stereo interface method and its parameters.
+    pub method: StereoViewingMethod,
+    /// The block's timing codes, in order (alloc builds only). Empty when
+    /// [`has_timing_codes`][Self::has_timing_codes] is `false`, or when the decoder was set
+    /// not to read them.
     #[cfg(any(feature = "alloc", feature = "std"))]
     pub timing_codes: crate::prelude::Vec<StereoTimingCode>,
 }
 
-impl Default for DisplayIdStereoInterfaceV2 {
-    fn default() -> Self {
+impl DisplayIdStereoInterface {
+    /// A block with `tag`, `timing_scope` and `method`, and no timing codes.
+    pub fn new(tag: u8, timing_scope: StereoTimingScope, method: StereoViewingMethod) -> Self {
         Self {
-            timing_scope: StereoTimingScopeV2::ExplicitTimingsOnly,
-            method: StereoViewingMethodV2::Proprietary,
+            tag,
+            timing_scope,
+            method,
             #[cfg(any(feature = "alloc", feature = "std"))]
             timing_codes: crate::prelude::Vec::new(),
         }
     }
-}
 
-impl DisplayIdStereoInterfaceV2 {
-    /// Convenience accessor for [`StereoTimingScopeV2::has_timing_codes`].
+    /// Whether the block lists timing codes: [`StereoTimingScope::has_timing_codes`].
     pub fn has_timing_codes(&self) -> bool {
         self.timing_scope.has_timing_codes()
     }
@@ -658,8 +663,9 @@ pub struct DisplayIdCapabilities {
     pub dynamic_timing_range: Option<DynamicTimingRange>,
     /// Display interface features from 2.x block 0x26.
     pub interface_features: Option<DisplayInterfaceFeatures>,
-    /// Stereo display interface from 2.x block 0x27.
-    pub stereo_interface_v2: Option<DisplayIdStereoInterfaceV2>,
+    /// The Stereo Display Interface blocks (1.x `0x10`, 2.x `0x27`), in the order the EDID
+    /// holds them, as many as the decoder was set to keep. Empty when there is none.
+    pub stereo_interfaces: Vec<DisplayIdStereoInterface>,
     /// ContainerID UUID from 2.x block 0x29 (16 raw bytes).
     pub container_id: Option<[u8; 16]>,
     /// Vendor-specific data blocks from 2.x block 0x7E, in payload order.
@@ -679,7 +685,7 @@ impl DisplayIdCapabilities {
             image_size: None,
             dynamic_timing_range: None,
             interface_features: None,
-            stereo_interface_v2: None,
+            stereo_interfaces: Vec::new(),
             container_id: None,
             vendor_specific: Vec::new(),
         }
@@ -689,6 +695,22 @@ impl DisplayIdCapabilities {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The stereo timing scope is bits 7:6 of the revision byte (DisplayID 1.3 Table 4-64);
+    /// bit 6 means the block lists timing codes. The revision bits below are ignored.
+    #[test]
+    fn stereo_timing_scope_from_bits_7_6() {
+        let cases = [
+            (0x01, StereoTimingScope::ExplicitTimingsOnly, false),
+            (0x41, StereoTimingScope::ExplicitAndListedTimings, true),
+            (0x87, StereoTimingScope::AllListedTimings, false),
+            (0xC0, StereoTimingScope::ListedTimingCodesOnly, true),
+        ];
+        for (revision, scope, listed) in cases {
+            assert_eq!(StereoTimingScope::from_revision(revision), scope);
+            assert_eq!(scope.has_timing_codes(), listed);
+        }
+    }
 
     #[test]
     fn chromaticity_point_normalises_raw_to_unit_interval() {

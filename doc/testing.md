@@ -29,7 +29,7 @@ file:
 | `src/cea861/hdr.rs` | `HdrStaticMetadata::new` keeps each luminance value in its field |
 | `src/cea861/vesa_dddb.rs` | `VesaDisplayDeviceBlock::new` keeps each number and each flag in its field |
 | `src/color.rs` | Color capability derivation: bit depths per color format from the base block, the HDMI VSDB deep-color flags and the HF-SCDB |
-| `src/displayid/mod.rs` | DisplayID field decoding: chromaticity normalisation, display technology and scan orientation codes (including reserved and unknown values), color depth bit layouts |
+| `src/displayid/mod.rs` | DisplayID field decoding: chromaticity normalisation, display technology and scan orientation codes (including reserved and unknown values), color depth bit layouts, the stereo timing scope bits |
 | `src/capabilities.rs` | `RefreshRate` arithmetic (reduction, canonical equality, ordering, rounding to hertz), `VideoMode`'s scan type and frame total, extension data storage, the preferred timing, and the serde round trips |
 | `src/manufacture.rs` | `ManufacturerId` invariants, `MonitorString` trimming, and their serde wire format |
 | `src/screen.rs`, `src/resolved.rs` | Aspect ratio formulas; `ResolvedDisplayConfig` construction |

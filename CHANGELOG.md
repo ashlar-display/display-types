@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- **One Stereo Display Interface type for DisplayID 1.x and 2.x**: DisplayID 1.3's block
+  `10h` (§4.13) has the layout of 2.x's `27h` (2.0 and 2.1a §4.6), so both are a
+  `DisplayIdStereoInterface`, kept in `DisplayIdCapabilities::stereo_interfaces: Vec<_>`, one
+  per block (`stereo_interface_v2: Option<_>` is gone). The 2.x types lose their suffix:
+  `DisplayIdStereoInterfaceV2` is `DisplayIdStereoInterface`, which gains `tag` and `new`;
+  `StereoViewingMethodV2` is `StereoViewingMethod`; `StereoTimingScopeV2` is
+  `StereoTimingScope`. `StereoViewingMethod::StackedFrame`'s `top_half: StereoEye` is
+  `views: StackedFrameViews` (`LeftOnTop`, `Reserved`, `RightOnTop`, `NotRead`), since bit 0 =
+  1 is reserved. The 1.x types, which described a layout DisplayID does not define, are
+  removed: `panel::DisplayIdStereoInterface`, `StereoViewingMode`, `StereoSyncInterface`, and
+  `DisplayCapabilities::stereo_interface`. Re-exported at the root: `StereoViewingMethod`,
+  `StereoEye`, `DualInterfaceMirroring`, `StackedFrameViews`.
 - **`DisplayIdInterface` follows DisplayID 1.3 §4.12**: it described a 7-byte block (an
   interface type in the low nibble, a lane count, a pixel clock range, content protection in
   bits 1:0) that DisplayID does not define. It now holds the 10-byte block: `interface_type`

@@ -101,11 +101,10 @@ pub use mode_source::{
 pub mod panel;
 pub use panel::{
     AnalogInterfaceSubtype, BacklightType, DataEnableSettings, DisplayIdInterface,
-    DisplayIdStereoInterface, DisplayIdTiledTopology, DisplayInterfaceType, DisplayTechnology,
-    InterfaceColorDepths, InterfaceContentProtection, LvdsAttributes, OperatingMode,
-    PhysicalOrientation, PowerSequencing, RotationCapability, ScanDirection, SpreadSpectrumType,
-    StereoSyncInterface, StereoViewingMode, SubpixelLayout, TileBezelInfo, TileTopologyBehavior,
-    ZeroPixelLocation,
+    DisplayIdTiledTopology, DisplayInterfaceType, DisplayTechnology, InterfaceColorDepths,
+    InterfaceContentProtection, LvdsAttributes, OperatingMode, PhysicalOrientation,
+    PowerSequencing, RotationCapability, ScanDirection, SpreadSpectrumType, SubpixelLayout,
+    TileBezelInfo, TileTopologyBehavior, ZeroPixelLocation,
 };
 
 /// Luminance transfer characteristic types.
@@ -119,9 +118,9 @@ pub mod displayid;
 #[cfg(any(feature = "alloc", feature = "std"))]
 pub use displayid::DisplayIdCapabilities;
 pub use displayid::{
-    CustomColorSpaceEotfCombo, DisplayIdImageSize, DisplayIdStereoInterfaceV2,
-    DisplayInterfaceFeatures, ImageSizeUnit, StereoTimingCode, StereoTimingCodeType,
-    StereoTimingScopeV2,
+    CustomColorSpaceEotfCombo, DisplayIdImageSize, DisplayIdStereoInterface,
+    DisplayInterfaceFeatures, DualInterfaceMirroring, ImageSizeUnit, StackedFrameViews, StereoEye,
+    StereoTimingCode, StereoTimingCodeType, StereoTimingScope, StereoViewingMethod,
 };
 
 /// Consumer-facing capability types.

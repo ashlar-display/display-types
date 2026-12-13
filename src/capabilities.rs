@@ -962,9 +962,6 @@ pub struct DisplayCapabilities {
     /// A Display Interface Data Block (DisplayID 1.3 §4.12). `None` when the block is absent
     /// or its payload is not 10 bytes.
     pub display_id_interface: Option<crate::panel::DisplayIdInterface>,
-    /// Stereo display interface parameters.
-    /// `None` when the Stereo Display Interface Data Block is absent.
-    pub stereo_interface: Option<crate::panel::DisplayIdStereoInterface>,
     /// Tiled display topology.
     /// `None` when the Tiled Display Topology Data Block is absent.
     pub tiled_topology: Option<crate::panel::DisplayIdTiledTopology>,
