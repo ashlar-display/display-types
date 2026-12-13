@@ -14,14 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bits 1:0) that DisplayID does not define. It now holds the 10-byte block: `interface_type`
   (Table 4-53's codes) and `links` (or an analog subtype, `analog_subtype()`), the interface
   version and revision, `rgb_depths`, `ycbcr444_depths` and `ycbcr422_depths`
-  (`InterfaceColorDepths`), the content protection byte with `content_protection()` and its
-  version and revision, `spread_spectrum` (`SpreadSpectrumType`) and `spread_tenths_percent`,
-  and the two interface type dependent attributes with `lvds_attributes()` (`LvdsAttributes`)
-  and `proprietary_data_enable()` (`DataEnableSettings`). `DisplayIdInterface::new` is
-  replaced by `from_bytes`. `DisplayInterfaceType`'s variants are DisplayID 1.3's codes and
-  `from_nibble` is `from_code`; `InterfaceContentProtection` gains `Dtcp`, reads bits 2:0, and
-  `from_bits` is `from_byte`. New: `AnalogInterfaceSubtype`, `InterfaceColorDepths`,
-  `SpreadSpectrumType`, `LvdsAttributes`, `DataEnableSettings`.
+  (`InterfaceColorDepths`), `content_protection` (bits 2:0) and its version and revision,
+  `spread_spectrum` (`SpreadSpectrumType`) and `spread_tenths_percent`, and the two interface
+  type dependent attributes with `lvds_attributes()` (`LvdsAttributes`) and
+  `proprietary_data_enable()` (`DataEnableSettings`). `DisplayIdInterface::new` is replaced by
+  `from_bytes`. `DisplayInterfaceType`'s variants are DisplayID 1.3's codes and `from_nibble`
+  is `from_code`; `InterfaceContentProtection` gains `Dtcp`, and `from_bits` is `from_code`,
+  which decodes a code as given (`FIELD_MASK` is the standard's bits 2:0). New:
+  `AnalogInterfaceSubtype`, `InterfaceColorDepths`, `SpreadSpectrumType`, `LvdsAttributes`,
+  `DataEnableSettings`.
 - **`PowerSequencing` follows DisplayID 1.3 §4.10**: its fields were six "minimum" delays in
   2 ms units, a layout DisplayID does not define. It now holds T1's minimum (0.1 ms) and
   maximum (2 ms), T2's and T3's maximums (2 ms), and T4's to T6's minimums (10 ms), named

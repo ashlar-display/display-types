@@ -392,14 +392,19 @@ pub enum InterfaceContentProtection {
     Dtcp,
     /// DPCP (`3`).
     Dpcp,
-    /// A reserved code (`4`–`7`).
+    /// A reserved code: `4`–`7`, or `8`–`15` where a decoder reads the field wider than the
+    /// standard's three bits.
     Reserved(u8),
 }
 
 impl InterfaceContentProtection {
-    /// Decodes bits 2:0 of the content protection byte (higher bits ignored).
-    pub fn from_byte(byte: u8) -> Self {
-        match byte & 0x07 {
+    /// The content protection field in its byte: bits 2:0 (DisplayID 1.3 Table 4-57).
+    pub const FIELD_MASK: u8 = 0x07;
+
+    /// Decodes a content protection code, as given (`0`–`3` named, any other code reserved).
+    /// [`DisplayIdInterface::from_bytes`] passes the byte's bits 2:0.
+    pub fn from_code(code: u8) -> Self {
+        match code {
             0 => Self::None,
             1 => Self::Hdcp,
             2 => Self::Dtcp,
@@ -502,9 +507,8 @@ pub struct DisplayIdInterface {
     pub ycbcr444_depths: InterfaceColorDepths,
     /// The colour depths supported for YCbCr 4:2:2 (byte 4).
     pub ycbcr422_depths: InterfaceColorDepths,
-    /// The content protection byte (byte 5) as read, reserved bits included; see
-    /// [`content_protection`][Self::content_protection].
-    pub content_protection_byte: u8,
+    /// The content protection method (byte 5, bits 2:0; bits 7:3 reserved).
+    pub content_protection: InterfaceContentProtection,
     /// The content protection standard's version (byte 6, bits 7:4).
     pub content_protection_version: u8,
     /// The content protection standard's revision (byte 6, bits 3:0).
@@ -537,7 +541,9 @@ impl DisplayIdInterface {
             rgb_depths: InterfaceColorDepths::from_rgb_or_ycbcr444_byte(payload[2]),
             ycbcr444_depths: InterfaceColorDepths::from_rgb_or_ycbcr444_byte(payload[3]),
             ycbcr422_depths: InterfaceColorDepths::from_ycbcr422_byte(payload[4]),
-            content_protection_byte: payload[5],
+            content_protection: InterfaceContentProtection::from_code(
+                payload[5] & InterfaceContentProtection::FIELD_MASK,
+            ),
             content_protection_version: high(payload[6]),
             content_protection_revision: low(payload[6]),
             spread_spectrum: match payload[7] >> 6 {
@@ -550,16 +556,6 @@ impl DisplayIdInterface {
             attribute_1: payload[8],
             attribute_2: payload[9],
         }
-    }
-
-    /// The content protection method, from bits 2:0 of its byte (DisplayID 1.3 §4.12.4), as
-    /// NVIDIA's open-gpu-kernel-modules reads it (`a4b95f6`,
-    /// `src/common/modeset/timing/displayid.h:574`). edid-decode reads bits 3:0, so a byte with
-    /// reserved bit 3 set is "Reserved" there (v4l-utils `d2e8924`,
-    /// `utils/edid-decode/parse-displayid-block.cpp:856`); [`content_protection_byte`][Self::content_protection_byte]
-    /// keeps the bit for that reading.
-    pub fn content_protection(&self) -> InterfaceContentProtection {
-        InterfaceContentProtection::from_byte(self.content_protection_byte)
     }
 
     /// The analog subtype, for an analog interface.
@@ -972,7 +968,7 @@ mod tests {
         assert!(i.ycbcr444_depths.iter().eq([10]));
         assert!(i.ycbcr422_depths.iter().eq([8, 16]));
         assert!(!i.ycbcr422_depths.supports(6) && !i.rgb_depths.supports(7));
-        assert_eq!(i.content_protection(), InterfaceContentProtection::Hdcp);
+        assert_eq!(i.content_protection, InterfaceContentProtection::Hdcp);
         assert_eq!(
             (i.content_protection_version, i.content_protection_revision),
             (1, 4)
@@ -1007,15 +1003,18 @@ mod tests {
         assert!(!de.fixed_mode && de.low && !de.strobe_rising_edge);
     }
 
-    /// Content protection is read from bits 2:0; a set reserved bit 3 stays in the byte.
+    /// Content protection is read from bits 2:0: a set reserved bit 3 is ignored.
     #[test]
     fn display_interface_content_protection_ignores_reserved_bit_3() {
         let i = DisplayIdInterface::from_bytes(&[0xA1, 0, 0, 0, 0, 0x0B, 0, 0, 0, 0]);
-        assert_eq!(i.content_protection(), InterfaceContentProtection::Dpcp);
-        assert_eq!(i.content_protection_byte & 0x08, 0x08);
+        assert_eq!(i.content_protection, InterfaceContentProtection::Dpcp);
         assert_eq!(
-            InterfaceContentProtection::from_byte(0x05),
+            InterfaceContentProtection::from_code(0x05),
             InterfaceContentProtection::Reserved(5)
+        );
+        assert_eq!(
+            InterfaceContentProtection::from_code(0x0B),
+            InterfaceContentProtection::Reserved(0x0B)
         );
     }
 
