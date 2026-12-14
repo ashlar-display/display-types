@@ -834,7 +834,8 @@ pub struct BaseTimingBits {
     /// (tag F7h); `None` for any other slot.
     pub established_iii: [Option<EstablishedIiiTimings>; 4],
     /// The third byte of each CVT 3-byte code in a CVT descriptor (tag F8h), by slot and then
-    /// code; `None` for a slot without one and for an unused code (first byte 0).
+    /// code; `None` for a slot without one and for a code the parser reads as unused (E-EDID
+    /// Table 3.35 fills an undefined code #2–#4 with `00 00 00`).
     pub cvt: [[Option<CvtRates>; 4]; 4],
 }
 
