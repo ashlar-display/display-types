@@ -271,9 +271,12 @@ impl ModeOrder for EEdidOrder {
 /// The declaration that says most about the timing first: a DTD, then a mode with a timing
 /// (a pixel clock), then a mode with a source; the list's order within each.
 ///
-/// The order piaf applied silently when it merged declarations of one mode, until 0.9.0,
-/// now named and opt-in: a group's representative under it is the declaration piaf used to
-/// keep.
+/// The ranking piaf applied silently when it merged declarations of one mode, until 0.9.0,
+/// now named and opt-in. piaf merged by its own rule (size, scan, refresh rate to the hertz
+/// and frame total), which [`ExactTiming`] does not follow: it keeps apart a 59.94 Hz DTD
+/// and a 60 Hz VIC, and two DTDs that differ only in their porches. So a group's
+/// representative under this order is the declaration piaf kept only where the group is
+/// one piaf also formed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct DetailOrder;
 
