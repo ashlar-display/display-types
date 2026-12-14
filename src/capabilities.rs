@@ -1079,10 +1079,13 @@ impl DisplayCapabilities {
     ///
     /// The groups follow the list's order ([`modes_order`][Self::modes_order]). The storage
     /// holds a slot per declaration, so every declaration is grouped
-    /// ([`ModeGroups::ungrouped`] is 0).
+    /// ([`ModeGroups::ungrouped`] is 0) up to [`GroupSlot::MAX_CAPACITY`] (65,535)
+    /// declarations; past that the rest are counted as ungrouped, as
+    /// [`group_modes`][crate::group_modes] does with any storage.
     ///
     /// [`ModeGroup::representative`]: crate::ModeGroup::representative
     /// [`ModeGroups::ungrouped`]: crate::ModeGroups::ungrouped
+    /// [`GroupSlot::MAX_CAPACITY`]: crate::GroupSlot::MAX_CAPACITY
     pub fn mode_groups<M: crate::ModeMatch + ?Sized>(
         &self,
         rule: &M,

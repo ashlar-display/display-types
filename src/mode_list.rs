@@ -180,8 +180,24 @@ where
 /// gives a deterministic but unspecified permutation of `modes`. An insertion sort, so
 /// quadratic in comparisons, which suits the tens of modes an EDID declares.
 ///
-/// `order` may be unsized, so an order held as `&dyn ModeOrder` or `Box<dyn ModeOrder>`
-/// (chosen at run time) can be passed as it is.
+/// `order` may be unsized, so an order chosen at run time can be passed as a
+/// `&dyn ModeOrder`, and one held in a `Box<dyn ModeOrder>` as `&*boxed` (a `&Box` is not a
+/// [`ModeOrder`]):
+///
+/// ```
+/// # #[cfg(feature = "alloc")] {
+/// use display_types::{DetailOrder, EEdidOrder, ModeOrder, VideoMode, sort_modes};
+///
+/// let mut modes = [VideoMode::new(1920, 1080, 60u32, false)];
+/// let by_detail = true;
+/// let boxed: Box<dyn ModeOrder> = if by_detail {
+///     Box::new(DetailOrder)
+/// } else {
+///     Box::new(EEdidOrder)
+/// };
+/// sort_modes(&mut modes, &*boxed);
+/// # }
+/// ```
 pub fn sort_modes<O: ModeOrder + ?Sized>(modes: &mut [VideoMode], order: &O) {
     for i in 1..modes.len() {
         // Move `modes[i]` before the run of modes that rank strictly after it.
