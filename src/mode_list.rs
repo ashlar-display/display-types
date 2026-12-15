@@ -433,7 +433,7 @@ impl TimingFields {
 ///
 /// **Not compared**, because they record how or where a declaration was read, not the
 /// signal: `source`, `dtd_border_reading`, `interlace_reading`, `cvt_algorithm`,
-/// `ntsc_fractional_refresh`, and `y420` (a declaration's 4:2:0-only property, which a
+/// `ntsc_fractional_refresh`, and `y420` (a declaration's explicit 4:2:0 support, which a
 /// group combines rather than splits by). So VIC 2 and VIC 3, one timing in two picture
 /// aspects, are one mode.
 ///

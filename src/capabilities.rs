@@ -577,8 +577,18 @@ pub struct VideoMode {
     /// Consumers can use this to derive blanking and pixel clock from `(width, height,
     /// refresh_rate)` via the named CVT variant.
     pub cvt_algorithm: Option<CvtAlgorithm>,
-    /// `true` when the timing is YCbCr 4:2:0 only. Set from CTA-861 Y420 capability data
-    /// and from DisplayID 2.x Type VII byte 3 bit 7 (block revision ≥ 2).
+    /// `true` when the declaration explicitly indicates YCbCr 4:2:0 support for this timing,
+    /// in addition to its other encodings. Decoders set it from DisplayID 2.x Type VII byte 3
+    /// bit 7 from block revision 2 ("YCC 420 Support", DisplayID 2.1a §4.3.1, Table 4-18)
+    /// and, where they read it that way, from the same bit of a Type VII carried in a CTA
+    /// data block and of a DisplayID 1.3 Type I (implementations differ on both). `false`
+    /// means no support is indicated here, not that there is none: "other data blocks may be
+    /// used to indicate support" (same table). It does not mean 4:2:0 only.
+    ///
+    /// Where else 4:2:0 support is declared: the Display Interface Features data block (a
+    /// 4:2:0 colour depth and a minimum pixel rate for the whole display), and the VICs
+    /// the YCbCr 4:2:0 Video Data Block lists, which only that format carries
+    /// (`Cea861Capabilities::y420_vics`), with the Capability Map. Neither sets this flag.
     /// Defaults to `false` for all other sources.
     pub y420: bool,
     /// `true` when NTSC-style fractional refresh rate (× 1000/1001) is supported alongside
@@ -761,9 +771,8 @@ impl VideoMode {
         self
     }
 
-    /// Sets the YCbCr 4:2:0 flag, returning the updated mode. Used by DisplayID 2.x
-    /// Type VII decoders (block revision ≥ 2) and by callers that derive Y420-only modes
-    /// from CTA-861 Y420 capability data.
+    /// Sets the YCbCr 4:2:0 support flag ([`VideoMode::y420`]), returning the updated mode.
+    /// Used by DisplayID decoders that read a timing's "YCC 420 Support" bit.
     pub fn with_y420(mut self, y420: bool) -> Self {
         self.y420 = y420;
         self

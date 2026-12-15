@@ -144,7 +144,7 @@ list.
 | `Extension` | A declaration an extension handler records | the block, the handler's tag and the index |
 | `Table` | Not a display: a mode taken from a table | the code (`vic_to_mode`, `dmt_to_mode`) |
 
-A property of the mode (4:2:0 only, a preferred or native flag) is not part of its source.
+A property of the mode (4:2:0 support, a preferred or native flag) is not part of its source.
 The codes have types of their own, `Vic`, `HdmiVic` and `DmtId`, and any source that names
 one gives it through `vic()`, `hdmi_vic()` and `dmt_id()`; `block()` gives the EDID block.
 `Display` prints a source in edid-decode's terms ("block 1, SVD 4 (VIC 16)", "block 0,

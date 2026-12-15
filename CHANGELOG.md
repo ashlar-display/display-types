@@ -146,6 +146,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`VideoMode::y420` is documented as what it holds**: explicit YCbCr 4:2:0 support for the
+  timing, in addition to its other encodings (DisplayID 2.1a §4.3.1, Table 4-18, "YCC 420
+  Support"), not "YCbCr 4:2:0 only", and not set from CTA-861 Y420 capability data, which
+  no decoder here did. The VICs only 4:2:0 can carry are in `Cea861Capabilities::y420_vics`.
+  `ExactTiming`'s documentation says the same. No behaviour changes.
 - **The `serde` feature builds without `std`.** `serde` is taken with `default-features = false`,
   and the `alloc` feature turns on `serde/alloc`; before, `--features serde` pulled in `std`
   and failed on bare targets. CI builds `serde` for `thumbv7em-none-eabi`, with and without
