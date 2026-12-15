@@ -97,6 +97,10 @@ pub use mode_source::{
     HdmiVic, ModeSource, TimingCode, Vic,
 };
 
+/// A short fixed-capacity list of mode sources, in every build.
+pub mod source_list;
+pub use source_list::{DISPLAYID_PREFERRED_CAPACITY, SourceList};
+
 /// Panel hardware characteristic types.
 pub mod panel;
 pub use panel::{

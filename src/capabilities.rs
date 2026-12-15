@@ -1037,6 +1037,17 @@ pub struct DisplayCapabilities {
     ///
     /// Available in every build. Set by the base block's decoder; `None` until it runs.
     pub timing_bits: Option<crate::mode_source::BaseTimingBits>,
+    /// The [`ModeSource`] of each DisplayID timing whose preferred bit is
+    /// set, in address order: what the sink declares, whatever a source then uses first.
+    ///
+    /// Available in every build. A source is recorded whether or not its timing gave a mode
+    /// (an undecodable descriptor, or one a full static mode list dropped), so a lookup of a
+    /// source in `supported_modes` (with `alloc`) can find nothing. A timing
+    /// without an EDID block records nothing. Sources that did not fit are counted in
+    /// [`dropped`][crate::SourceList::dropped]. Which timing
+    /// [`preferred_timing`][Self::preferred_timing] names is not decided here.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub displayid_preferred: crate::SourceList<{ crate::DISPLAYID_PREFERRED_CAPACITY }>,
     /// Video timing formula reported in the display range limits descriptor.
     pub timing_formula: Option<crate::timing::TimingFormula>,
     /// DCM polynomial coefficients.
@@ -1390,6 +1401,28 @@ mod serde_tests {
         round_trip(DtdInterlaceReading::FieldLinesAtCeaSizes);
         round_trip(DisplayIdInterlaceReading::FrameHalved);
         round_trip(TypeIiiRate::Frame);
+    }
+
+    /// A dump written before `displayid_preferred` existed loads with an empty list.
+    #[test]
+    fn dump_without_displayid_preferred_still_loads() {
+        let mut caps = DisplayCapabilities::default();
+        caps.displayid_preferred.push(crate::ModeSource::Svd {
+            block: 1,
+            index: 0,
+            vic: crate::Vic::new(16),
+        });
+        let mut value = serde_json::to_value(caps).unwrap();
+        assert!(
+            value
+                .as_object_mut()
+                .unwrap()
+                .remove("displayid_preferred")
+                .is_some()
+        );
+        let back: DisplayCapabilities = serde_json::from_value(value).unwrap();
+        assert!(back.displayid_preferred.is_empty());
+        assert_eq!(back.displayid_preferred.dropped(), 0);
     }
 
     #[test]
