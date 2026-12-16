@@ -130,7 +130,9 @@ pub struct Cea861Capabilities {
     ///
     /// Each entry is `(vic_number, is_native)`. VICs beyond the range of the
     /// built-in lookup table are included here but do not produce an entry in
-    /// `DisplayCapabilities::supported_modes`.
+    /// `DisplayCapabilities::supported_modes`. One entry per descriptor byte: a reserved
+    /// byte ([`SvdByte::Reserved`][super::SvdByte::Reserved]) is kept as itself, not
+    /// native, so that later entries keep their positions.
     pub vics: Vec<(u8, bool)>,
     /// Short Audio Descriptors from the CEA Audio Data Block (tag `0x01`).
     pub audio_descriptors: Vec<ShortAudioDescriptor>,
@@ -165,7 +167,8 @@ pub struct Cea861Capabilities {
     /// Raw Short Video References from the Video Format Preference Data Block
     /// (extended tag `0x0D`), if present.
     pub video_format_preferences: Vec<u8>,
-    /// VICs from the YCbCr 4:2:0 Video Data Block (extended tag `0x0E`).
+    /// VICs from the YCbCr 4:2:0 Video Data Block (extended tag `0x0E`), one entry per
+    /// descriptor byte, as `vics`.
     pub y420_vics: Vec<u8>,
     /// Raw capability bitmap from the YCbCr 4:2:0 Capability Map Data Block
     /// (extended tag `0x0F`), bit `n` (LSB first in each byte) for the Short Video
