@@ -12,7 +12,7 @@
 //! display data parsers (e.g. EDID, DisplayID) and consumed by negotiation engines.
 //!
 //! Beside the types it holds the standards' fixed data: the VIC and DMT timing tables
-//! ([`cea861::vic_to_mode`], [`cea861::dmt_to_mode`]), the codes and named timings a mode
+//! ([`cea861::vic_to_mode`], [`dmt::dmt_to_mode`]), the codes and named timings a mode
 //! can be declared by ([`ModeSource`], [`EstablishedTimings`], [`CvtRates`]), and the CVT
 //! formulas ([`timing`]). Its functions are pure and make no judgement: they look a code
 //! up, compute a formula, or decode one field's value from that field's bytes; reading an
@@ -96,6 +96,9 @@ pub use mode_source::{
     DtdArea, EstablishedIiiTiming, EstablishedIiiTimings, EstablishedTiming, EstablishedTimings,
     HdmiVic, ModeSource, TimingCode, Vic,
 };
+
+/// VESA DMT: ID-to-`VideoMode` lookup and the standard timing and CVT codes of each ID.
+pub mod dmt;
 
 /// A short fixed-capacity list of mode sources, in every build.
 pub mod source_list;

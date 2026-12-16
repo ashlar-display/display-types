@@ -3,7 +3,7 @@
 //!
 //! A code newtype ([`DmtId`], [`Vic`], [`HdmiVic`]) holds a timing code as the data carries
 //! it, every value included (0 too). Whether a code names a timing is the table lookup's
-//! question ([`dmt_to_mode`][crate::cea861::dmt_to_mode],
+//! question ([`dmt_to_mode`][crate::dmt::dmt_to_mode],
 //! [`vic_to_mode`][crate::cea861::vic_to_mode]), not the constructor's, so a code that names
 //! nothing can still be recorded and reported.
 //!
@@ -865,7 +865,7 @@ impl BaseTimingBits {
 /// descriptor slots, 0–3, counting every slot. `index` counts from 0, per block and per kind
 /// unless the variant says otherwise. The ranges are documented, not enforced.
 ///
-/// [`vic_to_mode`][crate::cea861::vic_to_mode] and [`dmt_to_mode`][crate::cea861::dmt_to_mode]
+/// [`vic_to_mode`][crate::cea861::vic_to_mode] and [`dmt_to_mode`][crate::dmt::dmt_to_mode]
 /// set [`Table`][Self::Table]; a parser sets the located variants through
 /// [`VideoMode::with_source`][crate::VideoMode::with_source]. Modes built directly with
 /// [`VideoMode::new`][crate::VideoMode::new] have none.
@@ -1505,7 +1505,7 @@ mod tests {
     fn assert_name_matches_dmt(name: &str, id: DmtId) {
         use crate::{RefreshRate, Scan};
         let (width, height, rate, interlaced, rb) = parse_name(name);
-        let mode = crate::cea861::dmt_to_mode(id.get()).unwrap();
+        let mode = crate::dmt::dmt_to_mode(id).unwrap();
         assert_eq!((mode.width, mode.height), (width, height), "{name}");
         assert_eq!(
             mode.refresh_rate,
@@ -1962,7 +1962,7 @@ mod tests {
     fn table_lookups_set_table() {
         let mode = crate::cea861::vic_to_mode(16).unwrap();
         assert_eq!(mode.source.and_then(|s| s.vic()), Some(Vic::new(16)));
-        let mode = crate::cea861::dmt_to_mode(0x52).unwrap();
+        let mode = crate::dmt::dmt_to_mode(DmtId::new(0x52)).unwrap();
         assert_eq!(
             mode.source,
             Some(ModeSource::Table(TimingCode::Dmt(DmtId::new(0x52))))

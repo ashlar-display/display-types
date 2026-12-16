@@ -468,7 +468,7 @@ impl From<u16> for RefreshRate {
 /// 2. [`refresh_rate`][Self::refresh_rate] is the field rate (60 for 1080i60). A mode
 ///    decoded from a descriptor that carries a pixel clock and totals has the rate computed
 ///    exactly from the clock and the frame total, half line included; a mode from a table
-///    ([`vic_to_mode`][crate::cea861::vic_to_mode], [`dmt_to_mode`][crate::cea861::dmt_to_mode])
+///    ([`vic_to_mode`][crate::cea861::vic_to_mode], [`dmt_to_mode`][crate::dmt::dmt_to_mode])
 ///    has the table's nominal rate; a mode with a stated rate and no clock has the stated
 ///    rate.
 /// 3. [`scan`][Self::scan] carries the field rule: [`Scan::Interlaced`] holds a
@@ -518,7 +518,7 @@ pub struct VideoMode {
     /// `None` when the source does not give it (standard timings, SVDs resolved without a
     /// table, CVT-coded timings before the CVT formula is applied). Set by
     /// [`vic_to_mode`][crate::cea861::vic_to_mode],
-    /// [`dmt_to_mode`][crate::cea861::dmt_to_mode], and by parsers via
+    /// [`dmt_to_mode`][crate::dmt::dmt_to_mode], and by parsers via
     /// [`with_h_blank`][Self::with_h_blank]. Link capacity checks that work per line (HDMI
     /// FRL) need it; `pixel_clock_khz` alone does not give it.
     pub h_blank: Option<u16>,
@@ -542,7 +542,7 @@ pub struct VideoMode {
     /// line of [`FieldRule::SecondFieldLonger`]; see [`frame_total_lines`][Self::frame_total_lines].
     /// `None` when the source does not give it. Set by
     /// [`vic_to_mode`][crate::cea861::vic_to_mode],
-    /// [`dmt_to_mode`][crate::cea861::dmt_to_mode], and by parsers via
+    /// [`dmt_to_mode`][crate::dmt::dmt_to_mode], and by parsers via
     /// [`with_v_blank`][Self::with_v_blank].
     #[cfg_attr(feature = "serde", serde(default))]
     pub v_blank: Option<u16>,
@@ -795,7 +795,7 @@ impl VideoMode {
     /// Sets the mode source, returning the updated mode.
     ///
     /// Called automatically by [`vic_to_mode`][crate::cea861::vic_to_mode] and
-    /// [`dmt_to_mode`][crate::cea861::dmt_to_mode], which set [`ModeSource::Table`]. A parser
+    /// [`dmt_to_mode`][crate::dmt::dmt_to_mode], which set [`ModeSource::Table`]. A parser
     /// sets the declaration it decoded (`ModeSource::Dtd { block, area, index }` for a
     /// Detailed Timing Descriptor), so that the declaration survives into negotiated output.
     pub fn with_source(mut self, source: ModeSource) -> Self {
