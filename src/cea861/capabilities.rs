@@ -130,9 +130,15 @@ pub struct Cea861Capabilities {
     ///
     /// Each entry is `(vic_number, is_native)`. VICs beyond the range of the
     /// built-in lookup table are included here but do not produce an entry in
-    /// `DisplayCapabilities::supported_modes`. One entry per descriptor byte: a reserved
-    /// byte ([`SvdByte::Reserved`][super::SvdByte::Reserved]) is kept as itself, not
-    /// native, so that later entries keep their positions.
+    /// `DisplayCapabilities::supported_modes`.
+    ///
+    /// Entries are in descriptor order, and a parser keeps one for a reserved byte
+    /// ([`SvdByte::Reserved`][super::SvdByte::Reserved]) too, as the byte itself and not
+    /// native, so that later entries keep their positions. **Not every entry is a VIC:** 0,
+    /// 128, 254 and 255, and 129–192 where a parser gives those bytes no VIC, name no timing
+    /// and are to be skipped by whatever reads the list as VICs, while still counting toward
+    /// the position. A parser reproducing a driver that gives a 00h byte no position (piaf's
+    /// `SvdZeroByte::Skipped`) has no entry for it.
     pub vics: Vec<(u8, bool)>,
     /// Short Audio Descriptors from the CEA Audio Data Block (tag `0x01`).
     pub audio_descriptors: Vec<ShortAudioDescriptor>,
@@ -167,8 +173,8 @@ pub struct Cea861Capabilities {
     /// Raw Short Video References from the Video Format Preference Data Block
     /// (extended tag `0x0D`), if present.
     pub video_format_preferences: Vec<u8>,
-    /// VICs from the YCbCr 4:2:0 Video Data Block (extended tag `0x0E`), one entry per
-    /// descriptor byte, as `vics`.
+    /// VICs from the YCbCr 4:2:0 Video Data Block (extended tag `0x0E`), in descriptor
+    /// order. As in `vics`, not every entry is a VIC.
     pub y420_vics: Vec<u8>,
     /// Raw capability bitmap from the YCbCr 4:2:0 Capability Map Data Block
     /// (extended tag `0x0F`), bit `n` (LSB first in each byte) for the Short Video
