@@ -43,7 +43,8 @@ depend on negotiation.
 | `capabilities` | `DisplayCapabilities`, `VideoMode` and its signal fields, `Scan` and `FieldRule` (progressive or interlaced, and how an interlaced frame's fields share its blanking), the interlace readings a decoder records, `RefreshRate` (an exact fraction), `ParseWarning`, `ExtensionData` |
 | `mode_source` | `ModeSource` (where a mode was declared, or the table it was taken from) and its parts; the codes `Vic`, `HdmiVic` and `DmtId`; the established timings I, II and III and the CVT rates, each as an enum of named timings and a flags type mirroring its bytes |
 | `mode_list` | Ordering a list of modes (`ModeOrder`, its presets, `sort_modes`), deciding which declarations are one mode (`ModeMatch`, `ExactTiming`), grouping (`group_modes`), and the kinds that name the policy used |
-| `cea861` | Types of the CTA-861 extension blocks (audio, colorimetry, HDR, HDMI and HDMI Forum VSDBs, speaker allocation, video capability, VESA blocks, video timing blocks), the VIC and DMT tables (`vic_to_mode`, `dmt_to_mode`), well-known OUIs |
+| `dmt` | VESA DMT's table: `dmt_to_mode` (a `DmtId` to its `VideoMode`), and the standard timing and CVT 3-byte code of each ID (`dmt_std_code`, `dmt_cvt_code`, `dmt_id_from_std_code`) |
+| `cea861` | Types of the CTA-861 extension blocks (audio, colorimetry, HDR, HDMI and HDMI Forum VSDBs, speaker allocation, video capability, VESA blocks, video timing blocks), the VIC table (`vic_to_mode`), well-known OUIs |
 | `displayid` | Types of the DisplayID 1.x and 2.x data blocks, the block tags and product types |
 | `color` | Chromaticity, gamma, color formats and bit depths, and `color_capabilities_from_edid` |
 | `timing` | The CVT reduced-blanking formulas, v1 and v2 (`compute_type_ix_timing`), `pixel_clock_khz`, and the GTF and CVT parameters a display declares |

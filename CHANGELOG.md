@@ -70,6 +70,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **`ModeSource` moved from `capabilities` to `mode_source`**; the crate-root path
     `display_types::ModeSource` is unchanged.
   - **`VideoMode` grows from 60 to 64 bytes**; `Option<ModeSource>` is 7 bytes, up from 4.
+- **The DMT table is its own module, `dmt`, and its lookups take `DmtId`.** The table is
+  VESA DMT's, not CTA-861's, so it leaves `cea861` as `vic_table`'s counterpart; the old path
+  is removed, not re-exported (a `#[deprecated]` on a `pub use` has no effect). The four
+  functions keep their names and take or return the `DmtId` that `ModeSource` already uses:
+
+  | 0.7 | now |
+  |---|---|
+  | `cea861::dmt_to_mode(id: u16)` | `dmt::dmt_to_mode(id: DmtId)` |
+  | `cea861::dmt_std_code(id: u16)` | `dmt::dmt_std_code(id: DmtId)` |
+  | `cea861::dmt_cvt_code(id: u16)` | `dmt::dmt_cvt_code(id: DmtId)` |
+  | `cea861::dmt_id_from_std_code(code) -> Option<u16>` | `dmt::dmt_id_from_std_code(code) -> Option<DmtId>` |
+  | `cea861::dmt_table` (the module) | `dmt` |
+
+  A loop over raw IDs maps them first: `(1..=0x58).filter_map(dmt_to_mode)` is
+  `(1..=0x58).map(DmtId::new).filter_map(dmt_to_mode)`, and an ID read back is `id.get()`.
+  `cea861::vic_to_mode` is unchanged.
 
 ### Added
 
