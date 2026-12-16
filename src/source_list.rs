@@ -181,9 +181,12 @@ mod wire {
                                 "more than {N} mode sources in a list of capacity {N}"
                             )));
                         }
-                        if let Some(Some(previous)) = list.sources[..usize::from(list.len)].last()
-                            && super::block_key(previous) > super::block_key(&source)
-                        {
+                        let previous = list.sources[..usize::from(list.len)]
+                            .last()
+                            .and_then(Option::as_ref);
+                        if previous.is_some_and(|previous| {
+                            super::block_key(previous) > super::block_key(&source)
+                        }) {
                             return Err(de::Error::custom(
                                 "mode sources are not in address order (by EDID block, a source with no block last)",
                             ));
