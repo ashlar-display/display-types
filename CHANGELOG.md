@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-16
+
 ### Breaking changes
 
 - **One Stereo Display Interface type for DisplayID 1.x and 2.x**: DisplayID 1.3's block
