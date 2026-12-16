@@ -157,7 +157,9 @@ mod wire {
         }
     }
 
-    /// The stored entries as read, in the order given (no re-sorting).
+    /// The stored entries as read, which must already be in address order, as
+    /// [`push`][SourceList::push] keeps them: an out-of-order list is an error, not
+    /// re-sorted, so a damaged or hand-edited dump is not silently repaired.
     struct Stored<const N: usize>(SourceList<N>);
 
     impl<'de, const N: usize> Deserialize<'de> for Stored<N> {
@@ -178,6 +180,13 @@ mod wire {
                             return Err(de::Error::custom(format_args!(
                                 "more than {N} mode sources in a list of capacity {N}"
                             )));
+                        }
+                        if let Some(Some(previous)) = list.sources[..usize::from(list.len)].last()
+                            && super::block_key(previous) > super::block_key(&source)
+                        {
+                            return Err(de::Error::custom(
+                                "mode sources are not in address order (by EDID block, a source with no block last)",
+                            ));
                         }
                         list.sources[usize::from(list.len)] = Some(source);
                         list.len += 1;
@@ -326,6 +335,33 @@ mod tests {
         fn dropped_defaults_to_zero() {
             let back: SourceList<2> = serde_json::from_str(r#"{"sources":[]}"#).unwrap();
             assert_eq!(back, SourceList::new());
+        }
+
+        /// A dump out of address order is an error, not re-sorted; ties (same block) and a
+        /// source with no block last are in order.
+        #[test]
+        fn an_out_of_order_list_is_an_error() {
+            let json = |sources: &[ModeSource]| {
+                serde_json::to_string(&serde_json::json!({ "sources": sources })).unwrap()
+            };
+            let parse =
+                |sources: &[ModeSource]| serde_json::from_str::<SourceList<4>>(&json(sources));
+            assert!(parse(&[at(1, 0), at(0, 0)]).is_err());
+            assert!(parse(&[at(0, 0), tableless(), at(1, 0)]).is_err());
+            assert!(
+                parse(&[at(2, 0), at(1, 0)]).unwrap_err().is_data(),
+                "data, not syntax"
+            );
+
+            assert!(
+                parse(&[at(0, 0), at(1, 1), at(1, 0), tableless()]).is_ok(),
+                "a tie keeps push order"
+            );
+            assert!(
+                parse(&[at(0, 0), at(0, 0)]).is_ok(),
+                "duplicates are allowed, as push allows them"
+            );
+            assert!(parse(&[]).is_ok());
         }
 
         #[test]

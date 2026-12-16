@@ -78,7 +78,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   address order, with the number that did not fit (`dropped()`), in every build (no
   `alloc`). `displayid_preferred` holds the source of each DisplayID timing whose preferred
   bit is set (capacity 8), whether or not the timing gave a mode. With `serde` a list is
-  `{ sources, dropped }`, and a dump without the field loads as empty.
+  `{ sources, dropped }`, a dump without the field loads as empty, and a dump whose sources
+  are not in address order, or are more than the capacity, is an error.
 - **`mode_source`, the codes and timings a mode's source names.**
   - **Code newtypes `DmtId`, `Vic` and `HdmiVic`**: two bytes each, since DisplayID 2.1a
     §4.3.2 allows 2-byte codes for all three. A code is held as the data carries it, 0
