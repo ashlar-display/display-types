@@ -12,15 +12,21 @@
 > HDMI 2.1 first: from EDID parsing through mode negotiation to FRL link training.
 > See [all crates](https://ashlar-display.org/crates.html).
 
-Shared display capability types for display connection negotiation.
+The shared display vocabulary: capability types, mode sources and the standards' timing
+tables, for parsing and negotiation.
 
-This crate provides [`DisplayCapabilities`] and all its supporting types —
-the stable, typed model that EDID/DisplayID parsers produce and negotiation
-engines consume. It is the shared vocabulary between
-[piaf](https://crates.io/crates/piaf) (the parser) and
-[concordance](https://crates.io/crates/concordance) (the negotiation engine),
-and is suitable for any crate that needs to describe display capabilities without
-taking a dependency on a full parser.
+This crate provides [`DisplayCapabilities`] and all its supporting types, the stable,
+typed model that EDID/DisplayID parsers produce and negotiation engines consume. It is the
+shared vocabulary between [piaf](https://crates.io/crates/piaf) (the parser) and
+[concordance](https://crates.io/crates/concordance) (the negotiation engine), and suits
+any crate that needs to describe a display without depending on a full parser.
+
+Beside the types it holds the standards' fixed data: the CTA-861 VIC and VESA DMT timing
+tables, the codes and named timings a mode can be declared by (`ModeSource`, the
+established timings, the CVT rates), and the CVT formulas. Its functions are pure and make
+no judgement: they look a code up, compute a formula, or decode one field's value from that
+field's bytes. Where a list of modes has to be ordered or grouped, it offers the mechanism
+and presets, and the caller chooses.
 
 ## Usage
 
@@ -34,7 +40,7 @@ For `no_std` with heap allocation (e.g. embedded with an allocator):
 cargo add display-types --no-default-features --features alloc
 ```
 
-For bare `no_std` (scalars only):
+For bare `no_std`, without a heap:
 
 ```sh
 cargo add display-types --no-default-features
@@ -61,8 +67,10 @@ assert!(!mode.is_interlaced());
 | `alloc` | no      | Enables heap-allocated types (`Vec`, `Arc`, `String`) without full `std`. |
 | `serde` | no      | Derives `Serialize`/`Deserialize` for all public types.                   |
 
-With neither `std` nor `alloc` the crate compiles in bare `no_std` mode and
-exposes only the scalar types (enums and copy structs).
+With neither `std` nor `alloc` the crate compiles in bare `no_std` mode. Everything that
+holds no list is there: the timing tables and formulas, mode sources, ordering and
+grouping a list of modes (into storage the caller provides), and `DisplayCapabilities`
+without its list fields. `serde` builds with or without `alloc`.
 
 ## Stack position
 
@@ -87,7 +95,12 @@ InfoFrame encoders do not depend on negotiation.
 
 ## Out of scope
 
-- **Parsing EDID and DisplayID** — piaf decodes the bytes into these types.
+- **Reading EDID and DisplayID** — walking the blocks, locating and validating each
+  field, and warning about what is wrong is piaf's. display-types decodes one field's
+  value when it is handed that field's bytes.
+- **Choosing among declarations** — which of a display's declarations comes first and which
+  are one mode is the caller's choice; display-types provides the orders, match rules and
+  grouping to apply it.
 - **Choosing a configuration** — ranking modes and checking them against source and cable
   limits is concordance's.
 - **Correcting display data** — the types hold what the display declares; quirk fixes and

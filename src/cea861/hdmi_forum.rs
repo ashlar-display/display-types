@@ -1,6 +1,7 @@
 /// Maximum Fixed Rate Link (FRL) bandwidth supported by a HDMI 2.1 sink.
 ///
-/// Variants are assigned the `Max_FRL_Rate` nibble values HDMI 2.1a defines, directly.
+/// Variants are assigned the `Max_FRL_Rate` nibble values the SCDS carries (0–6), directly,
+/// as the Linux kernel's `drm_edid.c` and edid-decode decode them.
 /// The discriminants establish the ordering: higher value = greater bandwidth.
 #[non_exhaustive]
 #[repr(u8)]
@@ -96,7 +97,8 @@ impl Ord for HdmiForumFrl {
 
 /// Maximum number of horizontal DSC slices supported by a HDMI 2.1 sink.
 ///
-/// Source: HDMI 2.1a `DSC_MaxSlices` field.
+/// Decoded from the SCDS's `DSC_MaxSlices` field, as the Linux kernel's `drm_edid.c` and
+/// edid-decode read it.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,8 +200,8 @@ impl HdmiForumDsc {
 
 /// Decoded HDMI Forum Sink Capability Data Block (HF-SCDB, extended tag `0x79`).
 ///
-/// Defined by HDMI 2.1a. Structure reconstructed from the Linux
-/// kernel `drm_edid.c` and the edid-decode reference implementation.
+/// Its structure is reconstructed from the Linux kernel's `drm_edid.c` and the edid-decode
+/// reference implementation.
 ///
 /// The block contains two reserved bytes after the extended tag, followed by the
 /// HDMI Sink Capability Data Structure (SCDS). Optional extended fields (VRR

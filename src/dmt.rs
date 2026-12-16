@@ -1,3 +1,4 @@
+use crate::mode_source::{DmtId, TimingCode};
 use crate::{FieldRule, ModeSource, RefreshRate, Scan, StereoMode, SyncDefinition, VideoMode};
 
 /// Look up a VESA DMT ID and return the corresponding `VideoMode`, or `None`
@@ -29,7 +30,9 @@ use crate::{FieldRule, ModeSource, RefreshRate, Scan, StereoMode, SyncDefinition
 /// `v_blank` is the kernel's `vtotal - vdisplay` from `drm_dmt_modes`; for 0x0F, the
 /// kernel's interlaced rule `(vtotal - 1) / 2 - vdisplay / 2`. It equals libdisplay-info's
 /// `vert_blank + 2 × vert_border` where that table has the ID.
-pub fn dmt_to_mode(id: u16) -> Option<VideoMode> {
+pub fn dmt_to_mode(id: DmtId) -> Option<VideoMode> {
+    let code = id;
+    let id = id.get();
     // Columns: width, height, refresh_rate, interlaced,
     //          h_front_porch, h_sync_width, h_blank, v_front_porch, v_sync_width, v_blank,
     //          h_sync_positive, v_sync_positive, pixel_clock_khz
@@ -370,7 +373,7 @@ pub fn dmt_to_mode(id: u16) -> Option<VideoMode> {
             .with_v_blank(62),
         _ => return None,
     };
-    Some(mode.with_source(ModeSource::DmtId(id)))
+    Some(mode.with_source(ModeSource::Table(TimingCode::Dmt(code))))
 }
 
 /// A DMT ID, its standard timing 2-byte code and its CVT 3-byte code.
@@ -489,19 +492,19 @@ const DMT_CODES: [DmtCodes; 88] = [
 ///
 /// `code` is the two bytes as the EDID stores them: `[byte 1, byte 2]`, `(01, 01)h` (unused)
 /// gives `None`.
-pub fn dmt_id_from_std_code(code: [u8; 2]) -> Option<u16> {
+pub fn dmt_id_from_std_code(code: [u8; 2]) -> Option<DmtId> {
     DMT_CODES
         .iter()
         .find(|(_, std, _)| *std == Some(code))
-        .map(|&(id, _, _)| id)
+        .map(|&(id, _, _)| DmtId::new(id))
 }
 
 /// The standard timing 2-byte code of DMT ID `id` (VESA DMT 1.13 Table 2-1), or `None` if the
 /// table gives it none ("n/a") or `id` is not a DMT ID.
-pub fn dmt_std_code(id: u16) -> Option<[u8; 2]> {
+pub fn dmt_std_code(id: DmtId) -> Option<[u8; 2]> {
     DMT_CODES
         .iter()
-        .find(|&&(i, _, _)| i == id)
+        .find(|&&(i, _, _)| i == id.get())
         .and_then(|&(_, std, _)| std)
 }
 
@@ -516,16 +519,40 @@ pub fn dmt_std_code(id: u16) -> Option<[u8; 2]> {
 /// whose third byte gives 85 Hz as the preferred rate but 60 Hz as the only supported one,
 /// where the other 85 Hz entries' `62h` gives 85 Hz for both. edid-decode and libdisplay-info
 /// carry the same values.
-pub fn dmt_cvt_code(id: u16) -> Option<[u8; 3]> {
+pub fn dmt_cvt_code(id: DmtId) -> Option<[u8; 3]> {
     DMT_CODES
         .iter()
-        .find(|&&(i, _, _)| i == id)
+        .find(|&&(i, _, _)| i == id.get())
         .and_then(|&(_, _, cvt)| cvt)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_dmt_lookup_names_its_dmt_id_as_its_source() {
+        let mut known = 0;
+        for id in 0..=u16::MAX {
+            let Some(mode) = dmt_to_mode(DmtId::new(id)) else {
+                continue;
+            };
+            let code = DmtId::new(id);
+            assert_eq!(
+                mode.source,
+                Some(ModeSource::Table(TimingCode::Dmt(code))),
+                "DMT {id:#04x}"
+            );
+            assert_eq!(
+                mode.source.and_then(|s| s.dmt_id()),
+                Some(code),
+                "DMT {id:#04x}"
+            );
+            known += 1;
+        }
+        // DMT IDs 01h to 58h, every ID VESA DMT 1.13 assigns; a change to the table shows here.
+        assert_eq!(known, 0x58);
+    }
 
     /// The size and rate a standard timing code decodes to (VESA E-EDID A.2 Table 3.19), with
     /// aspect `00` as 16:10 (EDID 1.3 and later).
@@ -554,7 +581,7 @@ mod tests {
         for id in 0..=0x60 {
             assert_eq!(
                 ids.contains(&id),
-                dmt_to_mode(id).is_some(),
+                dmt_to_mode(DmtId::new(id)).is_some(),
                 "DMT ID {id:#04x}"
             );
         }
@@ -566,15 +593,15 @@ mod tests {
         for &(id, std, _) in &DMT_CODES {
             let Some(code) = std else { continue };
             count += 1;
-            let mode = dmt_to_mode(id).unwrap();
+            let mode = dmt_to_mode(DmtId::new(id)).unwrap();
             let rate = mode.refresh_rate.unwrap().rounded_hz();
             assert_eq!(
                 std_code_size_and_rate(code),
                 (mode.width, mode.height, rate),
                 "DMT ID {id:#04x}"
             );
-            assert_eq!(dmt_id_from_std_code(code), Some(id));
-            assert_eq!(dmt_std_code(id), Some(code));
+            assert_eq!(dmt_id_from_std_code(code), Some(DmtId::new(id)));
+            assert_eq!(dmt_std_code(DmtId::new(id)), Some(code));
         }
         assert_eq!(count, 49);
     }
@@ -582,15 +609,15 @@ mod tests {
     #[test]
     fn std_codes_name_one_entry() {
         // 1280 x 800 @ 60 Hz: the code is the normal-blanking 0x1C's; 0x1B (RB) has none.
-        assert_eq!(dmt_id_from_std_code([0x81, 0x00]), Some(0x1C));
-        assert_eq!(dmt_std_code(0x1B), None);
+        assert_eq!(dmt_id_from_std_code([0x81, 0x00]), Some(DmtId::new(0x1C)));
+        assert_eq!(dmt_std_code(DmtId::new(0x1B)), None);
         // 1280 x 768 @ 60 Hz (0x17) has no code; its size and rate's code names nothing.
-        assert_eq!(dmt_std_code(0x17), None);
+        assert_eq!(dmt_std_code(DmtId::new(0x17)), None);
         // 2048 x 1152 @ 60 Hz is DMT's reduced-blanking 0x54, which has a code.
-        assert_eq!(dmt_id_from_std_code([0xE1, 0xC0]), Some(0x54));
-        assert_eq!(dmt_id_from_std_code([0xD1, 0xC0]), Some(0x52));
+        assert_eq!(dmt_id_from_std_code([0xE1, 0xC0]), Some(DmtId::new(0x54)));
+        assert_eq!(dmt_id_from_std_code([0xD1, 0xC0]), Some(DmtId::new(0x52)));
         assert_eq!(dmt_id_from_std_code([0x01, 0x01]), None);
-        assert_eq!(dmt_std_code(0x59), None);
+        assert_eq!(dmt_std_code(DmtId::new(0x59)), None);
     }
 
     #[test]
@@ -599,8 +626,8 @@ mod tests {
         for &(id, _, cvt) in &DMT_CODES {
             let Some(code) = cvt else { continue };
             count += 1;
-            assert_eq!(dmt_cvt_code(id), Some(code));
-            let mode = dmt_to_mode(id).unwrap();
+            assert_eq!(dmt_cvt_code(DmtId::new(id)), Some(code));
+            let mode = dmt_to_mode(DmtId::new(id)).unwrap();
             // E-EDID A.2 §3.10.3.15: lines are (12-bit value + 1) x 2; aspect in byte 2 bits 3-2.
             let lines = ((u16::from(code[1] >> 4) << 8 | u16::from(code[0])) + 1) * 2;
             assert_eq!(lines, mode.height, "DMT ID {id:#04x}");
@@ -638,21 +665,24 @@ mod tests {
 
     #[test]
     fn dmt_id_is_preserved_in_source() {
-        let mode = dmt_to_mode(0x52).unwrap(); // 1920×1080 @ 60 Hz
+        let mode = dmt_to_mode(DmtId::new(0x52)).unwrap(); // 1920×1080 @ 60 Hz
         assert_eq!(mode.width, 1920);
         assert_eq!(mode.height, 1080);
-        assert_eq!(mode.source, Some(ModeSource::DmtId(0x52)));
+        assert_eq!(
+            mode.source,
+            Some(ModeSource::Table(TimingCode::Dmt(DmtId::new(0x52))))
+        );
     }
 
     #[test]
     fn unknown_dmt_id_returns_none() {
-        assert!(dmt_to_mode(0x00).is_none());
-        assert!(dmt_to_mode(0x59).is_none());
+        assert!(dmt_to_mode(DmtId::new(0x00)).is_none());
+        assert!(dmt_to_mode(DmtId::new(0x59)).is_none());
     }
 
     #[test]
     fn dmt_0x58_uses_fractional_ntsc_rate() {
-        let mode = dmt_to_mode(0x58).unwrap();
+        let mode = dmt_to_mode(DmtId::new(0x58)).unwrap();
         assert_eq!(mode.width, 4096);
         assert_eq!(mode.height, 2160);
         assert_eq!(
@@ -660,34 +690,37 @@ mod tests {
             Some(RefreshRate::fractional(60000, 1001))
         );
         assert_eq!(mode.pixel_clock_khz, Some(556_188));
-        assert_eq!(mode.source, Some(ModeSource::DmtId(0x58)));
+        assert_eq!(
+            mode.source,
+            Some(ModeSource::Table(TimingCode::Dmt(DmtId::new(0x58))))
+        );
     }
 
     #[test]
     fn dmt_h_blank() {
-        assert_eq!(dmt_to_mode(0x52).unwrap().h_blank, Some(280)); // 1920×1080 @ 60
+        assert_eq!(dmt_to_mode(DmtId::new(0x52)).unwrap().h_blank, Some(280)); // 1920×1080 @ 60
         // 640×480 @ 60: DMT's 8-pixel borders are folded into the porches here.
-        assert_eq!(dmt_to_mode(0x04).unwrap().h_blank, Some(160));
+        assert_eq!(dmt_to_mode(DmtId::new(0x04)).unwrap().h_blank, Some(160));
         // 4096×2160 @ 59.94 (CVT-RB v2, expanded inline).
-        assert_eq!(dmt_to_mode(0x58).unwrap().h_blank, Some(80));
+        assert_eq!(dmt_to_mode(DmtId::new(0x58)).unwrap().h_blank, Some(80));
     }
 
     #[test]
     fn dmt_v_blank() {
         // 1024×768 @ 87 Hz interlaced: first field's blanking, 817 lines in the frame.
-        let m = dmt_to_mode(0x0F).unwrap();
+        let m = dmt_to_mode(DmtId::new(0x0F)).unwrap();
         assert_eq!(m.height, 768);
         assert_eq!(m.refresh_rate, Some(RefreshRate::integral(87)));
         assert_eq!(m.scan, Scan::Interlaced(FieldRule::SecondFieldLonger));
         assert_eq!(m.v_blank, Some(24));
         assert_eq!(m.frame_total_lines(), Some(817));
         // 640×480 @ 60: DMT's 8-line borders are folded into the porches, 29 + 16.
-        let m = dmt_to_mode(0x04).unwrap();
+        let m = dmt_to_mode(DmtId::new(0x04)).unwrap();
         assert_eq!(m.scan, Scan::Progressive);
         assert_eq!(m.v_blank, Some(45));
         assert_eq!(m.frame_total_lines(), Some(525));
         // 1024×768 @ 60.
-        let m = dmt_to_mode(0x10).unwrap();
+        let m = dmt_to_mode(DmtId::new(0x10)).unwrap();
         assert_eq!(m.scan, Scan::Progressive);
         assert_eq!(m.v_blank, Some(38));
         assert_eq!(m.frame_total_lines(), Some(806));
@@ -696,7 +729,7 @@ mod tests {
     #[test]
     fn every_dmt_entry_has_v_blank_and_only_0x0f_is_interlaced() {
         for id in 0x01..=0x58 {
-            if let Some(mode) = dmt_to_mode(id) {
+            if let Some(mode) = dmt_to_mode(DmtId::new(id)) {
                 let v_blank = mode
                     .v_blank
                     .unwrap_or_else(|| panic!("DMT {id:#04x} has no v_blank"));
@@ -713,7 +746,7 @@ mod tests {
     #[test]
     fn every_dmt_entry_has_h_blank() {
         for id in 0x01..=0x58 {
-            if let Some(mode) = dmt_to_mode(id) {
+            if let Some(mode) = dmt_to_mode(DmtId::new(id)) {
                 let h_blank = mode
                     .h_blank
                     .unwrap_or_else(|| panic!("DMT {id:#04x} has no h_blank"));
@@ -748,24 +781,24 @@ mod tests {
     #[test]
     fn dmt_rows_corrected_against_dmt() {
         // 1600×900 and 2048×1152 @ 60 Hz held CVT-RB porches; DMT 1.13 has its own.
-        let m = dmt_to_mode(0x53).unwrap();
+        let m = dmt_to_mode(DmtId::new(0x53)).unwrap();
         assert_eq!(timing(&m), (24, 80, 1, 3, true, true));
         assert_eq!(m.h_blank, Some(200));
-        let m = dmt_to_mode(0x54).unwrap();
+        let m = dmt_to_mode(DmtId::new(0x54)).unwrap();
         assert_eq!(timing(&m), (26, 80, 1, 3, true, true));
         assert_eq!(m.h_blank, Some(202));
         // 1024×768i @ 43 Hz: positive sync (DMT 1.10).
         assert_eq!(
-            timing(&dmt_to_mode(0x0F).unwrap()),
+            timing(&dmt_to_mode(DmtId::new(0x0F)).unwrap()),
             (8, 176, 0, 4, true, true)
         );
         // 4096×2160 @ 60 and 59.94 Hz (CVT-RB v2): negative vertical sync.
         assert_eq!(
-            timing(&dmt_to_mode(0x57).unwrap()),
+            timing(&dmt_to_mode(DmtId::new(0x57)).unwrap()),
             (8, 32, 48, 8, true, false)
         );
         assert_eq!(
-            timing(&dmt_to_mode(0x58).unwrap()),
+            timing(&dmt_to_mode(DmtId::new(0x58)).unwrap()),
             (8, 32, 48, 8, true, false)
         );
     }

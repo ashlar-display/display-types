@@ -55,7 +55,7 @@ impl InfoFrameDescriptor {
 /// Vendor-Specific Audio Data Block (VSADB, extended tag `0x11`).
 ///
 /// Both block types share the same structure: a 3-byte IEEE OUI followed by an
-/// opaque vendor-defined payload (CTA-861 Tables 56–57). The payload is stored
+/// opaque vendor-defined payload. The payload is stored
 /// verbatim for consumers that recognise the OUI.
 ///
 /// Well-known video OUIs include Dolby Vision (`0x00D046`) and HDR10+ (`0x90848B`).

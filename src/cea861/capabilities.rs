@@ -168,8 +168,11 @@ pub struct Cea861Capabilities {
     /// VICs from the YCbCr 4:2:0 Video Data Block (extended tag `0x0E`).
     pub y420_vics: Vec<u8>,
     /// Raw capability bitmap from the YCbCr 4:2:0 Capability Map Data Block
-    /// (extended tag `0x0F`).
-    pub y420_capability_map: Vec<u8>,
+    /// (extended tag `0x0F`), bit `n` (LSB first in each byte) for the Short Video
+    /// Descriptor at position `n`; `None` without the block. `Some` of no bytes is a block
+    /// that carries no bitmap, which is not the same: it says every Short Video Descriptor
+    /// also takes YCbCr 4:2:0.
+    pub y420_capability_map: Option<Vec<u8>>,
     /// Decoded VESA Display Device Data Block (extended tag `0x02`), if present.
     pub vesa_display_device: Option<VesaDisplayDeviceBlock>,
     /// Additional timing modes from VESA Video Timing Block Extension blocks
@@ -217,7 +220,7 @@ impl Cea861Capabilities {
             hdr_dynamic_metadata: Vec::new(),
             video_format_preferences: Vec::new(),
             y420_vics: Vec::new(),
-            y420_capability_map: Vec::new(),
+            y420_capability_map: None,
             vesa_display_device: None,
             vtb_ext: Vec::new(),
             vendor_specific_video: Vec::new(),

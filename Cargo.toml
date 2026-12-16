@@ -3,7 +3,7 @@ name = "display-types"
 version = "0.7.1"
 edition = "2024"
 rust-version = "1.85"
-description = "Shared display capability types for display connection negotiation."
+description = "The shared display vocabulary: capability types, mode sources and the standards' timing tables, for parsing and negotiation."
 readme = "README.md"
 license = "MPL-2.0"
 repository = "https://github.com/ashlar-display/display-types"
@@ -15,12 +15,12 @@ include = ["src/**", "doc/**", "README.md", "CHANGELOG.md", "LICENSE"]
 [features]
 default = ["std"]
 std = ["alloc"]
-alloc = []
+alloc = ["serde?/alloc"]
 serde = ["dep:serde", "bitflags/serde"]
 
 [dependencies]
 bitflags = "2.4"
-serde = { version = "1.0", optional = true, features = ["derive"] }
+serde = { version = "1.0", optional = true, default-features = false, features = ["derive"] }
 
 [dev-dependencies]
 serde_json = "1"

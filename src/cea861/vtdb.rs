@@ -4,34 +4,28 @@ use crate::prelude::Vec;
 
 /// A decoded DisplayID Type VII Video Timing Data Block (T7VTDB, extended tag `0x22`).
 ///
-/// Each CTA T7VTDB carries exactly one 20-byte DisplayID-style timing descriptor.
+/// The block is DisplayID 2.1a §4.3.1's Type VII Detailed Timing Data Block packed in a CTA
+/// data block: a revision byte, then one DisplayID Type VII timing descriptor (20 bytes).
 /// Unlike an 18-byte EDID DTD, the pixel clock is expressed in kHz (not 10 kHz units)
 /// and all horizontal/vertical fields are 16-bit rather than packed.
 ///
 /// Multiple T7VTDBs are permitted per CTA extension block (one timing per block).
-/// `mode.scan` is the descriptor's interlace flag, normally progressive ([`Scan::Progressive`][crate::Scan]);
-/// `y420` reflects the T7Y420 flag.
+/// `mode.scan` is the descriptor's interlace flag, normally progressive ([`Scan::Progressive`][crate::Scan]).
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct T7VtdbBlock {
-    /// Block revision (`Block_Rev` field, bits 2:0 of the descriptor header byte).
-    /// CTA-861 expects revision `0x02`.
+    /// Block revision (bits 2:0 of the revision byte); DisplayID 2.1a §4.3.1 asks new designs
+    /// for revision 2.
     pub version: u8,
     /// Decoded video timing for this descriptor.
     pub mode: VideoMode,
-    /// When `true`, this timing also supports YCbCr 4:2:0 sampling (T7Y420 flag).
-    pub y420: bool,
 }
 
 impl T7VtdbBlock {
     /// Constructs a `T7VtdbBlock`.
-    pub fn new(version: u8, mode: VideoMode, y420: bool) -> Self {
-        Self {
-            version,
-            mode,
-            y420,
-        }
+    pub fn new(version: u8, mode: VideoMode) -> Self {
+        Self { version, mode }
     }
 }
 

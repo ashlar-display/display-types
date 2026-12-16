@@ -1,3 +1,5 @@
+use crate::mode_source::ModeSource;
+
 /// A reference-counted, type-erased warning value.
 ///
 /// Any type that implements [`core::error::Error`] + [`Send`] + [`Sync`] + `'static` can be
@@ -266,36 +268,6 @@ pub enum SyncDefinition {
     },
 }
 
-/// The source from which a [`VideoMode`] was decoded.
-///
-/// Populated automatically by [`vic_to_mode`][crate::cea861::vic_to_mode] and
-/// [`dmt_to_mode`][crate::cea861::dmt_to_mode]; parsers that decode Detailed Timing
-/// Descriptors should set it via [`VideoMode::with_source`]. `None` for modes
-/// constructed directly via [`VideoMode::new`].
-#[non_exhaustive]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ModeSource {
-    /// A CTA-861 Video Identification Code, as used in Short Video Descriptors,
-    /// the Y420 Video Data Block, and the Y420 Capability Map Data Block.
-    Vic(u8),
-    /// A VESA Display Monitor Timings identifier (0x01–0x58).
-    DmtId(u16),
-    /// A Detailed Timing Descriptor, by where it sits in the EDID.
-    Dtd {
-        /// The EDID block holding the descriptor: 0 for the base block, `n` for the `n`th
-        /// block after it, as edid-decode numbers them.
-        block: u8,
-        /// Zero-based index of the descriptor among the timing descriptors of that block
-        /// (those with a non-zero pixel clock; display descriptors are not counted). In the
-        /// base block that is edid-decode's numbering; edid-decode carries its count on into
-        /// extension blocks, while this index restarts in each block. Base-block index 0 is
-        /// the preferred timing when the
-        /// EDID has one ([`DisplayCapabilities::preferred_timing`]).
-        index: u8,
-    },
-}
-
 /// A display refresh rate expressed as an exact rational number (numerator/denominator in Hz).
 ///
 /// Integer rates (60 Hz, 120 Hz, etc.) use `denom = 1`. NTSC-derived fractional rates use
@@ -496,7 +468,7 @@ impl From<u16> for RefreshRate {
 /// 2. [`refresh_rate`][Self::refresh_rate] is the field rate (60 for 1080i60). A mode
 ///    decoded from a descriptor that carries a pixel clock and totals has the rate computed
 ///    exactly from the clock and the frame total, half line included; a mode from a table
-///    ([`vic_to_mode`][crate::cea861::vic_to_mode], [`dmt_to_mode`][crate::cea861::dmt_to_mode])
+///    ([`vic_to_mode`][crate::cea861::vic_to_mode], [`dmt_to_mode`][crate::dmt::dmt_to_mode])
 ///    has the table's nominal rate; a mode with a stated rate and no clock has the stated
 ///    rate.
 /// 3. [`scan`][Self::scan] carries the field rule: [`Scan::Interlaced`] holds a
@@ -546,7 +518,7 @@ pub struct VideoMode {
     /// `None` when the source does not give it (standard timings, SVDs resolved without a
     /// table, CVT-coded timings before the CVT formula is applied). Set by
     /// [`vic_to_mode`][crate::cea861::vic_to_mode],
-    /// [`dmt_to_mode`][crate::cea861::dmt_to_mode], and by parsers via
+    /// [`dmt_to_mode`][crate::dmt::dmt_to_mode], and by parsers via
     /// [`with_h_blank`][Self::with_h_blank]. Link capacity checks that work per line (HDMI
     /// FRL) need it; `pixel_clock_khz` alone does not give it.
     pub h_blank: Option<u16>,
@@ -570,7 +542,7 @@ pub struct VideoMode {
     /// line of [`FieldRule::SecondFieldLonger`]; see [`frame_total_lines`][Self::frame_total_lines].
     /// `None` when the source does not give it. Set by
     /// [`vic_to_mode`][crate::cea861::vic_to_mode],
-    /// [`dmt_to_mode`][crate::cea861::dmt_to_mode], and by parsers via
+    /// [`dmt_to_mode`][crate::dmt::dmt_to_mode], and by parsers via
     /// [`with_v_blank`][Self::with_v_blank].
     #[cfg_attr(feature = "serde", serde(default))]
     pub v_blank: Option<u16>,
@@ -596,16 +568,27 @@ pub struct VideoMode {
     pub sync: Option<SyncDefinition>,
     /// Pixel clock in kHz (`None` for modes not decoded from a Detailed Timing Descriptor).
     pub pixel_clock_khz: Option<u32>,
-    /// The source from which this mode was decoded, if known.
+    /// The declaration this mode was decoded from, or the table it was taken from.
     ///
-    /// `None` for modes constructed directly via [`VideoMode::new`] without a table lookup.
+    /// `None` for modes constructed directly via [`VideoMode::new`] without a table lookup,
+    /// and for a declaration decoded without its EDID block number.
     pub source: Option<ModeSource>,
     /// CVT formula selector for DisplayID 2.x Type V/IX timings (`None` for all other sources).
     /// Consumers can use this to derive blanking and pixel clock from `(width, height,
     /// refresh_rate)` via the named CVT variant.
     pub cvt_algorithm: Option<CvtAlgorithm>,
-    /// `true` when the timing is YCbCr 4:2:0 only. Set from CTA-861 Y420 capability data
-    /// and from DisplayID 2.x Type VII byte 3 bit 7 (block revision ≥ 2).
+    /// `true` when the declaration explicitly indicates YCbCr 4:2:0 support for this timing,
+    /// in addition to its other encodings. Decoders set it from DisplayID 2.x Type VII byte 3
+    /// bit 7 from block revision 2 ("YCC 420 Support", DisplayID 2.1a §4.3.1, Table 4-18)
+    /// and, where they read it that way, from the same bit of a Type VII carried in a CTA
+    /// data block and of a DisplayID 1.3 Type I (implementations differ on both). `false`
+    /// means no support is indicated here, not that there is none: "other data blocks may be
+    /// used to indicate support" (same table). It does not mean 4:2:0 only.
+    ///
+    /// Where else 4:2:0 support is declared: the Display Interface Features data block (a
+    /// 4:2:0 colour depth and a minimum pixel rate for the whole display), and the VICs
+    /// the YCbCr 4:2:0 Video Data Block lists, which only that format carries
+    /// (`Cea861Capabilities::y420_vics`), with the Capability Map. Neither sets this flag.
     /// Defaults to `false` for all other sources.
     pub y420: bool,
     /// `true` when NTSC-style fractional refresh rate (× 1000/1001) is supported alongside
@@ -788,9 +771,8 @@ impl VideoMode {
         self
     }
 
-    /// Sets the YCbCr 4:2:0 flag, returning the updated mode. Used by DisplayID 2.x
-    /// Type VII decoders (block revision ≥ 2) and by callers that derive Y420-only modes
-    /// from CTA-861 Y420 capability data.
+    /// Sets the YCbCr 4:2:0 support flag ([`VideoMode::y420`]), returning the updated mode.
+    /// Used by DisplayID decoders that read a timing's "YCC 420 Support" bit.
     pub fn with_y420(mut self, y420: bool) -> Self {
         self.y420 = y420;
         self
@@ -813,9 +795,9 @@ impl VideoMode {
     /// Sets the mode source, returning the updated mode.
     ///
     /// Called automatically by [`vic_to_mode`][crate::cea861::vic_to_mode] and
-    /// [`dmt_to_mode`][crate::cea861::dmt_to_mode]. Parsers decoding Detailed Timing
-    /// Descriptors should call `.with_source(ModeSource::Dtd { block, index })` so that the
-    /// descriptor's position survives into negotiated output.
+    /// [`dmt_to_mode`][crate::dmt::dmt_to_mode], which set [`ModeSource::Table`]. A parser
+    /// sets the declaration it decoded (`ModeSource::Dtd { block, area, index }` for a
+    /// Detailed Timing Descriptor), so that the declaration survives into negotiated output.
     pub fn with_source(mut self, source: ModeSource) -> Self {
         self.source = Some(source);
         self
@@ -979,19 +961,16 @@ pub struct DisplayCapabilities {
     /// Pixel response time in milliseconds.
     /// `None` when the Display Device Data Block is absent or the value is zero.
     pub pixel_response_time_ms: Option<u8>,
-    /// Interface power sequencing timing parameters.
-    /// `None` when the Interface Power Sequencing Block is absent.
+    /// The power sequence delays of an Interface Power Sequencing Data Block (DisplayID 1.3
+    /// §4.10). `None` when the block is absent or its payload is not 6 bytes.
     pub power_sequencing: Option<crate::panel::PowerSequencing>,
     /// Display luminance transfer function.
     /// `None` when the Transfer Characteristics Block is absent.
     #[cfg(any(feature = "alloc", feature = "std"))]
     pub transfer_characteristic: Option<crate::transfer::DisplayIdTransferCharacteristic>,
-    /// Physical display interface capabilities.
-    /// `None` when the Display Interface Data Block is absent.
+    /// A Display Interface Data Block (DisplayID 1.3 §4.12). `None` when the block is absent
+    /// or its payload is not 10 bytes.
     pub display_id_interface: Option<crate::panel::DisplayIdInterface>,
-    /// Stereo display interface parameters.
-    /// `None` when the Stereo Display Interface Data Block is absent.
-    pub stereo_interface: Option<crate::panel::DisplayIdStereoInterface>,
     /// Tiled display topology.
     /// `None` when the Tiled Display Topology Data Block is absent.
     pub tiled_topology: Option<crate::panel::DisplayIdTiledTopology>,
@@ -1044,16 +1023,15 @@ pub struct DisplayCapabilities {
     pub preferred_image_size_mm: Option<(u16, u16)>,
     /// The preferred timing: the base block's first timing descriptor (non-zero pixel
     /// clock), wherever it sits, with its full timing and source
-    /// `ModeSource::Dtd { block: 0, index: 0 }`.
+    /// `ModeSource::Dtd { block: 0, area: DtdArea::Descriptors, index: 0 }`.
     ///
     /// EDID 1.4 and later always have one; EDID 1.3 and earlier only when
     /// [`DisplayFeatureFlags::PREFERRED_TIMING`][crate::features::DisplayFeatureFlags::PREFERRED_TIMING]
     /// is set in [`display_features`][Self::display_features]. `None` when the EDID has no
     /// preferred timing, the base block holds no timing descriptor, or the descriptor's
     /// geometry does not decode; the decoder reports the last two as warnings. Extension
-    /// blocks never fill it. With `alloc` the same mode
-    /// is also in `supported_modes`, where it may have taken over an established or
-    /// standard timing's entry.
+    /// blocks never fill it. With `alloc` the same declaration is also in
+    /// `supported_modes`, with the same source, beside any other declaration of the mode.
     ///
     /// Available in every build, unlike `supported_modes`.
     ///
@@ -1063,13 +1041,37 @@ pub struct DisplayCapabilities {
     /// replaces it sets both. Extension decoders leave both alone (a preferred flag in
     /// another block belongs in that block's own data).
     pub preferred_timing: Option<VideoMode>,
+    /// The base block's timing bit sets as read (established, Established Timings III, CVT
+    /// 3-byte codes), every bit included: the raw record behind those declarations.
+    ///
+    /// Available in every build. Set by the base block's decoder; `None` until it runs.
+    pub timing_bits: Option<crate::mode_source::BaseTimingBits>,
+    /// The [`ModeSource`] of each DisplayID timing whose preferred bit is
+    /// set, in address order: what the sink declares, whatever a source then uses first.
+    ///
+    /// Available in every build. A source is recorded whether or not its timing gave a mode
+    /// (an undecodable descriptor, or one a full static mode list dropped), so a lookup of a
+    /// source in `supported_modes` (with `alloc`) can find nothing. A timing
+    /// without an EDID block records nothing. Sources that did not fit are counted in
+    /// [`dropped`][crate::SourceList::dropped]. Which timing
+    /// [`preferred_timing`][Self::preferred_timing] names is not decided here.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub displayid_preferred: crate::SourceList<{ crate::DISPLAYID_PREFERRED_CAPACITY }>,
     /// Video timing formula reported in the display range limits descriptor.
     pub timing_formula: Option<crate::timing::TimingFormula>,
     /// DCM polynomial coefficients.
     pub color_management: Option<crate::color::ColorManagementData>,
-    /// Video modes decoded from the display data.
+    /// Video modes decoded from the display data, kept in the order
+    /// [`modes_order`][Self::modes_order] names.
     #[cfg(any(feature = "alloc", feature = "std"))]
     pub supported_modes: crate::prelude::Vec<VideoMode>,
+    /// The [`ModeOrder`][crate::ModeOrder] [`supported_modes`][Self::supported_modes] was
+    /// kept in, so a result can say how its list was ordered: [`OrderKind::List`][crate::OrderKind::List] (the
+    /// default) when the decoder kept it as the declarations come. A serialized result
+    /// without the field (from before it existed) loads as [`OrderKind::List`][crate::OrderKind::List].
+    #[cfg(any(feature = "alloc", feature = "std"))]
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub modes_order: crate::OrderKind,
     /// Non-fatal conditions collected from the parser and all handlers.
     ///
     /// Not serialized — use a custom handler to map warnings to a serializable form.
@@ -1090,6 +1092,30 @@ pub struct DisplayCapabilities {
 
 #[cfg(any(feature = "alloc", feature = "std"))]
 impl DisplayCapabilities {
+    /// Groups [`supported_modes`][Self::supported_modes] into modes by `rule`, with
+    /// [`group_modes`][crate::group_modes]: which declarations are one mode is the caller's
+    /// rule ([`ExactTiming`][crate::ExactTiming] or its own), and each group's representative
+    /// is chosen by an order when it is read ([`ModeGroup::representative`]).
+    ///
+    /// The groups follow the list's order ([`modes_order`][Self::modes_order]). The storage
+    /// holds a slot per declaration, so every declaration is grouped
+    /// ([`ModeGroups::ungrouped`] is 0) up to [`GroupSlot::MAX_CAPACITY`] (65,535)
+    /// declarations; past that the rest are counted as ungrouped, as
+    /// [`group_modes`][crate::group_modes] does with any storage.
+    ///
+    /// [`ModeGroup::representative`]: crate::ModeGroup::representative
+    /// [`ModeGroups::ungrouped`]: crate::ModeGroups::ungrouped
+    /// [`GroupSlot::MAX_CAPACITY`]: crate::GroupSlot::MAX_CAPACITY
+    pub fn mode_groups<M: crate::ModeMatch + ?Sized>(
+        &self,
+        rule: &M,
+    ) -> crate::ModeGroups<core::slice::Iter<'_, VideoMode>, crate::prelude::Vec<crate::GroupSlot>>
+    {
+        let mut storage = crate::prelude::Vec::new();
+        storage.resize(self.supported_modes.len(), crate::GroupSlot::EMPTY);
+        crate::group_modes(&self.supported_modes, rule, storage)
+    }
+
     /// Returns an iterator over all collected warnings.
     pub fn iter_warnings(&self) -> impl Iterator<Item = &ParseWarning> {
         self.warnings.iter()
@@ -1324,7 +1350,11 @@ mod serde_tests {
     fn preferred_1080p60() -> VideoMode {
         VideoMode::new(1920, 1080, 60u32, false)
             .with_pixel_clock(148_500)
-            .with_source(ModeSource::Dtd { block: 0, index: 0 })
+            .with_source(ModeSource::Dtd {
+                block: 0,
+                area: crate::DtdArea::Descriptors,
+                index: 0,
+            })
     }
 
     #[test]
@@ -1382,12 +1412,49 @@ mod serde_tests {
         round_trip(TypeIiiRate::Frame);
     }
 
+    /// A dump written before `displayid_preferred` existed loads with an empty list.
+    #[test]
+    fn dump_without_displayid_preferred_still_loads() {
+        let mut caps = DisplayCapabilities::default();
+        caps.displayid_preferred.push(crate::ModeSource::Svd {
+            block: 1,
+            index: 0,
+            vic: crate::Vic::new(16),
+        });
+        let mut value = serde_json::to_value(caps).unwrap();
+        assert!(
+            value
+                .as_object_mut()
+                .unwrap()
+                .remove("displayid_preferred")
+                .is_some()
+        );
+        let back: DisplayCapabilities = serde_json::from_value(value).unwrap();
+        assert!(back.displayid_preferred.is_empty());
+        assert_eq!(back.displayid_preferred.dropped(), 0);
+    }
+
     #[test]
     fn dump_without_preferred_timing_still_loads() {
         let mut value = serde_json::to_value(DisplayCapabilities::default()).unwrap();
         value.as_object_mut().unwrap().remove("preferred_timing");
         let back: DisplayCapabilities = serde_json::from_value(value).unwrap();
         assert_eq!(back.preferred_timing, None);
+    }
+
+    /// A dump written before `modes_order` existed (0.6.0) loads, its list taken as kept as
+    /// declared.
+    #[test]
+    fn dump_without_modes_order_still_loads() {
+        let caps = DisplayCapabilities {
+            modes_order: crate::OrderKind::Detail,
+            ..Default::default()
+        };
+        let mut value = serde_json::to_value(caps).unwrap();
+        let fields = value.as_object_mut().unwrap();
+        assert!(fields.remove("modes_order").is_some());
+        let back: DisplayCapabilities = serde_json::from_value(value).unwrap();
+        assert_eq!(back.modes_order, crate::OrderKind::List);
     }
 }
 

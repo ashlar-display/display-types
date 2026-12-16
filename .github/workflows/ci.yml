@@ -72,6 +72,10 @@ jobs:
       - name: Docs
         run: cargo rustdoc --locked --all-features -- -D warnings
 
+      # Links to alloc-only items are conditional; this keeps them so in the bare build.
+      - name: Rustdoc (no default features)
+        run: cargo rustdoc --locked --no-default-features -- -D warnings
+
       - name: Test (std)
         run: cargo test --locked
 
@@ -91,6 +95,12 @@ jobs:
 
       - name: Build (no_std)
         run: cargo build --locked --no-default-features --target thumbv7em-none-eabi
+
+      - name: Build (alloc, serde)
+        run: cargo build --locked --no-default-features --features alloc,serde --target thumbv7em-none-eabi
+
+      - name: Build (no_std, serde)
+        run: cargo build --locked --no-default-features --features serde --target thumbv7em-none-eabi
 
   # cargo-msrv reads the MSRV from Cargo.toml's rust-version and runs the checks on that
   # toolchain. Built from crates.io with --locked at a pinned version, not install-action:
