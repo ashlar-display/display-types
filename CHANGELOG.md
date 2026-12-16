@@ -92,6 +92,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`cea861::SvdByte`**: decodes a Short Video Descriptor's byte, `Vic { vic, native }` or
+  `Reserved`. 129–192 are native VICs 1–64; 1–127 and 193–253 are the VIC itself; 0, 128,
+  254 and 255 are reserved.
 - **`SourceList<N>`, `DISPLAYID_PREFERRED_CAPACITY` and
   `DisplayCapabilities::displayid_preferred`**: a fixed-capacity list of `ModeSource`s in
   address order, with the number that did not fit (`dropped()`), in every build (no

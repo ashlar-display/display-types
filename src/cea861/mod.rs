@@ -39,6 +39,9 @@ pub mod vic_table;
 /// VESA Display Device Data Block types (extended tag `0x02`).
 pub mod vesa_dddb;
 
+/// The Short Video Descriptor byte.
+pub mod svd;
+
 /// Top-level CEA-861 capability types: `Cea861Flags`, `HdmiAudioBlock`, `Cea861Capabilities`.
 pub mod capabilities;
 
@@ -59,6 +62,7 @@ pub use speaker::{
     RoomConfigurationBlock, SpeakerAllocation, SpeakerAllocationFlags, SpeakerAllocationFlags2,
     SpeakerAllocationFlags3, SpeakerLocationEntry,
 };
+pub use svd::SvdByte;
 pub use vesa_dddb::VesaDisplayDeviceBlock;
 pub use vesa_transfer::DtcPointEncoding;
 #[cfg(any(feature = "alloc", feature = "std"))]
