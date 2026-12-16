@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   each in microseconds. `PowerSequencing::new` is replaced by `PowerSequencing::from_bytes`,
   which decodes the block's 6-byte payload and clears its reserved bits, as edid-decode and
   NVIDIA's open-gpu-kernel-modules read it.
+- **`Cea861Capabilities::y420_capability_map` is an `Option<Vec<u8>>`**, `None` without a
+  Capability Map Data Block. As a `Vec`, a block with no bitmap, which says every Short
+  Video Descriptor also takes YCbCr 4:2:0, could not be told from no block.
 - **`T7VtdbBlock` has no `y420` field**, and `T7VtdbBlock::new` takes the revision and the
   mode only. The flag was read from a second header byte that DisplayID 2.1a §4.3.1's Type VII
   block does not have (its revision byte is followed by the descriptor, the block packed in a
