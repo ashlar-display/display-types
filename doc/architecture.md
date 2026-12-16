@@ -191,11 +191,12 @@ matches by size, scan and the rate to the hertz. Where or how a declaration was 
 compared, so VIC 2 and VIC 3 are one mode. Its reasons are `TimingFields`, every compared
 field that differs.
 
-`group_modes` groups a list by a rule in one pass, by the leader rule: a declaration that
-matches no earlier leader starts a group and leads it, and every other joins the first
-leader it matches. A rule need not be transitive; each declaration is in exactly one group
-and matches its leader, and no two leaders match, so the rule's differences between two
-leaders say why they are apart. The groups follow the list's order. The caller owns the
+`group_modes` groups a list by a rule in one pass: each declaration joins the first group
+all of whose members it matches, and leads a new one when there is none. A rule need not be
+transitive; each declaration is in exactly one group and every two members of a group
+match, so a declaration without a timing does not bring two differing timings together.
+A later group's leader differs from a member of every earlier group, and the rule's
+differences against it say why they are apart. The groups follow the list's order. The caller owns the
 storage, one `GroupSlot` per declaration (an array, a `Vec` or a slice); a list longer than
 it is grouped up to the storage's length and the rest counted by `ungrouped()`, which is the
 grouping of the whole list restricted to that prefix. A group's `representative(&order)`

@@ -307,7 +307,8 @@ impl ModeOrder for DetailOrder {
 /// Which declarations an implementation lists as one mode is behaviour an integrator
 /// replacing a driver may depend on, so the rule is the caller's. The default,
 /// [`ExactTiming`], is chosen, not surveyed. A rule should be symmetric; it need not be
-/// transitive (grouping takes each declaration to the first group whose leader it matches).
+/// transitive (grouping takes each declaration to the first group whose every member it
+/// matches).
 ///
 /// **One method decides and explains.** [`differences`][Self::differences] is the rule:
 /// `None` when the two are one mode, otherwise the reasons in the rule's own terms
@@ -587,19 +588,21 @@ impl Default for GroupSlot {
 
 /// Groups a list of declarations by a [`ModeMatch`], in one pass, without allocating.
 ///
-/// **The leader rule:** a declaration that matches no earlier leader starts a group and
-/// leads it; every other declaration joins the group of the first leader it matches, in the
-/// list's order. Each declaration is in exactly one group, deterministically, and matches
-/// its leader; no two leaders match. The rule need not be transitive. Since leaders come
-/// in the list's order, the groups follow it: a list kept by another [`ModeOrder`] can
-/// group differently.
+/// **The grouping rule:** each declaration, in the list's order, joins the first group all
+/// of whose members it matches, and starts a group, which it leads, when there is none.
+/// Each declaration is in exactly one group, deterministically, and every two members of a
+/// group match. The rule need not be transitive: a declaration that matches two others
+/// which differ (one without a timing, two timings) does not bring them into one group, it
+/// goes with the first. The groups therefore follow the list's order, and a list kept by
+/// another [`ModeOrder`] can group differently.
 ///
 /// `modes` is walked again for each group's members, so it must be cloneable (a slice's
 /// iterator, piaf's `iter_modes()`). `storage` holds one [`GroupSlot`] per declaration.
 /// **When the list is longer than the storage** the first `storage.len()` declarations are
 /// grouped and the rest counted by [`ModeGroups::ungrouped`]: the groups are then exactly
-/// those of the whole list restricted to that prefix (the leader rule looks only back), so
-/// they are incomplete but never wrong. O(n²) comparisons.
+/// those of the whole list restricted to that prefix (the grouping rule looks only back),
+/// so they are incomplete but never wrong. At most one comparison for each pair of
+/// declarations.
 ///
 /// ```
 /// use display_types::{DetailOrder, ExactTiming, GroupSlot, VideoMode, group_modes};
@@ -633,11 +636,20 @@ where
             ungrouped += 1;
             continue;
         }
-        let leader = modes
+        // The first earlier group all of whose members `mode` matches, else its own.
+        let earlier = modes.clone().take(i).enumerate();
+        // The leader is tried first, so only a group whose leader matches is walked.
+        let leader = earlier
             .clone()
-            .take(i)
-            .enumerate()
-            .find(|&(j, earlier)| slots[j].leads(j) && rule.same(earlier, mode))
+            .find(|&(j, first)| {
+                slots[j].leads(j)
+                    && rule.same(first, mode)
+                    && earlier
+                        .clone()
+                        .skip(j + 1)
+                        .filter(|&(k, _)| usize::from(slots[k].0) == j)
+                        .all(|(_, member)| rule.same(member, mode))
+            })
             .map_or(i, |(j, _)| j);
         // `leader <= i < capacity <= u16::MAX`, so it fits and is never `EMPTY`.
         slots[i] = GroupSlot(leader as u16);
@@ -654,10 +666,10 @@ where
 
 /// A list of declarations grouped by [`group_modes`]: its groups, by [`iter`][Self::iter].
 ///
-/// Why two declarations are in different groups is the rule's to say, on the fly: two
-/// leaders never match, so the rule's [`differences`][ModeMatch::differences] between a
-/// later group's leader and each earlier group's leader say why it starts a group of its
-/// own. Nothing is stored for it.
+/// Why two declarations are in different groups is the rule's to say, on the fly: a later
+/// group's leader differs from at least one earlier member of every earlier group, so the
+/// rule's [`differences`][ModeMatch::differences] against that member say why it starts a
+/// group of its own. Nothing is stored for it.
 #[derive(Debug, Clone)]
 pub struct ModeGroups<I, S> {
     modes: I,
@@ -1385,7 +1397,7 @@ mod tests {
     }
 
     #[test]
-    fn group_modes_follows_the_leader_rule() {
+    fn group_modes_takes_the_first_group_that_matches_entirely() {
         let list = [
             vic16_dtd(),
             vic(4),
@@ -1401,8 +1413,8 @@ mod tests {
             }
         }
         let none = usize::MAX;
-        // The size-only declaration matches the 59.94 Hz DTD too, but joins the first
-        // leader it matches; the 59.94 Hz DTD matches no leader and leads its own.
+        // The size-only declaration matches the 59.94 Hz DTD too, but joins the group that
+        // comes first; the 59.94 Hz DTD differs from that group's timings and leads its own.
         assert_eq!(found, [[0, 2, 3], [1, none, none], [4, none, none]]);
         assert_eq!(
             (groups.len(), groups.grouped(), groups.ungrouped()),
@@ -1418,13 +1430,26 @@ mod tests {
         );
     }
 
+    /// The size-only declaration matches both timings, which differ from each other: it
+    /// does not bring them into one group.
     #[test]
-    fn group_modes_follows_the_lists_order() {
-        // The size-only declaration first: it leads, and both timings join it.
+    fn group_modes_keeps_timings_apart_that_one_declaration_matches() {
         let list = [size_only_1080p60(), vic16_dtd(), vic16_ntsc()];
         let groups = group_modes(&list, &ExactTiming, [GroupSlot::EMPTY; 3]);
-        assert_eq!(groups.len(), 1);
-        assert_eq!(groups.iter().next().map(|g| g.len()), Some(3));
+        let lens = groups.iter().map(|g| g.len());
+        assert!(
+            lens.eq([2, 1]),
+            "with the first timing, and the second apart"
+        );
+    }
+
+    #[test]
+    fn group_modes_follows_the_lists_order() {
+        // The size-only declaration goes with whichever timing comes first.
+        let list = [size_only_1080p60(), vic16_ntsc(), vic16_dtd()];
+        let groups = group_modes(&list, &ExactTiming, [GroupSlot::EMPTY; 3]);
+        let first = groups.iter().next().expect("a group");
+        assert!(first.members().map(|m| at(&list, m)).eq([0, 1]));
     }
 
     #[test]
@@ -1547,10 +1572,16 @@ mod tests {
                 Some(leader),
                 "leader first"
             );
-            for earlier in &leaders[..count] {
+            // The groups come in the order of their leaders, so these are the ones the
+            // leader could have joined, with the members they had by then.
+            for &earlier in &leaders[..count] {
                 assert!(
-                    !rule.same(&list[*earlier], group.leader()),
-                    "leaders never match"
+                    list[..leader]
+                        .iter()
+                        .enumerate()
+                        .filter(|&(i, _)| leader_of[i] == earlier)
+                        .any(|(_, member)| !rule.same(member, group.leader())),
+                    "a leader differs from a member of every earlier group"
                 );
             }
             leaders[count] = leader;
@@ -1558,7 +1589,10 @@ mod tests {
             for m in group.members() {
                 let i = at(list, m);
                 assert_eq!(leader_of[i], usize::MAX, "in exactly one group");
-                assert!(rule.same(group.leader(), m), "members match their leader");
+                assert!(
+                    group.members().all(|other| rule.same(other, m)),
+                    "every two members match"
+                );
                 leader_of[i] = leader;
             }
             // The representative is a member no other member ranks before.

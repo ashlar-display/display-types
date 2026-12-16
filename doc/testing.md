@@ -24,7 +24,7 @@ file:
 | `src/cea861/vic_table.rs` | Lookups of individual VICs (including interlaced and aliased entries), the codes that have no mode, that every entry carries its horizontal blanking, and that every VIC the table answers (154, counted) records itself as its `Table` source |
 | `src/dmt.rs` | Lookups by DMT ID, the fractional NTSC rate, every entry's horizontal blanking, the rows corrected against VESA DMT, and that every ID the table answers (88, 01h to 58h) records itself as its `Table` source |
 | `src/mode_source.rs` | The named timings against E-EDID A.2's Tables 3.18, 3.35 and 3.36 row by row (address, bit, DMT ID), their order being that address order, each name against its DMT mode, every bit of the flags types named and decoded from its byte, the flag names matching the enum names, the accessors, `Display` for each kind of declaration, and the `serde` text forms |
-| `src/mode_list.rs` | The presets' orders on a list in address order, and `EEdidOrder` ranking base DTDs before extension DTDs on a list that is not; `sort_modes`' stability, that it neither panics nor loses a mode on an inconsistent order, and that it takes an order as `&dyn ModeOrder`; `ExactTiming` reporting exactly the field that differs, for each compared field, and deciding as it explains on every pair of table modes; policy names and kinds; the leader rule on worked examples, representatives, short storage, the `MAX_CAPACITY` cap, the storage kinds, and its properties on generated lists |
+| `src/mode_list.rs` | The presets' orders on a list in address order, and `EEdidOrder` ranking base DTDs before extension DTDs on a list that is not; `sort_modes`' stability, that it neither panics nor loses a mode on an inconsistent order, and that it takes an order as `&dyn ModeOrder`; `ExactTiming` reporting exactly the field that differs, for each compared field, and deciding as it explains on every pair of table modes; policy names and kinds; the grouping rule on worked examples, representatives, short storage, the `MAX_CAPACITY` cap, the storage kinds, and its properties on generated lists |
 | `src/cea861/hdmi_forum.rs` | Lane count and order for every FRL rate; `HdmiForumDsc::new` keeps each flag in its field |
 | `src/cea861/hdr.rs` | `HdrStaticMetadata::new` keeps each luminance value in its field |
 | `src/cea861/vesa_dddb.rs` | `VesaDisplayDeviceBlock::new` keeps each number and each flag in its field |
@@ -40,7 +40,8 @@ file:
 `mode_list`'s grouping is checked on 300 lists of 20 declarations from a fixed generator
 (duplicates, DTD and size-only twins, 59.94 Hz variants, a changed porch), under
 `ExactTiming` and under a rule that is deliberately not transitive: every declaration in
-exactly one group, members matching their leader, leaders never matching, the leader
+exactly one group, every two members matching, each leader differing from a member of every
+earlier group, the leader
 first, representatives ranked first, and the grouping of every prefix equal to the whole
 grouping restricted to it. The generator is part of the test, so a failure reproduces from
 its seed.

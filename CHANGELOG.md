@@ -131,9 +131,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ntsc_fractional_refresh`, `y420`) is not compared, so VIC 2 and VIC 3 are one mode.
   Chosen as the least judgement, not yet surveyed.
 - **`group_modes`, grouping a list of modes** (`mode_list`): by a `ModeMatch`, in one
-  O(n²) pass, without allocating. The leader rule: a declaration that matches no earlier
-  leader leads a new group, every other joins the first leader it matches, so the rule
-  need not be transitive. The caller owns the storage, one opaque `GroupSlot` per
+  pass, without allocating. A declaration joins the first group all of whose members it
+  matches, else leads a new one, so the rule need not be transitive and no group holds two
+  declarations it tells apart. The caller owns the storage, one opaque `GroupSlot` per
   declaration (`[GroupSlot::EMPTY; N]`, a `Vec` or `&mut [GroupSlot]`); a list longer than
   it is grouped up to the storage's length and the rest counted by `ungrouped()`, a correct
   grouping of that prefix. `ModeGroups` records the rule's `MatchKind`; each `ModeGroup`
