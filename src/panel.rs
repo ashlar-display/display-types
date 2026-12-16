@@ -255,123 +255,332 @@ impl SubpixelLayout {
     }
 }
 
-/// Physical interface standard type, decoded from Display Interface Data Block (0x0F)
-/// byte 0 bits 3:0.
+/// The interface type of a Display Interface Data Block (DisplayID 1.3 §4.12.1, Table 4-53):
+/// bits 7:4 of the payload's first byte.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DisplayInterfaceType {
-    /// Undefined / not specified (`0x0`).
-    Undefined,
-    /// Analog (VGA) interface (`0x1`).
+    /// Analog (`0h`); the low nibble is then an [`AnalogInterfaceSubtype`].
     Analog,
-    /// LVDS single link (`0x2`).
-    LvdsSingle,
-    /// LVDS dual link (`0x3`).
-    LvdsDual,
-    /// TMDS single link — DVI-D single or HDMI (`0x4`).
-    TmdsSingle,
-    /// TMDS dual link — DVI-DL or HDMI dual (`0x5`).
-    TmdsDual,
-    /// Embedded DisplayPort (eDP) (`0x6`).
-    EmbeddedDisplayPort,
-    /// External DisplayPort (DP) (`0x7`).
+    /// LVDS, generic (`1h`).
+    Lvds,
+    /// TMDS, generic (`2h`).
+    Tmds,
+    /// RSDS, generic (`3h`).
+    Rsds,
+    /// DVI-D (`4h`).
+    DviD,
+    /// DVI-I, analog section (`5h`).
+    DviIAnalog,
+    /// DVI-I, digital section (`6h`).
+    DviIDigital,
+    /// HDMI-A (`7h`).
+    HdmiA,
+    /// HDMI-B (`8h`).
+    HdmiB,
+    /// MDDI (`9h`).
+    Mddi,
+    /// DisplayPort (`Ah`).
     DisplayPort,
-    /// Proprietary interface (`0x8`).
-    Proprietary,
-    /// Reserved or unrecognized value (`0x9`–`0xF`).
+    /// Proprietary Digital Interface (`Bh`).
+    ProprietaryDigital,
+    /// A reserved code (`Ch`–`Fh`).
     Reserved(u8),
 }
 
 impl DisplayInterfaceType {
-    /// Decodes the interface type from the lower 4 bits of byte 0.
-    pub fn from_nibble(nibble: u8) -> Self {
-        match nibble & 0x0F {
-            0x0 => Self::Undefined,
-            0x1 => Self::Analog,
-            0x2 => Self::LvdsSingle,
-            0x3 => Self::LvdsDual,
-            0x4 => Self::TmdsSingle,
-            0x5 => Self::TmdsDual,
-            0x6 => Self::EmbeddedDisplayPort,
-            0x7 => Self::DisplayPort,
-            0x8 => Self::Proprietary,
+    /// Decodes a 4-bit interface type code (higher bits ignored).
+    pub fn from_code(code: u8) -> Self {
+        match code & 0x0F {
+            0x0 => Self::Analog,
+            0x1 => Self::Lvds,
+            0x2 => Self::Tmds,
+            0x3 => Self::Rsds,
+            0x4 => Self::DviD,
+            0x5 => Self::DviIAnalog,
+            0x6 => Self::DviIDigital,
+            0x7 => Self::HdmiA,
+            0x8 => Self::HdmiB,
+            0x9 => Self::Mddi,
+            0xA => Self::DisplayPort,
+            0xB => Self::ProprietaryDigital,
             v => Self::Reserved(v),
         }
     }
 }
 
-/// Content protection mechanism supported on the display interface, decoded from Display
-/// Interface Data Block (0x0F) byte 6 bits 1:0.
+/// The analog interface subtype (DisplayID 1.3 §4.12.1, Table 4-54): the low nibble of the
+/// payload's first byte when the interface type is [`DisplayInterfaceType::Analog`].
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnalogInterfaceSubtype {
+    /// 15HD/VGA (`0h`).
+    Vga15Hd,
+    /// VESA NAVI-V (15HD) (`1h`).
+    NaviV,
+    /// VESA NAVI-D (`2h`).
+    NaviD,
+    /// A reserved code (`3h`–`Fh`).
+    Reserved(u8),
+}
+
+impl AnalogInterfaceSubtype {
+    /// Decodes a 4-bit subtype code (higher bits ignored).
+    pub fn from_code(code: u8) -> Self {
+        match code & 0x0F {
+            0x0 => Self::Vga15Hd,
+            0x1 => Self::NaviV,
+            0x2 => Self::NaviD,
+            v => Self::Reserved(v),
+        }
+    }
+}
+
+/// The colour depths an interface supports for one encoding (DisplayID 1.3 §4.12.3, Table
+/// 4-56), one bit per depth: bit 0 is 6 bits per primary, bit 1 8 bits, and so on to bit 5,
+/// 16 bits. The RGB and YCbCr 4:4:4 bytes are laid out so; the YCbCr 4:2:2 byte starts at 8
+/// bits, and [`from_ycbcr422_byte`][Self::from_ycbcr422_byte] moves it into this layout.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct InterfaceColorDepths(u8);
+
+impl InterfaceColorDepths {
+    /// The depths, in bits per primary, in bit order.
+    pub const DEPTHS: [u8; 6] = [6, 8, 10, 12, 14, 16];
+
+    /// The RGB or YCbCr 4:4:4 byte: bits 5:0 are 16 to 6 bits; bits 7:6 reserved.
+    pub fn from_rgb_or_ycbcr444_byte(byte: u8) -> Self {
+        Self(byte & 0x3F)
+    }
+
+    /// The YCbCr 4:2:2 byte: bits 4:0 are 16 to 8 bits; bits 7:5 reserved.
+    pub fn from_ycbcr422_byte(byte: u8) -> Self {
+        Self((byte & 0x1F) << 1)
+    }
+
+    /// Whether `bits_per_primary` is supported; `false` for a depth the block cannot name.
+    pub fn supports(&self, bits_per_primary: u8) -> bool {
+        Self::DEPTHS
+            .iter()
+            .position(|&d| d == bits_per_primary)
+            .is_some_and(|bit| self.0 & (1 << bit) != 0)
+    }
+
+    /// The supported depths, in bits per primary, smallest first.
+    pub fn iter(&self) -> impl Iterator<Item = u8> + '_ {
+        Self::DEPTHS
+            .iter()
+            .enumerate()
+            .filter(|&(bit, _)| self.0 & (1 << bit) != 0)
+            .map(|(_, &d)| d)
+    }
+}
+
+/// The content protection method of a Display Interface Data Block (DisplayID 1.3 §4.12.4,
+/// Table 4-57): bits 2:0 of its byte.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InterfaceContentProtection {
     /// No content protection (`0`).
     None,
-    /// High-bandwidth Digital Content Protection (HDCP) (`1`).
+    /// HDCP (`1`).
     Hdcp,
-    /// DisplayPort Content Protection (DPCP) (`2`).
+    /// DTCP (`2`).
+    Dtcp,
+    /// DPCP (`3`).
     Dpcp,
-    /// Reserved or unrecognized value (`3`).
+    /// A reserved code: `4`–`7`, or `8`–`15` where a decoder reads the field wider than the
+    /// standard's three bits.
     Reserved(u8),
 }
 
 impl InterfaceContentProtection {
-    /// Decodes the content protection type from a 2-bit value (bits 1:0 of byte 6).
-    pub fn from_bits(bits: u8) -> Self {
-        match bits & 0x03 {
+    /// The content protection field in its byte: bits 2:0 (DisplayID 1.3 Table 4-57).
+    pub const FIELD_MASK: u8 = 0x07;
+
+    /// Decodes a content protection code, as given (`0`–`3` named, any other code reserved).
+    /// [`DisplayIdInterface::from_bytes`] passes the byte's bits 2:0.
+    pub fn from_code(code: u8) -> Self {
+        match code {
             0 => Self::None,
             1 => Self::Hdcp,
-            2 => Self::Dpcp,
+            2 => Self::Dtcp,
+            3 => Self::Dpcp,
             v => Self::Reserved(v),
         }
     }
 }
 
-/// Display interface capabilities, decoded from the Display Interface Data Block
-/// (DisplayID 1.x `0x0F`).
+/// The type of spread spectrum an interface supports (DisplayID 1.3 §4.12.6, Table 4-59):
+/// bits 7:6 of the spread spectrum byte.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpreadSpectrumType {
+    /// No spread (`00b`).
+    None,
+    /// Down spread (`01b`).
+    Down,
+    /// Center spread (`10b`).
+    Center,
+    /// Reserved (`11b`).
+    Reserved,
+}
+
+/// How a panel takes Data Enable and latches data (DisplayID 1.3 §4.12.7, Tables 4-61 and
+/// 4-62): bits 2:0 of an LVDS interface's second attribute byte or a proprietary digital
+/// interface's first.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DataEnableSettings {
+    /// Fixed mode (bit 2 set: DE held at a fixed level, the panel timed by its syncs) rather
+    /// than DE mode.
+    pub fixed_mode: bool,
+    /// Bit 1: in DE mode, DE is active low; in fixed mode, DE is held low.
+    pub low: bool,
+    /// Bit 0: data is latched on the shift clock's rising edge (else its falling edge).
+    pub strobe_rising_edge: bool,
+}
+
+impl DataEnableSettings {
+    /// Reads bits 2:0 of `byte`.
+    pub fn from_byte(byte: u8) -> Self {
+        Self {
+            fixed_mode: byte & 0x04 != 0,
+            low: byte & 0x02 != 0,
+            strobe_rising_edge: byte & 0x01 != 0,
+        }
+    }
+}
+
+/// An LVDS interface's attributes (DisplayID 1.3 §4.12.7, Tables 4-60 and 4-61).
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LvdsAttributes {
+    /// Bit 4 of the first attribute: 6-bit compatible colour mapping (least significant bits
+    /// on the 4th and 5th data pairs) rather than normal (most significant bits).
+    pub six_bit_compatible: bool,
+    /// Bit 3: 2.8 V supported.
+    pub supports_2_8v: bool,
+    /// Bit 2: 12 V supported.
+    pub supports_12v: bool,
+    /// Bit 1: 5 V supported.
+    pub supports_5v: bool,
+    /// Bit 0: 3.3 V supported.
+    pub supports_3_3v: bool,
+    /// The second attribute's Data Enable settings.
+    pub data_enable: DataEnableSettings,
+}
+
+/// A Display Interface Data Block (DisplayID 1.3 §4.12, tag `0Fh`), decoded from its 10-byte
+/// payload by [`from_bytes`][Self::from_bytes].
 ///
-/// Identifies the physical interface type, link characteristics, pixel clock range,
-/// and supported content protection mechanism.
-///
-/// Stored in [`DisplayCapabilities::display_id_interface`][crate::DisplayCapabilities::display_id_interface].
+#[cfg_attr(
+    feature = "alloc",
+    doc = " Stored in [`DisplayCapabilities::display_id_interface`][crate::DisplayCapabilities::display_id_interface]."
+)]
+#[cfg_attr(
+    not(feature = "alloc"),
+    doc = " Stored in `DisplayCapabilities::display_id_interface`."
+)]
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DisplayIdInterface {
-    /// Physical interface standard (LVDS, eDP, DisplayPort, TMDS, etc.).
+    /// The interface type (byte 0, bits 7:4).
     pub interface_type: DisplayInterfaceType,
-    /// Whether spread-spectrum clocking is supported on this interface.
-    pub spread_spectrum: bool,
-    /// Number of data lanes or LVDS pairs (raw count from byte 1 bits 3:0).
-    pub num_lanes: u8,
-    /// Minimum pixel clock in units of 10 kHz (from bytes 2–3, LE uint16).
-    pub min_pixel_clock_10khz: u32,
-    /// Maximum pixel clock in units of 10 kHz (from bytes 4–5, LE uint16).
-    pub max_pixel_clock_10khz: u32,
-    /// Content protection mechanism supported on this interface.
+    /// Byte 0, bits 3:0: the number of links or channels, or for an analog interface its
+    /// subtype ([`analog_subtype`][Self::analog_subtype]).
+    pub links: u8,
+    /// The interface standard's version (byte 1, bits 7:4).
+    pub interface_version: u8,
+    /// The interface standard's revision (byte 1, bits 3:0).
+    pub interface_revision: u8,
+    /// The colour depths supported for RGB (byte 2).
+    pub rgb_depths: InterfaceColorDepths,
+    /// The colour depths supported for YCbCr 4:4:4 (byte 3).
+    pub ycbcr444_depths: InterfaceColorDepths,
+    /// The colour depths supported for YCbCr 4:2:2 (byte 4).
+    pub ycbcr422_depths: InterfaceColorDepths,
+    /// The content protection method (byte 5, bits 2:0; bits 7:3 reserved).
     pub content_protection: InterfaceContentProtection,
+    /// The content protection standard's version (byte 6, bits 7:4).
+    pub content_protection_version: u8,
+    /// The content protection standard's revision (byte 6, bits 3:0).
+    pub content_protection_revision: u8,
+    /// The spread spectrum type (byte 7, bits 7:6).
+    pub spread_spectrum: SpreadSpectrumType,
+    /// The spread, in 0.1 % (byte 7, bits 3:0: 0–1.5 %).
+    pub spread_tenths_percent: u8,
+    /// The first interface type dependent attribute (byte 8) as read; see
+    /// [`lvds_attributes`][Self::lvds_attributes] and
+    /// [`proprietary_data_enable`][Self::proprietary_data_enable].
+    pub attribute_1: u8,
+    /// The second interface type dependent attribute (byte 9) as read.
+    pub attribute_2: u8,
 }
 
 impl DisplayIdInterface {
-    /// Constructs a [`DisplayIdInterface`] from its decoded fields.
-    pub fn new(
-        interface_type: DisplayInterfaceType,
-        spread_spectrum: bool,
-        num_lanes: u8,
-        min_pixel_clock_10khz: u32,
-        max_pixel_clock_10khz: u32,
-        content_protection: InterfaceContentProtection,
-    ) -> Self {
+    /// The block's payload length (DisplayID 1.3 §4.12: fixed, 10 bytes).
+    pub const PAYLOAD_LEN: usize = 10;
+
+    /// Decodes the block's 10-byte payload (after the tag, revision and length bytes).
+    pub fn from_bytes(payload: &[u8; Self::PAYLOAD_LEN]) -> Self {
+        let high = |b: u8| b >> 4;
+        let low = |b: u8| b & 0x0F;
         Self {
-            interface_type,
-            spread_spectrum,
-            num_lanes,
-            min_pixel_clock_10khz,
-            max_pixel_clock_10khz,
-            content_protection,
+            interface_type: DisplayInterfaceType::from_code(high(payload[0])),
+            links: low(payload[0]),
+            interface_version: high(payload[1]),
+            interface_revision: low(payload[1]),
+            rgb_depths: InterfaceColorDepths::from_rgb_or_ycbcr444_byte(payload[2]),
+            ycbcr444_depths: InterfaceColorDepths::from_rgb_or_ycbcr444_byte(payload[3]),
+            ycbcr422_depths: InterfaceColorDepths::from_ycbcr422_byte(payload[4]),
+            content_protection: InterfaceContentProtection::from_code(
+                payload[5] & InterfaceContentProtection::FIELD_MASK,
+            ),
+            content_protection_version: high(payload[6]),
+            content_protection_revision: low(payload[6]),
+            spread_spectrum: match payload[7] >> 6 {
+                0 => SpreadSpectrumType::None,
+                1 => SpreadSpectrumType::Down,
+                2 => SpreadSpectrumType::Center,
+                _ => SpreadSpectrumType::Reserved,
+            },
+            spread_tenths_percent: low(payload[7]),
+            attribute_1: payload[8],
+            attribute_2: payload[9],
         }
+    }
+
+    /// The analog subtype, for an analog interface.
+    pub fn analog_subtype(&self) -> Option<AnalogInterfaceSubtype> {
+        (self.interface_type == DisplayInterfaceType::Analog)
+            .then(|| AnalogInterfaceSubtype::from_code(self.links))
+    }
+
+    /// An LVDS interface's attributes (Tables 4-60 and 4-61), for an LVDS interface.
+    pub fn lvds_attributes(&self) -> Option<LvdsAttributes> {
+        (self.interface_type == DisplayInterfaceType::Lvds).then(|| LvdsAttributes {
+            six_bit_compatible: self.attribute_1 & 0x10 != 0,
+            supports_2_8v: self.attribute_1 & 0x08 != 0,
+            supports_12v: self.attribute_1 & 0x04 != 0,
+            supports_5v: self.attribute_1 & 0x02 != 0,
+            supports_3_3v: self.attribute_1 & 0x01 != 0,
+            data_enable: DataEnableSettings::from_byte(self.attribute_2),
+        })
+    }
+
+    /// A proprietary digital interface's Data Enable settings (Table 4-62), for that
+    /// interface type.
+    pub fn proprietary_data_enable(&self) -> Option<DataEnableSettings> {
+        (self.interface_type == DisplayInterfaceType::ProprietaryDigital)
+            .then(|| DataEnableSettings::from_byte(self.attribute_1))
     }
 }
 
@@ -440,7 +649,14 @@ impl TileBezelInfo {
 /// rectangular grid. Each tile reports its own position and dimensions; the host
 /// assembles the full image across all tiles.
 ///
-/// Stored in [`DisplayCapabilities::tiled_topology`][crate::DisplayCapabilities::tiled_topology].
+#[cfg_attr(
+    feature = "alloc",
+    doc = " Stored in [`DisplayCapabilities::tiled_topology`][crate::DisplayCapabilities::tiled_topology]."
+)]
+#[cfg_attr(
+    not(feature = "alloc"),
+    doc = " Stored in `DisplayCapabilities::tiled_topology`."
+)]
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -493,167 +709,99 @@ impl DisplayIdTiledTopology {
     }
 }
 
-/// Stereo content format, decoded from Stereo Display Interface Data Block (0x10) byte 0
-/// bits 3:0.
+/// The power sequence delays T1–T6 of an Interface Power Sequencing Data Block (DisplayID 1.3
+/// §4.10, tag `0Dh`; the delays as Figure 4-11 there draws them).
 ///
-/// Describes how left-eye and right-eye images are encoded in the video signal.
-#[non_exhaustive]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StereoViewingMode {
-    /// Field sequential — left and right frames alternate at double frame rate (`0`).
-    ///
-    /// Requires an external sync signal to the glasses. The polarity of that signal
-    /// is encoded in [`DisplayIdStereoInterface::sync_polarity_positive`].
-    FieldSequential,
-    /// Side-by-side — left and right images packed horizontally at half width each (`1`).
-    SideBySide,
-    /// Top-and-bottom — left and right images packed vertically at half height each (`2`).
-    TopAndBottom,
-    /// Row interleaved — odd display rows carry the left eye, even rows the right eye (`3`).
-    RowInterleaved,
-    /// Column interleaved — odd display columns carry the left eye, even columns the right (`4`).
-    ColumnInterleaved,
-    /// Pixel interleaved / checkerboard — left and right pixels alternate in a
-    /// checkerboard pattern (`5`).
-    PixelInterleaved,
-    /// Reserved or unrecognized value (`6`–`15`).
-    Reserved(u8),
-}
-
-impl StereoViewingMode {
-    /// Decodes the stereo viewing mode from the lower 4 bits of byte 0.
-    pub fn from_nibble(nibble: u8) -> Self {
-        match nibble & 0x0F {
-            0 => Self::FieldSequential,
-            1 => Self::SideBySide,
-            2 => Self::TopAndBottom,
-            3 => Self::RowInterleaved,
-            4 => Self::ColumnInterleaved,
-            5 => Self::PixelInterleaved,
-            v => Self::Reserved(v),
-        }
-    }
-}
-
-/// Physical interface used to deliver stereo synchronization to the glasses, decoded from
-/// Stereo Display Interface Data Block (0x10) byte 1.
-#[non_exhaustive]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StereoSyncInterface {
-    /// Sync delivered via the display's own video connector — no dedicated stereo port (`0`).
-    DisplayConnector,
-    /// VESA 3-pin DIN stereo connector (`1`).
-    VesaDin,
-    /// Infrared (IR) wireless sync (`2`).
-    Infrared,
-    /// Radio frequency (RF) wireless sync (`3`).
-    RadioFrequency,
-    /// Reserved or unrecognized value (`4`–`255`).
-    Reserved(u8),
-}
-
-impl StereoSyncInterface {
-    /// Decodes the stereo sync interface from the raw byte 1 value.
-    pub fn from_byte(byte: u8) -> Self {
-        match byte {
-            0 => Self::DisplayConnector,
-            1 => Self::VesaDin,
-            2 => Self::Infrared,
-            3 => Self::RadioFrequency,
-            v => Self::Reserved(v),
-        }
-    }
-}
-
-/// Stereo display interface parameters, decoded from the Stereo Display Interface Data Block
-/// (DisplayID 1.x `0x10`).
-///
-/// Describes how stereoscopic 3D content is encoded and how synchronization is delivered
-/// to active-shutter glasses.
-///
-/// Stored in [`DisplayCapabilities::stereo_interface`][crate::DisplayCapabilities::stereo_interface].
-#[non_exhaustive]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DisplayIdStereoInterface {
-    /// How left-eye and right-eye images are encoded in the video signal.
-    pub viewing_mode: StereoViewingMode,
-    /// Polarity of the 3D sync signal sent to the glasses.
-    ///
-    /// `true` = positive (glasses open left eye on high); `false` = negative.
-    /// Only meaningful for [`StereoViewingMode::FieldSequential`].
-    pub sync_polarity_positive: bool,
-    /// Physical channel used to deliver the sync signal to the glasses.
-    pub sync_interface: StereoSyncInterface,
-}
-
-impl DisplayIdStereoInterface {
-    /// Constructs a [`DisplayIdStereoInterface`] from its decoded fields.
-    pub fn new(
-        viewing_mode: StereoViewingMode,
-        sync_polarity_positive: bool,
-        sync_interface: StereoSyncInterface,
-    ) -> Self {
-        Self {
-            viewing_mode,
-            sync_polarity_positive,
-            sync_interface,
-        }
-    }
-}
-
-/// Panel interface power sequencing timing parameters, decoded from the Interface Power
-/// Sequencing Block (DisplayID 1.x `0x0D`).
-///
-/// Describes the minimum delays required when powering the display panel on and off.
-/// All fields are raw counts in **2 ms units** per DisplayID 1.x §4.11;
-/// multiply by 2 to obtain milliseconds.
-///
-/// The six parameters (T1–T6) follow the standard LVDS/eDP power sequencing model:
-///
-/// ```text
-/// Power-on:   [VCC on] →T1→ [Signal on] →T2→ [Backlight on]
-/// Power-off:  [Backlight off] →T3→ [Signal off] →T4→ [VCC off]
-/// Minimum off time: T5 (VCC), T6 (Backlight)
-/// ```
+/// Each field is the count the block stores, reserved bits cleared; its unit differs by field,
+/// and each has a method giving it in microseconds. T1 has a range (a minimum and a maximum),
+/// T2 and T3 a maximum (their minimum is 0), T4–T6 a minimum.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PowerSequencing {
-    /// T1: minimum delay from power supply enable to interface signal valid (2 ms units).
-    pub t1_power_to_signal: u8,
-    /// T2: minimum delay from interface signal enable to backlight enable (2 ms units).
-    pub t2_signal_to_backlight: u8,
-    /// T3: minimum delay from backlight disable to interface signal disable (2 ms units).
-    pub t3_backlight_to_signal_off: u8,
-    /// T4: minimum delay from interface signal disable to power supply disable (2 ms units).
-    pub t4_signal_to_power_off: u8,
-    /// T5: minimum power supply off time before power can be re-applied (2 ms units).
-    pub t5_power_off_min: u8,
-    /// T6: minimum backlight off time (2 ms units).
-    pub t6_backlight_off_min: u8,
+    /// T1's minimum, in 0.1 ms (0–15: 0–1.5 ms).
+    pub t1_min: u8,
+    /// T1's maximum, in 2 ms (0–15: 0–30 ms).
+    pub t1_max: u8,
+    /// T2's maximum, in 2 ms (0–63: 0–126 ms).
+    pub t2_max: u8,
+    /// T3's maximum, in 2 ms (0–63: 0–126 ms).
+    pub t3_max: u8,
+    /// T4's minimum, in 10 ms (0–127: 0–1270 ms).
+    pub t4_min: u8,
+    /// T5's minimum, in 10 ms (0–63: 0–630 ms).
+    pub t5_min: u8,
+    /// T6's minimum, in 10 ms (0–63: 0–630 ms).
+    pub t6_min: u8,
 }
 
 impl PowerSequencing {
-    /// Constructs a [`PowerSequencing`] from its decoded T1–T6 timing fields.
-    pub fn new(
-        t1_power_to_signal: u8,
-        t2_signal_to_backlight: u8,
-        t3_backlight_to_signal_off: u8,
-        t4_signal_to_power_off: u8,
-        t5_power_off_min: u8,
-        t6_backlight_off_min: u8,
-    ) -> Self {
+    /// The block's payload length (DisplayID 1.3 §4.10: fixed, 6 bytes).
+    pub const PAYLOAD_LEN: usize = 6;
+
+    /// T1's minimum's unit, in µs (0.1 ms).
+    pub const T1_MIN_UNIT_US: u32 = 100;
+    /// The unit of T1's, T2's and T3's maximums, in µs (2 ms).
+    pub const MAX_UNIT_US: u32 = 2_000;
+    /// The unit of T4's, T5's and T6's minimums, in µs (10 ms).
+    pub const MIN_UNIT_US: u32 = 10_000;
+
+    /// Payload byte 0, bits 7:4: T1's minimum.
+    const T1_MIN_SHIFT: u32 = 4;
+    /// Payload byte 0, bits 3:0: T1's maximum.
+    const T1_MAX_MASK: u8 = 0x0F;
+    /// Payload bytes 1, 2, 4 and 5, bits 5:0: T2's and T3's maximums, T5's and T6's minimums.
+    const SIX_BIT_MASK: u8 = 0x3F;
+    /// Payload byte 3, bits 6:0: T4's minimum.
+    const SEVEN_BIT_MASK: u8 = 0x7F;
+
+    /// Decodes the block's 6-byte payload (after the tag, revision and length bytes),
+    /// clearing the reserved bits.
+    pub fn from_bytes(payload: &[u8; Self::PAYLOAD_LEN]) -> Self {
         Self {
-            t1_power_to_signal,
-            t2_signal_to_backlight,
-            t3_backlight_to_signal_off,
-            t4_signal_to_power_off,
-            t5_power_off_min,
-            t6_backlight_off_min,
+            t1_min: payload[0] >> Self::T1_MIN_SHIFT,
+            t1_max: payload[0] & Self::T1_MAX_MASK,
+            t2_max: payload[1] & Self::SIX_BIT_MASK,
+            t3_max: payload[2] & Self::SIX_BIT_MASK,
+            t4_min: payload[3] & Self::SEVEN_BIT_MASK,
+            t5_min: payload[4] & Self::SIX_BIT_MASK,
+            t6_min: payload[5] & Self::SIX_BIT_MASK,
         }
+    }
+
+    /// T1's minimum, in µs.
+    pub fn t1_min_us(&self) -> u32 {
+        u32::from(self.t1_min) * Self::T1_MIN_UNIT_US
+    }
+
+    /// T1's maximum, in µs.
+    pub fn t1_max_us(&self) -> u32 {
+        u32::from(self.t1_max) * Self::MAX_UNIT_US
+    }
+
+    /// T2's maximum, in µs.
+    pub fn t2_max_us(&self) -> u32 {
+        u32::from(self.t2_max) * Self::MAX_UNIT_US
+    }
+
+    /// T3's maximum, in µs.
+    pub fn t3_max_us(&self) -> u32 {
+        u32::from(self.t3_max) * Self::MAX_UNIT_US
+    }
+
+    /// T4's minimum, in µs.
+    pub fn t4_min_us(&self) -> u32 {
+        u32::from(self.t4_min) * Self::MIN_UNIT_US
+    }
+
+    /// T5's minimum, in µs.
+    pub fn t5_min_us(&self) -> u32 {
+        u32::from(self.t5_min) * Self::MIN_UNIT_US
+    }
+
+    /// T6's minimum, in µs.
+    pub fn t6_min_us(&self) -> u32 {
+        u32::from(self.t6_min) * Self::MIN_UNIT_US
     }
 }
 
@@ -661,14 +809,102 @@ impl PowerSequencing {
 mod tests {
     use super::*;
 
+    /// Each field is read from its own bits; a set reserved bit changes nothing. The bytes are
+    /// written here from DisplayID 1.3 §4.10, not from the type's constants.
     #[test]
-    fn power_sequencing_new_keeps_each_delay_in_its_field() {
-        let p = PowerSequencing::new(1, 2, 3, 4, 5, 6);
-        assert_eq!(p.t1_power_to_signal, 1);
-        assert_eq!(p.t2_signal_to_backlight, 2);
-        assert_eq!(p.t3_backlight_to_signal_off, 3);
-        assert_eq!(p.t4_signal_to_power_off, 4);
-        assert_eq!(p.t5_power_off_min, 5);
-        assert_eq!(p.t6_backlight_off_min, 6);
+    fn power_sequencing_reads_each_field_from_its_bits() {
+        // T1 min 0.5 ms, max 10 ms; T2 max 20 ms; T3 max 126 ms; T4 min 1270 ms; T5 min 50 ms;
+        // T6 min 630 ms. Every reserved bit set.
+        let p = PowerSequencing::from_bytes(&[
+            0x55,
+            0xC0 | 10,
+            0xC0 | 63,
+            0x80 | 127,
+            0xC0 | 5,
+            0xC0 | 63,
+        ]);
+        assert_eq!((p.t1_min, p.t1_max), (5, 5));
+        assert_eq!((p.t2_max, p.t3_max), (10, 63));
+        assert_eq!((p.t4_min, p.t5_min, p.t6_min), (127, 5, 63));
+        assert_eq!((p.t1_min_us(), p.t1_max_us()), (500, 10_000));
+        assert_eq!((p.t2_max_us(), p.t3_max_us()), (20_000, 126_000));
+        assert_eq!(
+            (p.t4_min_us(), p.t5_min_us(), p.t6_min_us()),
+            (1_270_000, 50_000, 630_000)
+        );
+    }
+
+    /// Each field of a Display Interface payload, written from DisplayID 1.3 §4.12: LVDS, 2
+    /// links, version 1.2; RGB 6 and 8 bits, 4:4:4 10 bits, 4:2:2 8 and 16 bits (each with its
+    /// reserved bits set); HDCP 1.4; down spread 0.5 %; 6-bit compatible, 3.3 V; fixed mode,
+    /// held low, rising edge.
+    #[test]
+    fn display_interface_reads_each_field() {
+        let i = DisplayIdInterface::from_bytes(&[
+            0x12, 0x12, 0xC3, 0xC4, 0xF1, 0x01, 0x14, 0x45, 0x11, 0x07,
+        ]);
+        assert_eq!(i.interface_type, DisplayInterfaceType::Lvds);
+        assert_eq!((i.links, i.analog_subtype()), (2, None));
+        assert_eq!((i.interface_version, i.interface_revision), (1, 2));
+        assert!(i.rgb_depths.iter().eq([6, 8]));
+        assert!(i.ycbcr444_depths.iter().eq([10]));
+        assert!(i.ycbcr422_depths.iter().eq([8, 16]));
+        assert!(!i.ycbcr422_depths.supports(6) && !i.rgb_depths.supports(7));
+        assert_eq!(i.content_protection, InterfaceContentProtection::Hdcp);
+        assert_eq!(
+            (i.content_protection_version, i.content_protection_revision),
+            (1, 4)
+        );
+        assert_eq!(
+            (i.spread_spectrum, i.spread_tenths_percent),
+            (SpreadSpectrumType::Down, 5)
+        );
+        let lvds = i.lvds_attributes().expect("an LVDS interface");
+        assert!(lvds.six_bit_compatible && lvds.supports_3_3v);
+        assert!(!lvds.supports_2_8v && !lvds.supports_12v && !lvds.supports_5v);
+        let de = lvds.data_enable;
+        assert!(de.fixed_mode && de.low && de.strobe_rising_edge);
+        assert_eq!(i.proprietary_data_enable(), None);
+    }
+
+    /// An analog interface's low nibble is its subtype; a proprietary digital interface's
+    /// first attribute holds its Data Enable settings.
+    #[test]
+    fn display_interface_analog_subtype_and_proprietary_attributes() {
+        let analog = DisplayIdInterface::from_bytes(&[0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(analog.interface_type, DisplayInterfaceType::Analog);
+        assert_eq!(analog.analog_subtype(), Some(AnalogInterfaceSubtype::NaviD));
+        assert_eq!(analog.lvds_attributes(), None);
+
+        let pdi = DisplayIdInterface::from_bytes(&[0xB1, 0, 0, 0, 0, 0, 0, 0xC0, 0x02, 0]);
+        assert_eq!(pdi.interface_type, DisplayInterfaceType::ProprietaryDigital);
+        assert_eq!(pdi.spread_spectrum, SpreadSpectrumType::Reserved);
+        let de = pdi
+            .proprietary_data_enable()
+            .expect("a proprietary interface");
+        assert!(!de.fixed_mode && de.low && !de.strobe_rising_edge);
+    }
+
+    /// Content protection is read from bits 2:0: a set reserved bit 3 is ignored.
+    #[test]
+    fn display_interface_content_protection_ignores_reserved_bit_3() {
+        let i = DisplayIdInterface::from_bytes(&[0xA1, 0, 0, 0, 0, 0x0B, 0, 0, 0, 0]);
+        assert_eq!(i.content_protection, InterfaceContentProtection::Dpcp);
+        assert_eq!(
+            InterfaceContentProtection::from_code(0x05),
+            InterfaceContentProtection::Reserved(5)
+        );
+        assert_eq!(
+            InterfaceContentProtection::from_code(0x0B),
+            InterfaceContentProtection::Reserved(0x0B)
+        );
+    }
+
+    #[test]
+    fn power_sequencing_all_zero_is_zero_delays() {
+        assert_eq!(
+            PowerSequencing::from_bytes(&[0; 6]),
+            PowerSequencing::default()
+        );
     }
 }

@@ -131,6 +131,14 @@ pub struct Cea861Capabilities {
     /// Each entry is `(vic_number, is_native)`. VICs beyond the range of the
     /// built-in lookup table are included here but do not produce an entry in
     /// `DisplayCapabilities::supported_modes`.
+    ///
+    /// Entries are in descriptor order, and a parser keeps one for a reserved byte
+    /// ([`SvdByte::Reserved`][super::SvdByte::Reserved]) too, as the byte itself and not
+    /// native, so that later entries keep their positions. **Not every entry is a VIC:** 0,
+    /// 128, 254 and 255, and 129–192 where a parser gives those bytes no VIC, name no timing
+    /// and are to be skipped by whatever reads the list as VICs, while still counting toward
+    /// the position. A parser reproducing a driver that gives a 00h byte no position (piaf's
+    /// `SvdZeroByte::Skipped`) has no entry for it.
     pub vics: Vec<(u8, bool)>,
     /// Short Audio Descriptors from the CEA Audio Data Block (tag `0x01`).
     pub audio_descriptors: Vec<ShortAudioDescriptor>,
@@ -165,11 +173,15 @@ pub struct Cea861Capabilities {
     /// Raw Short Video References from the Video Format Preference Data Block
     /// (extended tag `0x0D`), if present.
     pub video_format_preferences: Vec<u8>,
-    /// VICs from the YCbCr 4:2:0 Video Data Block (extended tag `0x0E`).
+    /// VICs from the YCbCr 4:2:0 Video Data Block (extended tag `0x0E`), in descriptor
+    /// order. As in `vics`, not every entry is a VIC.
     pub y420_vics: Vec<u8>,
     /// Raw capability bitmap from the YCbCr 4:2:0 Capability Map Data Block
-    /// (extended tag `0x0F`).
-    pub y420_capability_map: Vec<u8>,
+    /// (extended tag `0x0F`), bit `n` (LSB first in each byte) for the Short Video
+    /// Descriptor at position `n`; `None` without the block. `Some` of no bytes is a block
+    /// that carries no bitmap, which is not the same: it says every Short Video Descriptor
+    /// also takes YCbCr 4:2:0.
+    pub y420_capability_map: Option<Vec<u8>>,
     /// Decoded VESA Display Device Data Block (extended tag `0x02`), if present.
     pub vesa_display_device: Option<VesaDisplayDeviceBlock>,
     /// Additional timing modes from VESA Video Timing Block Extension blocks
@@ -217,7 +229,7 @@ impl Cea861Capabilities {
             hdr_dynamic_metadata: Vec::new(),
             video_format_preferences: Vec::new(),
             y420_vics: Vec::new(),
-            y420_capability_map: Vec::new(),
+            y420_capability_map: None,
             vesa_display_device: None,
             vtb_ext: Vec::new(),
             vendor_specific_video: Vec::new(),

@@ -58,7 +58,11 @@ pub struct WhitePoint {
 ///
 /// Gamma is encoded as `(value * 100) - 100`, so a stored byte of `120` represents
 /// gamma 2.20. A byte value of `0xFF` means gamma is undefined; use `None` on
-/// [`DisplayCapabilities`][crate::DisplayCapabilities] in that case.
+#[cfg_attr(
+    feature = "alloc",
+    doc = " [`DisplayCapabilities`][crate::DisplayCapabilities] in that case."
+)]
+#[cfg_attr(not(feature = "alloc"), doc = " `DisplayCapabilities` in that case.")]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DisplayGamma(u8);

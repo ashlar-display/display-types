@@ -7,6 +7,248 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **One Stereo Display Interface type for DisplayID 1.x and 2.x**: DisplayID 1.3's block
+  `10h` (§4.13) has the layout of 2.x's `27h` (2.0 and 2.1a §4.6), so both are a
+  `DisplayIdStereoInterface`, kept in `DisplayIdCapabilities::stereo_interfaces: Vec<_>`, one
+  per block (`stereo_interface_v2: Option<_>` is gone). The 2.x types lose their suffix:
+  `DisplayIdStereoInterfaceV2` is `DisplayIdStereoInterface`, which gains `tag` and `new`;
+  `StereoViewingMethodV2` is `StereoViewingMethod`; `StereoTimingScopeV2` is
+  `StereoTimingScope`. `StereoViewingMethod::StackedFrame`'s `top_half: StereoEye` is
+  `views: StackedFrameViews` (`LeftOnTop`, `Reserved`, `RightOnTop`, `NotRead`), since bit 0 =
+  1 is reserved. The 1.x types, which described a layout DisplayID does not define, are
+  removed: `panel::DisplayIdStereoInterface`, `StereoViewingMode`, `StereoSyncInterface`, and
+  `DisplayCapabilities::stereo_interface`. Re-exported at the root: `StereoViewingMethod`,
+  `StereoEye`, `DualInterfaceMirroring`, `StackedFrameViews`.
+- **`DisplayIdInterface` follows DisplayID 1.3 §4.12**: it described a 7-byte block (an
+  interface type in the low nibble, a lane count, a pixel clock range, content protection in
+  bits 1:0) that DisplayID does not define. It now holds the 10-byte block: `interface_type`
+  (Table 4-53's codes) and `links` (or an analog subtype, `analog_subtype()`), the interface
+  version and revision, `rgb_depths`, `ycbcr444_depths` and `ycbcr422_depths`
+  (`InterfaceColorDepths`), `content_protection` (bits 2:0) and its version and revision,
+  `spread_spectrum` (`SpreadSpectrumType`) and `spread_tenths_percent`, and the two interface
+  type dependent attributes with `lvds_attributes()` (`LvdsAttributes`) and
+  `proprietary_data_enable()` (`DataEnableSettings`). `DisplayIdInterface::new` is replaced by
+  `from_bytes`. `DisplayInterfaceType`'s variants are DisplayID 1.3's codes and `from_nibble`
+  is `from_code`; `InterfaceContentProtection` gains `Dtcp`, and `from_bits` is `from_code`,
+  which decodes a code as given (`FIELD_MASK` is the standard's bits 2:0). New:
+  `AnalogInterfaceSubtype`, `InterfaceColorDepths`, `SpreadSpectrumType`, `LvdsAttributes`,
+  `DataEnableSettings`.
+- **`PowerSequencing` follows DisplayID 1.3 §4.10**: its fields were six "minimum" delays in
+  2 ms units, a layout DisplayID does not define. It now holds T1's minimum (0.1 ms) and
+  maximum (2 ms), T2's and T3's maximums (2 ms), and T4's to T6's minimums (10 ms), named
+  `t1_min`, `t1_max`, `t2_max`, `t3_max`, `t4_min`, `t5_min`, `t6_min`, with a `_us` method for
+  each in microseconds. `PowerSequencing::new` is replaced by `PowerSequencing::from_bytes`,
+  which decodes the block's 6-byte payload and clears its reserved bits, as edid-decode and
+  NVIDIA's open-gpu-kernel-modules read it.
+- **`Cea861Capabilities::y420_capability_map` is an `Option<Vec<u8>>`**, `None` without a
+  Capability Map Data Block. As a `Vec`, a block with no bitmap, which says every Short
+  Video Descriptor also takes YCbCr 4:2:0, could not be told from no block.
+- **`T7VtdbBlock` has no `y420` field**, and `T7VtdbBlock::new` takes the revision and the
+  mode only. The flag was read from a second header byte that DisplayID 2.1a §4.3.1's Type VII
+  block does not have (its revision byte is followed by the descriptor, the block packed in a
+  CTA data block without its length byte), and edid-decode, libdisplay-info and NVIDIA's
+  open-gpu-kernel-modules read no 4:2:0 flag for it.
+- **`ModeSource` names every kind of declaration**, one variant per encoding, so a mode's
+  source tells apart every declaration of it: `Established`, `EstablishedIii`, `Standard`,
+  `Cvt3Byte`, `Dtd`, `Svd`, `Y420Vdb`, `DisplayId`, `Table` and `Extension`, with the parts
+  `DescriptorPlace`, `DtdArea`, `DisplayIdContainer`, `DisplayIdTiming` and `TimingCode`.
+  The accessors `vic()`, `hdmi_vic()`, `dmt_id()` and `block()` read the code or block
+  whatever the variant. From the old variants:
+
+  | 0.7 | now | to read the code |
+  |---|---|---|
+  | `ModeSource::Vic(n)` (from `vic_to_mode`) | `ModeSource::Table(TimingCode::Vic(Vic::new(n)))` | `source.vic()` |
+  | `ModeSource::DmtId(id)` (from `dmt_to_mode`) | `ModeSource::Table(TimingCode::Dmt(DmtId::new(id)))` | `source.dmt_id()` |
+  | `ModeSource::Dtd { block, index }` | `ModeSource::Dtd { block, area: DtdArea::Descriptors, index }` | |
+
+  `Vic` and `DmtId` are removed, not deprecated: a parser never produces them, so a match
+  on them would compile and never match. Match on the accessors instead
+  (`source.and_then(|s| s.vic())`).
+  - **The `serde` form changes for every source**: `{"Vic":16}` is now
+    `{"Table":{"Vic":16}}`, `{"DmtId":82}` is `{"Table":{"Dmt":82}}`, and
+    `{"Dtd":{"block":0,"index":0}}` is `{"Dtd":{"block":0,"area":"Descriptors","index":0}}`.
+    Dumps with the old forms no longer deserialize.
+  - **`ModeSource` moved from `capabilities` to `mode_source`**; the crate-root path
+    `display_types::ModeSource` is unchanged.
+  - **`VideoMode` grows from 60 to 64 bytes**; `Option<ModeSource>` is 7 bytes, up from 4.
+- **The DMT table is its own module, `dmt`, and its lookups take `DmtId`.** The table is
+  VESA DMT's, not CTA-861's, so it leaves `cea861` as `vic_table`'s counterpart; the old path
+  is removed, not re-exported (a `#[deprecated]` on a `pub use` has no effect). The four
+  functions keep their names and take or return the `DmtId` that `ModeSource` already uses:
+
+  | 0.7 | now |
+  |---|---|
+  | `cea861::dmt_to_mode(id: u16)` | `dmt::dmt_to_mode(id: DmtId)` |
+  | `cea861::dmt_std_code(id: u16)` | `dmt::dmt_std_code(id: DmtId)` |
+  | `cea861::dmt_cvt_code(id: u16)` | `dmt::dmt_cvt_code(id: DmtId)` |
+  | `cea861::dmt_id_from_std_code(code) -> Option<u16>` | `dmt::dmt_id_from_std_code(code) -> Option<DmtId>` |
+  | `cea861::dmt_table` (the module) | `dmt` |
+
+  A loop over raw IDs maps them first: `(1..=0x58).filter_map(dmt_to_mode)` is
+  `(1..=0x58).map(DmtId::new).filter_map(dmt_to_mode)`, and an ID read back is `id.get()`.
+  `cea861::vic_to_mode` is unchanged.
+
+### Added
+
+- **`cea861::SvdByte`**: decodes a Short Video Descriptor's byte, `Vic { vic, native }` or
+  `Reserved`. 129–192 are native VICs 1–64; 1–127 and 193–253 are the VIC itself; 0, 128,
+  254 and 255 are reserved.
+- **`SourceList<N>`, `DISPLAYID_PREFERRED_CAPACITY` and
+  `DisplayCapabilities::displayid_preferred`**: a fixed-capacity list of `ModeSource`s in
+  address order, with the number that did not fit (`dropped()`), in every build (no
+  `alloc`). `displayid_preferred` holds the source of each DisplayID timing whose preferred
+  bit is set (capacity 8), whether or not the timing gave a mode. With `serde` a list is
+  `{ sources, dropped }`, a dump without the field loads as empty, and a dump whose sources
+  are not in address order, or are more than the capacity, is an error.
+- **`mode_source`, the codes and timings a mode's source names.**
+  - **Code newtypes `DmtId`, `Vic` and `HdmiVic`**: two bytes each, since DisplayID 2.1a
+    §4.3.2 allows 2-byte codes for all three. A code is held as the data carries it, 0
+    included. With `serde` each serializes as a number.
+  - **Timing enums `EstablishedTiming`** (E-EDID A.2 Table 3.18), **`EstablishedIiiTiming`**
+    (Table 3.36) **and `CvtRate`** (Table 3.35): one variant per bit, named by size and rate
+    (`M1280x768At60Rb`). Each has `ALL` in address order, is ordered (`Ord`) in that order,
+    and gives its bit's `address()`
+    (`CvtRate`: `bit()`); the established ones give `dmt_id()`, and `EstablishedTiming`
+    the table's `size()` and `refresh_hz()`, for the five formats DMT does not list too;
+    `CvtRate` gives its `refresh_hz()`.
+  - **Flags types `EstablishedTimings`, `EstablishedIiiTimings` and `CvtRates`**: the bytes
+    as read, every bit named, reserved and manufacturer bits included, with `from_bytes`
+    (`CvtRates::from_byte`), `timings()` / `rates()` and `CvtRates::preferred_rate_hz()`.
+- **`ModeOrder`, the order a list of modes is kept in** (`mode_list`): a trait ranking two
+  modes, ties keeping the list's order, with closures as orders and three presets. The
+  presets assume a list in address order, as piaf gives it; `sort_modes` sorts a list by
+  an order stably, without allocating and without panicking on an inconsistent order, so
+  any order can be derived from piaf's list in every build. `ListOrder` ranks every pair
+  equal (the default). `EEdidOrder` follows E-EDID A.2
+  Table 5.1 by each mode's source: base DTDs, extension DTDs, CVT 3-byte codes, standard
+  timings, established timings, then the kinds the table does not place. `DetailOrder` puts
+  a DTD first, then a mode with a pixel clock, then one with a source.
+- **`ModeMatch`, whether two declarations are one mode, and why not** (`mode_list`): a
+  trait whose one required method, `differences`, decides and explains: `None` for one
+  mode, otherwise the reasons in the rule's own `Difference` type (`Some` never empty), so
+  the explanation cannot disagree with the decision. `same` is derived in `ModeMatchExt`,
+  which cannot be overridden. Closures returning `Option<D>` are rules. The default,
+  `ExactTiming`, reports every differing field as `TimingFields`. Two declarations with a timing are one
+  mode when every signal field both carry is equal (a 60 Hz VIC and a 59.94 Hz DTD stay
+  apart); a declaration without one matches by size, scan and the rate to the hertz. How or
+  where a declaration was read (`source`, the readings, `cvt_algorithm`,
+  `ntsc_fractional_refresh`, `y420`) is not compared, so VIC 2 and VIC 3 are one mode.
+  Chosen as the least judgement, not yet surveyed.
+- **`group_modes`, grouping a list of modes** (`mode_list`): by a `ModeMatch`, in one
+  pass, without allocating. A declaration joins the first group all of whose members it
+  matches, else leads a new one, so the rule need not be transitive and no group holds two
+  declarations it tells apart. The caller owns the storage, one opaque `GroupSlot` per
+  declaration (`[GroupSlot::EMPTY; N]`, a `Vec` or `&mut [GroupSlot]`); a list longer than
+  it is grouped up to the storage's length and the rest counted by `ungrouped()`, a correct
+  grouping of that prefix. `ModeGroups` records the rule's `MatchKind`; each `ModeGroup`
+  has its `leader()`, `position()`, `members()`, `len()` and `representative(&order)`.
+- **`OrderKind` and `MatchKind`, which order or rule was used** (`mode_list`): `kind()` on
+  `ModeOrder` and `ModeMatch` names the policy for a result or a trace to record. The
+  presets name themselves; a caller's type gives `Custom(Some(name))` with a `PolicyName`
+  (1 to 16 printable ASCII characters, stored inline, serialized as a string, checked at
+  compile time in a `const`) to tell its policies apart; closures are `Custom(None)`.
+  `OrderKind::List` is the default.
+- **`DisplayCapabilities::modes_order`** (`alloc`): the `OrderKind` `supported_modes` was
+  kept in, `List` by default; serialized results without the field (0.6.0's) load with
+  `List`.
+- **`DisplayCapabilities::mode_groups(&rule)`** (`alloc`): `supported_modes` grouped by a
+  `ModeMatch` with `group_modes`, storage for every declaration included, so none is left
+  ungrouped; each group's representative is read with an order.
+- **`BaseTimingBits` and `DisplayCapabilities::timing_bits`**, the base block's timing bit
+  sets as read, in every build: the established timings (bytes 23h–25h), each Established
+  Timings III descriptor's bytes by slot, and each CVT 3-byte code's third byte by slot and
+  code, indexed as the declarations' sources are. It keeps what no mode declares: byte 25h's
+  manufacturer bits, Established Timings III's reserved bits, and a CVT code's preferred
+  rate.
+- **`Display` on `ModeSource`** and the parts it prints (the code newtypes, `TimingCode`,
+  `CvtRate`, `DisplayIdTiming`): text for people, after edid-decode's wording and counting
+  from 1 (`block 0, DTD 1`, `block 1, SVD 4 (VIC 16)`, `block 0, established timing 23h bit
+  5 (DMT 0x04)`). The text is not covered by semver; the `serde` form is.
+
+### Fixed
+
+- **`VideoMode::y420` is documented as what it holds**: explicit YCbCr 4:2:0 support for the
+  timing, in addition to its other encodings (DisplayID 2.1a §4.3.1, Table 4-18, "YCC 420
+  Support"), not "YCbCr 4:2:0 only", and not set from CTA-861 Y420 capability data, which
+  no decoder here did. The VICs only 4:2:0 can carry are in `Cea861Capabilities::y420_vics`.
+  `ExactTiming`'s documentation says the same. No behaviour changes.
+- **The `serde` feature builds without `std`.** `serde` is taken with `default-features = false`,
+  and the `alloc` feature turns on `serde/alloc`; before, `--features serde` pulled in `std`
+  and failed on bare targets. CI builds `serde` for `thumbv7em-none-eabi`, with and without
+  `alloc`.
+- **The docs build without `alloc`.** Nine doc links to items that exist only with `alloc`
+  (`DisplayCapabilities` and its fields, `DisplayIdStereoInterfaceV2::timing_codes`) are
+  links with `alloc` and plain code text without it; before, `cargo doc
+  --no-default-features` reported them as broken. CI runs rustdoc without default features
+  too.
+- **The README and crate docs describe the bare `no_std` build as it is.** They said it
+  exposes only scalar types; it has everything that holds no list, the tables, formulas and
+  `DisplayCapabilities` without its list fields included. They, and the package
+  description, now also state what the crate holds beside the types: the standards' fixed
+  data and pure functions over it, with ordering and grouping a list of modes left to the
+  caller's policy.
+
+### Internal
+
+- **The `serde` form of mode sources is pinned** in `testdata/serde/mode_source.json`: every
+  `ModeSource` variant, each alternative of its parts, and every name of the timing enums and
+  `DisplayIdTiming`, compared verbatim (`tests/serde_fixture.rs`). A rename fails there and
+  is changed by hand, with a changelog entry.
+- **Docs no longer cite licensed standards by edition, table or erratum.** The VIC table,
+  the speaker location codes, the vendor-specific blocks and the HDMI Forum types name the
+  standard as a concept and cite the public implementations their data was checked against
+  (libdisplay-info, the Linux kernel, edid-decode); older entries in this changelog are
+  reworded the same way.
+- **Release Prep calls the shared workflow in `ashlar-display/.github`** (pinned to v1.0.0),
+  which the crates keep in one place. Besides `cargo semver-checks`, it finds breaking changes
+  that the check cannot see: a public dependency whose requirement no longer accepts a release
+  the last one accepted, and a `### Breaking changes` heading under `[Unreleased]`; either one
+  makes the release at least minor. A requested minor bump is no longer refused for a breaking
+  change, and the checkout keeps no git credentials while the crate builds.
+
+## [0.7.1] - 2026-12-05
+
+### Added
+
+- **DMT's standard timing and CVT codes** (VESA DMT 1.13 Table 2-1), beside `dmt_to_mode`
+  in `cea861`: `dmt_id_from_std_code([u8; 2])` gives the DMT ID a standard timing's 2-byte
+  code names (by code, as the standard has it, so `(81, 00)h` is 0x1C, not the
+  reduced-blanking 0x1B), `dmt_std_code(id)` the code of a DMT ID, and `dmt_cvt_code(id)` the
+  CVT 3-byte code the table gives a DMT ID. CVT codes are offered in that direction only,
+  since a code names a size and a set of rates, not one DMT entry; the table's codes for 0x31
+  and 0x3C (1440 × 900 and 1680 × 1050 @ 85 Hz) mark only 60 Hz as supported and are kept
+  as published.
+
+## [0.7.0] - 2026-12-04
+
+### Breaking changes
+
+- **`displayid::product_type`'s constants are replaced by `product_type::v1` and
+  `product_type::v2`.** The old constants had the wrong values from 2 up (`MONITOR` 2,
+  `TV` 3, `REPEATER` 4, `DIRECT_DRIVE` 5), so they are removed rather than corrected under
+  the same names: code that used them stops compiling instead of comparing against a
+  changed value. DisplayID 1.x product types are in `v1` (DisplayID 1.3 §2.3, Table 2-7):
+  `EXTENSION` 0, `TEST` 1, `DISPLAY_PANEL` 2, `STANDALONE_DISPLAY` 3, `TV_RECEIVER` 4,
+  `REPEATER_TRANSLATOR` 5 and `DIRECT_DRIVE_MONITOR` 6. Replace `MONITOR` with
+  `v1::STANDALONE_DISPLAY`, `TV` with `v1::TV_RECEIVER`, `REPEATER` with
+  `v1::REPEATER_TRANSLATOR` and `DIRECT_DRIVE` with `v1::DIRECT_DRIVE_MONITOR`, and check
+  each comparison against the table.
+
+### Added
+
+- **DisplayID 2.x primary use cases** in `product_type::v2` (DisplayID 2.1a §2, Table
+  2-3): `SAME_AS_BASE` 0, `TEST` 1, `GENERIC_DISPLAY` 2, `TELEVISION` 3,
+  `DESKTOP_PRODUCTIVITY` 4, `DESKTOP_GAMING` 5, `PRESENTATION` 6, `HEAD_MOUNTED_VR` 7 and
+  `HEAD_MOUNTED_AR` 8. `DisplayIdCapabilities::product_type` holds either table's value,
+  by `version`.
+
+### Fixed
+
+- **`DisplayIdCapabilities::product_type`'s docs said it was bits 2:0 of the header's
+  byte 3**; it is the whole product type byte, byte 3 of the extension block.
+
 ## [0.6.0] - 2026-11-29
 
 ### Added
@@ -185,9 +427,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does not give it. Link capacity checks that work per line, such as HDMI FRL's, need it;
   the pixel clock alone does not give it.
 - `vic_to_mode` and `dmt_to_mode` fill `h_blank` for every entry. The VIC values are
-  CTA-861-I's (via libdisplay-info's generated table), checked against the Linux kernel's
-  CTA mode table for every VIC; the DMT values are the kernel's, checked against
-  libdisplay-info's DMT 1.13 table.
+  from libdisplay-info's table, which is generated from the standard, checked against the
+  Linux kernel's CTA mode table for every VIC; the DMT values are the kernel's, checked
+  against libdisplay-info's DMT 1.13 table.
 - **`VideoMode::dtd_border_reading`**: `Some(DtdBorderReading::Edid13 | Edid14)` when the
   decoder's caller settled whether a Detailed Timing Descriptor's blanking includes its
   borders (EDID 1.3) or not (EDID 1.4), with `VideoMode::with_dtd_border_reading`. `None`
@@ -608,10 +850,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `HdmiForumFrl` is now `#[repr(u8)]` with explicit discriminants matching the HDMI 2.1a
+- `HdmiForumFrl` is now `#[repr(u8)]` with explicit discriminants matching the
   `Max_FRL_Rate` nibble values (0–6).
-- `vic_to_mode` now populates `pixel_clock_khz` for all VICs 1–64 (CEA-861-E) and
-  65–127, 193–219 (CTA-861-I). Pixel clocks are sourced from CEA-861/CTA-861.
+- `vic_to_mode` now populates `pixel_clock_khz` for all VICs 1–64 and 65–127, 193–219,
+  from the standard's VIC table.
 - `dmt_to_mode` now populates `pixel_clock_khz` for all DMT IDs 0x01–0x58. Pixel clocks
   are sourced from VESA DMT v1.13.
 
@@ -665,7 +907,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `0x11`; `alloc`/`std` only)
 - `VesaDisplayDeviceBlock` — VESA Display Device Data Block (extended tag `0x02`)
 - `vic_to_mode(vic: u8) -> Option<VideoMode>` — resolves a CEA-861 Video Identification
-  Code (VICs 1–64 and CTA-861-I VICs 65–127, 193–219) to a `VideoMode`
+  Code (VICs 1–64, 65–127 and 193–219) to a `VideoMode`
 - `dmt_to_mode(id: u16) -> Option<VideoMode>` — resolves a VESA DMT ID (0x01–0x58) to
   a `VideoMode`
 
