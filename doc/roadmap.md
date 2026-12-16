@@ -8,13 +8,6 @@ What comes next for display-types. What has shipped is in [CHANGELOG.md](../CHAN
   `alloc` (only some of its fields need it), but the root re-export is `alloc`-only, so a
   public path depends on a feature. Re-export it unconditionally; meanwhile it is
   reachable as `display_types::capabilities::DisplayCapabilities`.
-- **`serde` without `std`.** The `serde` feature takes serde with its default features,
-  which need `std`, so `--features serde` does not build on a bare-metal target. Take
-  serde without default features (plus `serde/alloc` from `alloc`) and build it for a
-  bare target in CI.
-- **Every declaration of a mode.** When the same mode is declared twice (an established
-  timing and a detailed timing, a VIC and a DTD), only one source survives today. Keep
-  each declaration with its source.
 - **Image size per detailed timing.** `preferred_image_size_mm` comes from the preferred
   timing, so an EDID 1.3 or earlier without the preferred-timing bit reports no size even
   when its first timing descriptor gives one. Each descriptor's own size closes the gap.

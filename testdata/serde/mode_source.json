@@ -1,0 +1,253 @@
+{
+  "mode_sources": [
+    {
+      "Established": {
+        "timing": "M640x480At60"
+      }
+    },
+    {
+      "EstablishedIii": {
+        "slot": 3,
+        "timing": "M1280x768At60Rb"
+      }
+    },
+    {
+      "Standard": {
+        "place": null,
+        "index": 7,
+        "dmt_id": 35
+      }
+    },
+    {
+      "Standard": {
+        "place": {
+          "Descriptor": {
+            "slot": 1
+          }
+        },
+        "index": 5,
+        "dmt_id": null
+      }
+    },
+    {
+      "Standard": {
+        "place": {
+          "VtbExt": {
+            "block": 2
+          }
+        },
+        "index": 60,
+        "dmt_id": null
+      }
+    },
+    {
+      "Cvt3Byte": {
+        "place": {
+          "Descriptor": {
+            "slot": 2
+          }
+        },
+        "index": 3,
+        "rate": "At60Rb"
+      }
+    },
+    {
+      "Cvt3Byte": {
+        "place": {
+          "VtbExt": {
+            "block": 2
+          }
+        },
+        "index": 39,
+        "rate": "At50"
+      }
+    },
+    {
+      "Dtd": {
+        "block": 0,
+        "area": "Descriptors",
+        "index": 0
+      }
+    },
+    {
+      "Dtd": {
+        "block": 2,
+        "area": "VtbExt",
+        "index": 5
+      }
+    },
+    {
+      "Svd": {
+        "block": 1,
+        "index": 3,
+        "vic": 16
+      }
+    },
+    {
+      "Y420Vdb": {
+        "block": 1,
+        "index": 0,
+        "vic": 97
+      }
+    },
+    {
+      "DisplayId": {
+        "block": 1,
+        "container": "Section",
+        "timing": "TypeI",
+        "index": 0,
+        "code": null
+      }
+    },
+    {
+      "DisplayId": {
+        "block": 1,
+        "container": "Section",
+        "timing": "TypeVIII",
+        "index": 1,
+        "code": {
+          "Vic": 300
+        }
+      }
+    },
+    {
+      "DisplayId": {
+        "block": 1,
+        "container": "Section",
+        "timing": "TypeIV",
+        "index": 0,
+        "code": {
+          "HdmiVic": 1
+        }
+      }
+    },
+    {
+      "DisplayId": {
+        "block": 2,
+        "container": "CtaDataBlock",
+        "timing": "TypeVII",
+        "index": 0,
+        "code": null
+      }
+    },
+    {
+      "DisplayId": {
+        "block": 1,
+        "container": "Section",
+        "timing": "VesaTimings",
+        "index": 4,
+        "code": {
+          "Dmt": 82
+        }
+      }
+    },
+    {
+      "Table": {
+        "Vic": 16
+      }
+    },
+    {
+      "Table": {
+        "Dmt": 82
+      }
+    },
+    {
+      "Table": {
+        "HdmiVic": 4
+      }
+    },
+    {
+      "Extension": {
+        "block": 3,
+        "tag": 112,
+        "index": 2
+      }
+    }
+  ],
+  "established_timings": [
+    "M720x400At70",
+    "M720x400At88",
+    "M640x480At60",
+    "M640x480At67",
+    "M640x480At72",
+    "M640x480At75",
+    "M800x600At56",
+    "M800x600At60",
+    "M800x600At72",
+    "M800x600At75",
+    "M832x624At75",
+    "M1024x768At87I",
+    "M1024x768At60",
+    "M1024x768At70",
+    "M1024x768At75",
+    "M1280x1024At75",
+    "M1152x870At75"
+  ],
+  "established_iii_timings": [
+    "M640x350At85",
+    "M640x400At85",
+    "M720x400At85",
+    "M640x480At85",
+    "M848x480At60",
+    "M800x600At85",
+    "M1024x768At85",
+    "M1152x864At75",
+    "M1280x768At60Rb",
+    "M1280x768At60",
+    "M1280x768At75",
+    "M1280x768At85",
+    "M1280x960At60",
+    "M1280x960At85",
+    "M1280x1024At60",
+    "M1280x1024At85",
+    "M1360x768At60",
+    "M1440x900At60Rb",
+    "M1440x900At60",
+    "M1440x900At75",
+    "M1440x900At85",
+    "M1400x1050At60Rb",
+    "M1400x1050At60",
+    "M1400x1050At75",
+    "M1400x1050At85",
+    "M1680x1050At60Rb",
+    "M1680x1050At60",
+    "M1680x1050At75",
+    "M1680x1050At85",
+    "M1600x1200At60",
+    "M1600x1200At65",
+    "M1600x1200At70",
+    "M1600x1200At75",
+    "M1600x1200At85",
+    "M1792x1344At60",
+    "M1792x1344At75",
+    "M1856x1392At60",
+    "M1856x1392At75",
+    "M1920x1200At60Rb",
+    "M1920x1200At60",
+    "M1920x1200At75",
+    "M1920x1200At85",
+    "M1920x1440At60",
+    "M1920x1440At75"
+  ],
+  "cvt_rates": [
+    "At50",
+    "At60",
+    "At75",
+    "At85",
+    "At60Rb"
+  ],
+  "display_id_timings": [
+    "TypeI",
+    "TypeII",
+    "TypeIII",
+    "TypeIV",
+    "TypeV",
+    "TypeVI",
+    "TypeVII",
+    "TypeVIII",
+    "TypeIX",
+    "TypeX",
+    "VesaTimings",
+    "CtaTimings"
+  ]
+}

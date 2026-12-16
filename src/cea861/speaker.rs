@@ -156,7 +156,7 @@ impl RoomConfigurationBlock {
 pub struct SpeakerLocationEntry {
     /// Channel assignment code (speaker role).
     ///
-    /// Values follow the CTA-861-I Table 49 channel assignment codes
+    /// Values are the CTA-861 speaker location channel assignment codes
     /// (e.g. `0x00` = FL/FR, `0x01` = LFE1, `0x02` = FC, etc.).
     pub channel_assignment: u8,
     /// Normalized distance from the listener position.

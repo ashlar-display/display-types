@@ -36,11 +36,11 @@ pub mod oui;
 /// VIC-to-VideoMode lookup table for CEA-861 Video Identification Codes.
 pub mod vic_table;
 
-/// VESA DMT ID-to-VideoMode lookup table.
-pub mod dmt_table;
-
 /// VESA Display Device Data Block types (extended tag `0x02`).
 pub mod vesa_dddb;
+
+/// The Short Video Descriptor byte.
+pub mod svd;
 
 /// Top-level CEA-861 capability types: `Cea861Flags`, `HdmiAudioBlock`, `Cea861Capabilities`.
 pub mod capabilities;
@@ -52,7 +52,6 @@ pub use capabilities::{
     Audio3dChannels, Audio3dSpeakerAllocation, Cea861Capabilities, HdmiAudioBlock,
 };
 pub use colorimetry::{ColorimetryBlock, ColorimetryFlags};
-pub use dmt_table::{dmt_cvt_code, dmt_id_from_std_code, dmt_std_code, dmt_to_mode};
 pub use hdmi_forum::{HdmiDscMaxSlices, HdmiForumDsc, HdmiForumFrl, HdmiForumSinkCap, HdmiLanes};
 pub use hdmi_vsdb::{HdmiVsdb, HdmiVsdbFlags};
 pub use hdr::{HdrDynamicMetadataDescriptor, HdrEotf, HdrStaticMetadata};
@@ -63,6 +62,7 @@ pub use speaker::{
     RoomConfigurationBlock, SpeakerAllocation, SpeakerAllocationFlags, SpeakerAllocationFlags2,
     SpeakerAllocationFlags3, SpeakerLocationEntry,
 };
+pub use svd::SvdByte;
 pub use vesa_dddb::VesaDisplayDeviceBlock;
 pub use vesa_transfer::DtcPointEncoding;
 #[cfg(any(feature = "alloc", feature = "std"))]
