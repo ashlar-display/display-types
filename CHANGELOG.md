@@ -218,8 +218,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   change, and the checkout keeps no git credentials while the crate builds.
 - **Release Tag calls the shared workflow in `ashlar-display/.github`** (pinned to v1.1.0).
   It waits for CI on the release commit to finish rather than reading a run still in progress
-  as a failure, makes the promote commit and the release tag through GitHub's API, which signs
-  them, and keeps no git credentials on the runner. A run again after main was promoted but
+  as a failure, makes the promote commit and the release tag through GitHub's API. This signs
+  the commit (not the tag), and keeps no git credentials on the runner. A run again after main was promoted but
   not tagged goes straight to the tag, and two runs at once wait for each other.
 
 ## [0.7.1] - 2026-12-05
