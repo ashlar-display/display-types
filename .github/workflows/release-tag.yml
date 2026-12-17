@@ -1,8 +1,8 @@
 name: Release Tag
 
-# Finishes a release once its release PR has merged into develop and CI passed on it:
-# promotes develop to main through a PR, tags the release on main and starts publish.yml.
-# The steps are shared by the crates in ashlar-display/.github.
+# Finishes a release once its release PR has merged into develop and CI and coverage
+# passed on it: promotes develop to main through a PR, tags the release on main and starts
+# publish.yml. The steps are shared by the crates in ashlar-display/.github.
 
 on:
   workflow_dispatch:
@@ -15,4 +15,6 @@ jobs:
       contents: write # the promote commit, its branch and the tag
       actions: write # `gh workflow run publish.yml` (workflow_dispatch)
       pull-requests: write # the promote PR into main
-    uses: ashlar-display/.github/.github/workflows/release-tag.yml@9bdae276cca18bd6094a7b5cf85e34fa21ed374b # v1.1.0
+    uses: ashlar-display/.github/.github/workflows/release-tag.yml@a5f0b404adee88240edf411b36caac133a6e0a40 # v1.2.1
+    with:
+      workflows: ci.yml coverage.yml
