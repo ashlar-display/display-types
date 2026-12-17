@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Internal
+
+- Coverage runs in its own `coverage.yml`, and Release Tag waits for it as well as for CI.
+
 ## [0.8.0] - 2026-12-16
 
 ### Breaking changes
