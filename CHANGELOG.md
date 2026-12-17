@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Internal
 
+- Release Tag and Publish use the shared workflows: publish runs `ci.yml` itself on the
+  release tag and refuses a git dependency. Releases verify with `gh attestation verify` as
+  before.
 - Coverage runs in its own `coverage.yml`, and Release Tag waits for it as well as for CI.
 
 ## [0.8.0] - 2026-12-16
