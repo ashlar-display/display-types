@@ -46,7 +46,7 @@ depend on negotiation.
 | `mode_source` | `ModeSource` (where a mode was declared, or the table it was taken from) and its parts; the codes `Vic`, `HdmiVic` and `DmtId`; the established timings I, II and III and the CVT rates, each as an enum of named timings and a flags type mirroring its bytes |
 | `mode_list` | Ordering a list of modes (`ModeOrder`, its presets, `sort_modes`), deciding which declarations are one mode (`ModeMatch`, `ExactTiming`), grouping (`group_modes`), and the kinds that name the policy used |
 | `dmt` | VESA DMT's table: `dmt_to_mode` (a `DmtId` to its `VideoMode`), and the standard timing and CVT 3-byte code of each ID (`dmt_std_code`, `dmt_cvt_code`, `dmt_id_from_std_code`) |
-| `cea861` | Types of the CTA-861 extension blocks (audio, colorimetry, HDR, HDMI and HDMI Forum VSDBs, speaker allocation, video capability, VESA blocks, video timing blocks), the VIC table (`vic_to_mode`), the reverse lookup (`mode_to_vic`, `mode_to_vic_with`, `VicMatch`, `NoVic`, `VicCaveat`, `VicMatchOptions` and its setting enums), the HDMI_VIC table (`hdmi_vic_to_vic`, `hdmi_vic_to_mode`), well-known OUIs |
+| `cea861` | Types of the CTA-861 extension blocks (audio, colorimetry, HDR, HDMI and HDMI Forum VSDBs, speaker allocation, video capability, VESA blocks, video timing blocks), the VIC table (`vic_to_mode`), the reverse lookup (`mode_to_vic`, `mode_to_vic_with`, `VicQuery`, `VicMatch`, `NoVic`, `VicCaveat`, `VicMatchOptions` and its setting enums), the HDMI_VIC table (`hdmi_vic_to_vic`, `hdmi_vic_to_mode`), well-known OUIs |
 | `displayid` | Types of the DisplayID 1.x and 2.x data blocks, the block tags and product types |
 | `color` | Chromaticity, gamma, color formats and bit depths, and `color_capabilities_from_edid` |
 | `timing` | The CVT reduced-blanking formulas, v1 and v2 (`compute_type_ix_timing`), `pixel_clock_khz`, and the GTF and CVT parameters a display declares |
@@ -335,15 +335,37 @@ taken from a sink's HDMI_VIC list keeps that origin, as `vic_to_mode`'s modes ke
 (`Table(TimingCode::Vic(n))`). `ModeSource::vic()` and `ModeSource::hdmi_vic()` read a
 declaration's code back; a VIC or HDMI VIC a mode carries is the one they return.
 
-**Shape.** `mode_to_vic(&VideoMode)` uses `VicMatchOptions::new()`, the defaults;
-`mode_to_vic_with(&VideoMode, &VicMatchOptions)` takes the settings. Both return
-`Result<VicMatch, NoVic>` and are available in every build.
+**Shape.** `mode_to_vic(&VideoMode)` is the shorthand: the mode alone, with
+`VicMatchOptions::new()`, the defaults. `mode_to_vic_with(&VicQuery, &VicMatchOptions)` is the
+general function: a `VicQuery` holds what is asked about, and the options hold the settings.
+`VicQuery` is `#[non_exhaustive]` and borrows its mode, like concordance's `CandidateConfig`:
+`VicQuery::new(&mode)`, then `with_aspect(PictureAspect)` for an aspect the caller has chosen.
+A further per-call input (a pixel-repetition choice, say) is one more `with_*`, not another
+function. `VicQuery` borrows its mode, so it is an argument and not data: it derives no
+serde. Both functions return `Result<VicMatch, NoVic>` and are available in every build.
+
+**A chosen aspect.** A mode's `picture_aspect` is a declaration or a decoder's inference
+(`vic_to_mode(2)` fills 4:3 from the table); an aspect given to the query (`VicQuery::with_aspect`) is
+a decision, made above the lookup: the content's aspect, or the one concordance chose from
+the sink's declarations by `NegotiationPolicy` (decision 10 moved that choice out of the
+InfoFrame builder). It takes the place of the mode's own `picture_aspect` and of the member
+a carried VIC names, so a pair is resolved the way the caller decided whichever declaration
+the grouping put first: VIC 2 and VIC 3 are one mode under `ExactTiming`, the group's
+representative carries one of them, and the chosen aspect picks the member. Everything else
+is unchanged: the timing is matched as before, a carried VIC is still checked against it,
+`aspect_rule` governs an aspect that is neither member's, and `aspect_known` is `true`. When
+the chosen aspect makes the member differ from the carried one, the match carries
+`SourceVicDiffers` (the sink listed the other member; the builder checks its list). Tests
+hold the flow: a mode carrying VIC 2 with 16:9 chosen gives VIC 3, one carrying VIC 3 with 4:3
+chosen gives VIC 2, the carried member chosen gives no caveat, a pair that differs only in
+64:27 (VICs 4 and 69) resolves the same way, and a chosen aspect for a VIC with no pair
+follows `aspect_rule`.
 
 | `VicMatch` | Meaning |
 |---|---|
 | `vic` | The VIC carrying the timing |
 | `pair` | The other member of `vic`'s aspect pair (4:3/16:9 or 16:9/64:27), whatever the mode says; `None` when `vic` has none |
-| `aspect_known` | `true` when the mode determines the member (a `picture_aspect`, or a source whose `vic()` or `hdmi_vic()` is `Some`); `false` when `vic` is the lower member by default |
+| `aspect_known` | `true` when the mode or the caller determines the member (a chosen aspect, a `picture_aspect`, or a source whose `vic()` or `hdmi_vic()` is `Some`); `false` when `vic` is the lower member by default |
 | `fractional` | `true` when the mode matched the VIC's ×1000/1001 rate (59.94 Hz for a 60 Hz VIC), `false` when it matched the integral rate (60 Hz), whichever clock the table holds; see Rate below |
 | `hdmi_vic` | `vic`'s HDMI_VIC, if any; it belongs to `vic` alone, never to `pair` (VIC 105, the 64:27 member of 95, has none) |
 | `caveats()` | What the match could not check or found to differ: a `VicCaveats` set (a `bitflags` type like `EstablishedTimings`, `Copy`, no allocation), whose `iter()` yields the `VicCaveat`s |
@@ -355,8 +377,8 @@ declaration's code back; a VIC or HDMI VIC a mode carries is the one they return
 | `InterlaceDiffers` | the mode's interlace differs from the VIC's, under `InterlaceRule::Report` |
 | `BordersAsBlanking` | the mode has borders, which were counted as blanking |
 | `VerticalVariant` | the mode's vertical timing is a variant other than the table's (shortest) row |
-| `SourceVicDiffers` | the VIC the mode carries is not the timing's; the timing's VIC is returned |
-| `AspectDiffers` | the returned VIC's own aspect is not the `picture_aspect` stated, or the carried VIC's aspect contradicts it |
+| `SourceVicDiffers` | the VIC the mode carries is not the one returned: the timing is another VIC's, or the caller's chosen aspect picked the carried VIC's pair member |
+| `AspectDiffers` | the returned VIC's own aspect is not the one stated (the chosen aspect, else `picture_aspect`), or the carried VIC's aspect contradicts it |
 | `Vic1Fallback` | VIC 1 returned by `Vic1Fallback::AnyRoundedRate60` for a timing that is not VIC 1's |
 | `VerticalTotalUnchecked` | the frame total could not be compared (no `v_blank`, or `FieldRule::Unknown`) |
 | `TimingUnchecked` | only width, height, interlace and rate were compared: a carried VIC with no detailed timing, or `SourceVicRule::Trust`, which compares nothing; `PolarityUnchecked` is not raised with it |
@@ -391,8 +413,9 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
    neither, `Undetermined { missing: ClockAndRate }`. Then the timing is compared and the
    lowest VIC that matches is the timing's VIC (`NotACtaTiming` if none).
 5. **The carried VIC against the timing's:** the outcomes of the first bullet below.
-6. **The member and the rate:** `aspect_rule` picks the member of a pair, `fractional` and
-   `hdmi_vic` are filled, and the caveats are collected.
+6. **The member and the rate:** `aspect_rule` picks the member of a pair (from the chosen
+   aspect if the caller gave one, else the mode's `picture_aspect`, else the carried
+   member), `fractional` and `hdmi_vic` are filled, and the caveats are collected.
 
 **How a mode matches a VIC.**
 - **A mode that carries its VIC** (its source's `vic()` is `Some(n)`, or its `hdmi_vic()` is
@@ -478,7 +501,9 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
   lower VIC, with the caveat; `Strict` [1] gives `NoVic::AspectMismatch { vic }`.
   A mode that carries its VIC keeps it when its `picture_aspect` contradicts that VIC's own
   aspect, with `AspectDiffers` (chosen: no source carries both; the VIC is what the sink
-  listed, the aspect usually a decoder's inference).
+  listed, the aspect usually a decoder's inference). An aspect the caller *chose*
+  (`VicQuery::with_aspect`) is not a declaration to weigh against the carried VIC: it
+  decides the member, and the carried VIC then only names the timing.
 - **Rate.** Every VIC has an integral rate, the one it names (`vic_to_mode(n).refresh_rate`,
   60 for VIC 1), and, when that rate is a multiple of 6, a ×1000/1001 rate (60000/1001), each
   with its clock. The table holds the 59.94 Hz clock for the 240- and 480-line VICs and the
