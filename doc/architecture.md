@@ -320,7 +320,7 @@ declaration's code back; a VIC or HDMI VIC a mode carries is the one they return
 | `vic` | The VIC carrying the timing |
 | `pair` | The other member of `vic`'s aspect pair (4:3/16:9 or 16:9/64:27), whatever the mode says; `None` when `vic` has none |
 | `aspect_known` | `true` when the mode determines the member (a `picture_aspect`, or a source whose `vic()` or `hdmi_vic()` is `Some`); `false` when `vic` is the lower member by default |
-| `fractional` | `true` when the mode matched the VIC's ×1000/1001 (or ×1001/1000) variant |
+| `fractional` | `true` when the mode matched the VIC's ×1000/1001 rate (59.94 Hz for a 60 Hz VIC), `false` when it matched the integral rate (60 Hz), whichever clock the table holds; see Rate below |
 | `hdmi_vic` | `vic`'s HDMI_VIC, if any; it belongs to `vic` alone, never to `pair` (VIC 105, the 64:27 member of 95, has none) |
 | `caveats()` | What the match could not check or found to differ, a fixed-size set of `VicCaveat`: `PolarityDiffers`, `BordersAsBlanking`, `SourceVicDiffers`, `VerticalTotalUnchecked`, `TimingUnchecked` |
 
@@ -391,17 +391,26 @@ declaration's code back; a VIC or HDMI VIC a mode carries is the one they return
 - **Picture aspect.** A `picture_aspect` selects the member of a pair [1][2][4][7]; without
   one (and without a source VIC) the lower member is `vic` [1][2][3][4] and `aspect_known`
   is `false`.
-- **Rate.** Every VIC has its table clock; the VICs whose rate is a multiple of 6 also have a
-  ×1000/1001 variant, which for the 240- and 480-line VICs, stored at 59.94 Hz, is ×1001/1000
-  of the table clock [1][2][5][6]. Which VICs have one is fixed: no source differs (Tegra's
-  VIC lookup has no variants, its ±0.5% clock window covers both rates [4]). The mode's
-  `pixel_clock_khz` must be within the tolerance of either, bounds included. The tolerance is
+- **Rate.** Every VIC has an integral rate, the one it names (`vic_to_mode(n).refresh_rate`,
+  60 for VIC 1), and, when that rate is a multiple of 6, a ×1000/1001 rate (60000/1001), each
+  with its clock. The table holds the 59.94 Hz clock for the 240- and 480-line VICs and the
+  60 Hz clock for the others, and the other is the table clock ×1001/1000 or ×1000/1001
+  rounded to the nearest kHz [1][2][5][6]: for VIC 1, 25200 kHz is the integral clock and
+  25175 kHz the fractional one; for VIC 16, 148500 and 148352. Which VICs have a fractional
+  rate is fixed: no source differs (Tegra's VIC lookup has no variants, its ±0.5% clock
+  window covers both rates [4]). The mode's `pixel_clock_khz` must be within the tolerance of
+  either clock, bounds included. The windows are 0.1% apart, so under the default tolerance
+  they overlap; the nearer clock decides, the integral one when they are equally near, and
+  `fractional` says which (chosen: no source reports the rate it matched). Tests cover VICs
+  1, 2, 16 and 98 at both rates, by the clock and by the rate alone. The tolerance is
   ±0.5% of the VIC's clock by default (chosen: the only figure two sources share [3][4], and
   they compute it differently: Qualcomm takes 0.5% of the table's clock in kHz, truncated,
   and applies the same to the rate; Tegra takes 0.5% of the input's period in picoseconds;
   both include the bounds [3][4]; Linux's match is exact to the picosecond [1], with a ±5 kHz
   correction of a DTD's clock while parsing the EDID [1]; NVIDIA compares the rate rounded to
-  whole hertz [2]). Without a clock, `refresh_rate` must equal the VIC's rate or its variant.
+  whole hertz [2]). Without a clock, `refresh_rate` must equal the VIC's integral rate or its
+  ×1000/1001 rate exactly, for every VIC whichever clock the table holds; `fractional` says
+  which.
 - **640×480p60 is VIC 1** by the timing match like any VIC, with no special case [1][8]
   (Xilinx's table has VIC 1 for its one 640×480p60 timing). NVIDIA's AVI builder is broader:
   it gives VIC 1 to any 640×480 progressive timing whose rounded rate is 60, whatever its
@@ -430,6 +439,19 @@ so a caller without `alloc` can keep its settings in a `static`.
 | `hdmi_vic_4: HdmiVic4Rates` | `BothRates` [1][4][5] | `IntegerOnly` [2] (its table only; its mode pool not examined) |
 | `hdmi_vic_2: HdmiVic2Rates` | `IntegerOnly` [1][5] | `BothRates` [4] |
 | `vic_1_fallback: Vic1Fallback` | `TimingOnly` [1][8] | `AnyRoundedRate60` [2] |
+
+**`ClockTolerance::RoundedRate`** (NVIDIA [2]) compares no clock. It reads the mode's
+`refresh_rate`, rounded half up to whole hertz (`RefreshRate::rounded_hz`), and the VIC's
+integral rate rounded the same way (`(rrx1k + 500) / 1000`, `nvt_edidext_861.c:37`); they must
+be equal, and a mode without a `refresh_rate` is `Undetermined`. NVIDIA computes the rate
+from the DTD's clock and totals, rounded half up (`nvt_edid.c:599–607`); piaf computes the
+exact rate from the same two (`RefreshRate::from_ratio`), so the two agree for a progressive
+timing (for an interlaced one, piaf's half-line option decides the total). It is a value of
+`clock_tolerance` because it replaces the clock check, not adds one. `clock_tolerance` governs
+the HDMI_VIC match as it governs the VIC match: Linux applies the same picosecond rule to
+both (`drm_edid.c:4540–4541`), and Tegra the same ±0.5% (`hdmi2.0.c:2259`) [1][4]; the NVIDIA
+code read here matches a timing against its CEA table only (its HDMI_VIC mode pool is not
+examined, survey §4).
 
 **Changing a default** changes which VIC the same mode gives, and so the frames a sink
 receives: it is a breaking change of this crate, released as one.
