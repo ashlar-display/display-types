@@ -385,15 +385,36 @@ follows `aspect_rule`.
 
 | `NoVic` | Meaning |
 |---|---|
-| `NotACtaTiming` | The timing is no VIC's |
+| `NotACtaTiming { nearest }` | The timing is no VIC's; `nearest` is a `NearMiss`, the VIC that differs in the fewest compared fields and those fields (see below) |
 | `Undetermined { missing }` | The mode lacks what a match needs; `missing` is a `VicMissing`: `DetailedTiming` (no blanking and no carried VIC), `Porches` (blanking without porches and no carried VIC), `ClockAndRate` (no clock and no rate), `RefreshRate` (a check that reads the rate has none: `RoundedRate`, or the reduced check of a carried VIC), `InterlaceReading` (a reading its decoder assumed) |
-| `SourceVicMismatch { vic }` | The mode says it is VIC `vic` (or that VIC's HDMI_VIC), and its timing is no VIC's; without detailed timing, its width, height, scan or rate differ from `vic`'s |
+| `SourceVicMismatch { vic, differs }` | The mode says it is VIC `vic` (or that VIC's HDMI_VIC), and its timing is no VIC's; without detailed timing, its width, height, scan or rate differ from `vic`'s; `differs` is the `TimingFields` set in which it differs |
 | `AspectMismatch { vic }` | The timing is VIC `vic`'s, and the mode's `picture_aspect` is neither its nor its pair's, under `AspectRule::Strict` |
 
-`VicMatch`, `NoVic`, `VicCaveat`, `VicMissing` and every options enum are
+**A miss says how near it came.** `NearMiss` holds a `vic` and `differs`, a `TimingFields` set
+(the type `ExactTiming` already uses for the fields in which two declarations differ). On a
+miss the lookup makes a second pass over the table and counts, for each VIC, the compared
+fields in which the mode differs: `WIDTH`, `HEIGHT`, `SCAN`, `H_FRONT_PORCH`,
+`H_SYNC_WIDTH`, `H_BLANK`, `V_FRONT_PORCH`, `V_SYNC_WIDTH`, `V_BLANK` (the frame total), the
+rate (`PIXEL_CLOCK` under a clock tolerance, `REFRESH_RATE` under `RoundedRate` or without a
+clock) and `SYNC` under `PolarityRule::Reject`. A field the settings do not compare (the
+interlace under `Ignore`, the frame total when unknown, borders, which count as blanking) is
+not counted, and a VIC with vertical variants counts its closest accepted row. The nearest
+is the VIC with the fewest differing fields, the lowest VIC on a tie (a pair shares its
+timing, so the lower member). A 1080p mode with a wrong vertical front porch is then VIC 16
+with `V_FRONT_PORCH` (and `V_BLANK` if the total moved), not a bare `NotACtaTiming`: the
+InfoFrame builder, a log reader or an integrator comparing with Linux sees how far from a
+CTA timing it was. The
+pass runs only on a miss, which is a once-per-hotplug path. `TimingFields` gains a `Display`
+that lists the names, so that `NoVic`'s message can say them. How a lookup's miss joins a
+reasoning trace is the API consistency pass's question, not decided here. Tests: VIC 16's
+timing with its vertical front porch moved gives VIC 16 with `V_FRONT_PORCH`; a CVT
+1920×1080 mode gives a near miss that differs in several fields; a carried VIC 16 on a
+1280×720 mode gives `SourceVicMismatch` with `WIDTH`, `HEIGHT`.
+
+`VicMatch`, `NoVic`, `NearMiss`, `VicCaveat`, `VicMissing` and every options enum are
 `#[non_exhaustive]`. As the crate standards require: `NoVic` implements `Display` and
 `core::error::Error` in every build, `VicCaveat` implements `Display` (it is a warning), and
-`VicMatch`, `VicCaveats`, `VicMatchOptions` and its enums are data, deriving `Serialize` and
+`VicMatch`, `NearMiss`, `VicCaveats`, `VicMatchOptions` and its enums are data, deriving `Serialize` and
 `Deserialize` with the `serde` feature. `hdmi_vic_to_vic` gives an HDMI_VIC's VIC.
 
 **Order.** `mode_to_vic_with` applies these steps in turn, and the first that decides
@@ -405,13 +426,14 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
    has blanking without porches: it reads `width`, `height`, the scan (progressive or
    interlaced) and `refresh_rate` (the Rate bullet's exact rule), and never the pixel clock.
    A mode without `refresh_rate` is `Undetermined { missing: RefreshRate }`; agreement
-   returns the VIC with `TimingUnchecked`; disagreement returns `SourceVicMismatch { vic }`
+   returns the VIC with `TimingUnchecked`; disagreement returns
+   `SourceVicMismatch { vic, differs }`
    (chosen: with no timing there is no other VIC's to find). A mode that carries no VIC is
    `Undetermined`: `Porches` if it has blanking, `DetailedTiming` if not.
 4. **Detailed timing.** The rate is compared by the clock when the mode has a
    `pixel_clock_khz` (the `clock_tolerance` setting), otherwise by `refresh_rate`; with
    neither, `Undetermined { missing: ClockAndRate }`. Then the timing is compared and the
-   lowest VIC that matches is the timing's VIC (`NotACtaTiming` if none).
+   lowest VIC that matches is the timing's VIC (`NotACtaTiming` with its `nearest` if none).
 5. **The carried VIC against the timing's:** the outcomes of the first bullet below.
 6. **The member and the rate:** `aspect_rule` picks the member of a pair (from the chosen
    aspect if the caller gave one, else the mode's `picture_aspect`, else the carried
@@ -425,7 +447,7 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
   treats an HDMI_EXT timing as no CEA format [2].) When its timing is not, the timing
   decides, as for a mode that carries none [1][3][4]: a timing that is another VIC's gives
   that VIC with the caveat `SourceVicDiffers`, and a timing that is no VIC's gives
-  `SourceVicMismatch { vic }`. Linux, Tegra and Qualcomm carry no VIC with a mode and look it
+  `SourceVicMismatch { vic, differs }`. Linux, Tegra and Qualcomm carry no VIC with a mode and look it
   up from the timing every time; NVIDIA returns a stored VIC without comparing anything [2],
   the setting's other value, and the match carries `TimingUnchecked`. A carried VIC with no
   detailed timing takes the reduced check of step 3 (chosen: the sources that match by timing
