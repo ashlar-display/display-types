@@ -300,7 +300,12 @@ DTV timing by an image size of 16 mm × 9 mm (16:9) or 4 mm × 3 mm (4:3) (E-EDI
 Table 3.21, note 18.2), and a parser that reads it fills `picture_aspect` from it. Of the
 surveyed sources only libdisplay-info recognises those sizes, and it discards them without
 exposing the aspect [10]; Linux, NVIDIA and edid-decode read them as
-millimetres [1][2][6].
+millimetres [1][2][6]. NVIDIA goes further and keeps every DTD's image size as its aspect
+(`nvt_edid.c:618`–`:620`), which it uses to choose the member of a pair, so a 720×480p DTD on
+a 16:9 panel is VIC 3 [2]. That is a parser's reading of a physical size as a declaration,
+not the lookup's: the lookup takes the `picture_aspect` it is given and makes no claim
+about where it came from. piaf is to fill it from the 16 × 9 and 4 × 3 mm codes only, until
+its card Per-DTD image size decides how a DTD's size is kept.
 
 Callers pass pixel-repeated modes at full width and full clock (VIC 6 is 1440 wide at
 27 MHz), the convention of `vic_to_mode`, not KMS's 720 wide with a doubled clock.
@@ -322,16 +327,33 @@ declaration's code back; a VIC or HDMI VIC a mode carries is the one they return
 | `aspect_known` | `true` when the mode determines the member (a `picture_aspect`, or a source whose `vic()` or `hdmi_vic()` is `Some`); `false` when `vic` is the lower member by default |
 | `fractional` | `true` when the mode matched the VIC's ×1000/1001 rate (59.94 Hz for a 60 Hz VIC), `false` when it matched the integral rate (60 Hz), whichever clock the table holds; see Rate below |
 | `hdmi_vic` | `vic`'s HDMI_VIC, if any; it belongs to `vic` alone, never to `pair` (VIC 105, the 64:27 member of 95, has none) |
-| `caveats()` | What the match could not check or found to differ, a fixed-size set of `VicCaveat`: `PolarityDiffers`, `BordersAsBlanking`, `SourceVicDiffers`, `VerticalTotalUnchecked`, `TimingUnchecked` |
+| `caveats()` | What the match could not check or found to differ: a `VicCaveats` set (a `bitflags` type like `EstablishedTimings`, `Copy`, no allocation), whose `iter()` yields the `VicCaveat`s |
+
+| `VicCaveat` | Raised when |
+|---|---|
+| `PolarityDiffers` | the mode's sync polarities differ from the VIC's, under `PolarityRule::Report` |
+| `PolarityUnchecked` | polarity could not be compared, under `Report` or `Reject`: `sync` is `None`, or composite or analog (no vertical polarity); such a mode is not rejected |
+| `InterlaceDiffers` | the mode's interlace differs from the VIC's, under `InterlaceRule::Report` |
+| `BordersAsBlanking` | the mode has borders, which were counted as blanking |
+| `VerticalVariant` | the mode's vertical timing is a variant other than the table's (shortest) row |
+| `SourceVicDiffers` | the VIC the mode carries is not the timing's; the timing's VIC is returned |
+| `AspectDiffers` | the returned VIC's own aspect is not the `picture_aspect` stated, or the carried VIC's aspect contradicts it |
+| `Vic1Fallback` | VIC 1 returned by `Vic1Fallback::AnyRoundedRate60` for a timing that is not VIC 1's |
+| `VerticalTotalUnchecked` | the frame total could not be compared (no `v_blank`, or `FieldRule::Unknown`) |
+| `TimingUnchecked` | only width, height, interlace and rate were compared: a carried VIC with no detailed timing, or `SourceVicRule::Trust`, which compares nothing; `PolarityUnchecked` is not raised with it |
 
 | `NoVic` | Meaning |
 |---|---|
 | `NotACtaTiming` | The timing is no VIC's |
-| `Undetermined { missing }` | The mode lacks what a match needs (no detailed timing and no source VIC; blanking without porches; no clock and no rate; an interlace reading its decoder assumed) |
+| `Undetermined { missing }` | The mode lacks what a match needs; `missing` is a `VicMissing`: `DetailedTiming` (no detailed timing and no source VIC), `Porches` (blanking without porches), `ClockAndRate` (no clock and no rate), `RefreshRate` (`RoundedRate` without one), `InterlaceReading` (a reading its decoder assumed) |
 | `SourceVicMismatch { vic }` | The mode says it is VIC `vic` (or that VIC's HDMI_VIC), and its timing is no VIC's |
+| `AspectMismatch { vic }` | The timing is VIC `vic`'s, and the mode's `picture_aspect` is neither its nor its pair's, under `AspectRule::Strict` |
 
-`VicMatch`, `NoVic`, `VicCaveat` and every options enum are `#[non_exhaustive]`.
-`hdmi_vic_to_vic` gives an HDMI_VIC's VIC.
+`VicMatch`, `NoVic`, `VicCaveat`, `VicMissing` and every options enum are
+`#[non_exhaustive]`. As the crate standards require: `NoVic` implements `Display` and
+`core::error::Error` in every build, `VicCaveat` implements `Display` (it is a warning), and
+`VicMatch`, `VicCaveats`, `VicMatchOptions` and its enums are data, deriving `Serialize` and
+`Deserialize` with the `serde` feature. `hdmi_vic_to_vic` gives an HDMI_VIC's VIC.
 
 **How a mode matches a VIC.**
 - **A mode that carries its VIC** (its source's `vic()` is `Some(n)`, or its `hdmi_vic()` is
@@ -342,10 +364,11 @@ declaration's code back; a VIC or HDMI VIC a mode carries is the one they return
   decides, as for a mode that carries none [1][3][4]: a timing that is another VIC's gives
   that VIC with the caveat `SourceVicDiffers`, and a timing that is no VIC's gives
   `SourceVicMismatch { vic }`. Linux, Tegra and Qualcomm carry no VIC with a mode and look it
-  up from the timing every time; NVIDIA returns a stored VIC without
-  comparing anything [2], the setting's other value. A carried VIC with no detailed timing is
-  that VIC when width, height, interlace and rate agree, with `TimingUnchecked` (chosen: the
-  sources that match by timing have no such mode, and NVIDIA compares nothing). The source
+  up from the timing every time; NVIDIA returns a stored VIC without comparing anything [2],
+  the setting's other value, and the match carries `TimingUnchecked`. A carried VIC with no
+  detailed timing is that VIC when width, height, interlace and rate agree, with
+  `TimingUnchecked` (chosen: the sources that match by timing have no such mode, and NVIDIA
+  compares nothing). The source
   identifies the VIC, not the sink's list: a parser may have dropped the other member of a
   pair as a duplicate, so the InfoFrame builder checks the sink's list.
 - **Detailed timing** means the porches were decoded (`h_blank` with a non-zero horizontal
@@ -367,7 +390,8 @@ declaration's code back; a VIC or HDMI VIC a mode carries is the one they return
   lines, as Linux's, libdisplay-info's and edid-decode's tables do [1][10][6]. Front porch 5
   and 263 lines, and front porch 4 and 314 lines, are fbdev's and Amlogic's rows [4][5];
   front porch 3 and 313 lines is Xilinx's [8]. Linux's match accepts all of them [1], and
-  Xilinx sends the VIC for each [8]. By default the lookup accepts all of them (chosen: of the
+  Xilinx sends the VIC for each [8]. By default the lookup accepts all of them, and a match
+  through a row other than the table's carries `VerticalVariant` (chosen: of the
   sources that match by timing, Linux accepts every variant, Tegra only fbdev's rows [4] and
   NVIDIA only its own [2]). `LongestFrontPorch` reproduces Tegra. `NvidiaRows` reproduces
   NVIDIA: VICs 8 and 9 at front porch 4 and 263 lines (the extra line in the back porch, a row
@@ -384,13 +408,33 @@ declaration's code back; a VIC or HDMI VIC a mode carries is the one they return
   that is a setting. HiSilicon, Amlogic and Xilinx look a VIC up by their own mode
   identifiers, not by timing, and have no border behaviour [5][7][8].
 - **Interlace**, progressive or interlaced, is compared [1][2][4]; not comparing it [3] is a
-  setting. The field rule is compared through the frame total.
+  setting, as a match with the caveat `InterlaceDiffers` (`Report`) or silently (`Ignore`).
+  The field rule is compared through the frame total.
 - **Sync polarities**: a difference does not reject the match, and is reported as
   `PolarityDiffers` (chosen: the sources split, Linux and Tegra compare [1][4], NVIDIA and
-  Qualcomm do not [2][3]); rejecting, and ignoring silently, are settings.
+  Qualcomm do not [2][3]); rejecting, and ignoring silently, are settings. Polarity can be
+  compared only when `sync` is `DigitalSeparate`: with none, or composite or analog sync
+  (which have no vertical polarity), nothing is compared, `Reject` does not reject, and the
+  match carries `PolarityUnchecked`.
 - **Picture aspect.** A `picture_aspect` selects the member of a pair [1][2][4][7]; without
   one (and without a source VIC) the lower member is `vic` [1][2][3][4] and `aspect_known`
-  is `false`.
+  is `false`. A stated aspect that is neither member's, or is stated for a VIC with no pair
+  (4:3 on a 1920×1080p60 timing, 16:9 on VIC 1), is the setting `aspect_rule`, where the
+  sources split three ways: Linux compares the aspect on every VIC and a mismatch is no
+  match [1]; NVIDIA consults it only for a pair and takes the member nearer in ratio, so it
+  always returns a VIC [2]; Tegra takes the member whose aspect agrees and otherwise keeps the
+  first (lowest) VIC [4]. With no majority the default is chosen: the nearer member, by the
+  ratio's value (the lower VIC when equally near), with the caveat `AspectDiffers` whenever
+  the returned VIC's own aspect is not the stated one. The reason for this default: it
+  returns the VIC NVIDIA returns for every input, the outcome of the most widely deployed
+  of the three (the maintainer's judgement; no usage data was gathered), adding only the
+  caveat, and it never drops a VIC the timing carries, as `Strict` does (a mode without a
+  VIC is sent as VIC 0, §6 of the survey). `PairOnlyNearest` [2] ignores a stated
+  aspect for a VIC with no pair, as NVIDIA does, and still reports it; `FirstMatch` [4] takes the
+  lower VIC, with the caveat; `Strict` [1] gives `NoVic::AspectMismatch { vic }`.
+  A mode that carries its VIC keeps it when its `picture_aspect` contradicts that VIC's own
+  aspect, with `AspectDiffers` (chosen: no source carries both; the VIC is what the sink
+  listed, the aspect usually a decoder's inference).
 - **Rate.** Every VIC has an integral rate, the one it names (`vic_to_mode(n).refresh_rate`,
   60 for VIC 1), and, when that rate is a multiple of 6, a ×1000/1001 rate (60000/1001), each
   with its clock. The table holds the 59.94 Hz clock for the 240- and 480-line VICs and the
@@ -414,7 +458,7 @@ declaration's code back; a VIC or HDMI VIC a mode carries is the one they return
 - **640×480p60 is VIC 1** by the timing match like any VIC, with no special case [1][8]
   (Xilinx's table has VIC 1 for its one 640×480p60 timing). NVIDIA's AVI builder is broader:
   it gives VIC 1 to any 640×480 progressive timing whose rounded rate is 60, whatever its
-  porches [2], the setting `vic_1_fallback`.
+  porches [2], the setting `vic_1_fallback`, and a match through it carries `Vic1Fallback`.
 
 **HDMI_VIC.** HDMI_VIC 1, 2, 3, 4 carry the timings of VIC 95, 94, 93 and 98 [1][2][5][6][9].
 HDMI_VIC 1 and 3 also cover their ×1000/1001 rate; HDMI_VIC 2 is 25 Hz and has none by
@@ -433,12 +477,13 @@ so a caller without `alloc` can keep its settings in a `static`.
 | `clock_tolerance: ClockTolerance` | `RelativePpm(5000)`, ±0.5% [3][4] | `AbsoluteKhz(khz)`, e.g. 5 for Linux's DTD correction [1]; `Either { khz, ppm }`, within either range; `ExactPeriod`, Linux's match [1]; `RoundedRate`, NVIDIA [2] |
 | `vertical_variants: VerticalVariants` | `AnyFrontPorch` (chosen) [1][8] | `LongestFrontPorch` [4]; `NvidiaRows` [2] |
 | `borders: BorderRule` | `AsBlanking` [1][3][4] | `Reject` [2] |
-| `interlace: InterlaceRule` | `Compare` [1][2][4] | `Ignore` [3] |
+| `interlace: InterlaceRule` | `Compare` [1][2][4] | `Report` (match with `InterlaceDiffers`, the outcome of [3]); `Ignore` [3] |
 | `polarity: PolarityRule` | `Report` (chosen) | `Reject` [1][4]; `Ignore` [2][3] |
 | `source_vic: SourceVicRule` | `TimingDecides` [1][3][4] | `Trust` [2] |
 | `hdmi_vic_4: HdmiVic4Rates` | `BothRates` [1][4][5] | `IntegerOnly` [2] (its table only; its mode pool not examined) |
 | `hdmi_vic_2: HdmiVic2Rates` | `IntegerOnly` [1][5] | `BothRates` [4] |
 | `vic_1_fallback: Vic1Fallback` | `TimingOnly` [1][8] | `AnyRoundedRate60` [2] |
+| `aspect_rule: AspectRule` | `NearestMember` (chosen) | `PairOnlyNearest` [2]; `FirstMatch` [4]; `Strict` [1] |
 
 **`ClockTolerance::RoundedRate`** (NVIDIA [2]) compares no clock. It reads the mode's
 `refresh_rate`, rounded half up to whole hertz (`RefreshRate::rounded_hz`), and the VIC's
