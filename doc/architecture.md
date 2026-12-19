@@ -273,6 +273,25 @@ mode's timing, and how sure it is. Which one to send (the AVI VIC or the HDMI_VI
 sink's capabilities, 3D or an HF-VSIF), which member of an aspect pair, and the pixel
 repetition a VIC requires are the InfoFrame builder's.
 
+**Pixel repetition is a second VIC-indexed table, and it is the builder's.** Which VICs
+require repetition (the 1440-wide and 2880-wide ones) and which allow it is VIC data, like
+this crate's tables, but it is a claim about what a source must send, so it needs its own
+citations, and display-types does not hold it: the decision to put VIC facts here stops at
+what the lookup needs to match a timing. The InfoFrame builder (graver) holds the repetition
+table with its own survey. Until it does, this crate's `vic_to_mode` gives the full-width,
+full-clock mode and says nothing about repetition.
+
+**What the move changes in piaf.** `hdmi_vic_to_mode` moves here and gives
+`source: Some(ModeSource::Table(TimingCode::HdmiVic(n)))`. piaf's own function leaves `source`
+`None` and its test pins that, so a DisplayID Type IV or VIII HDMI VIC code now produces a
+mode that compares unequal to the one before (`VideoMode` derives `PartialEq` over every
+field): a change of piaf's output, released in piaf as a minor release with the
+`picture_aspect` it fills, and noted in its CHANGELOG. The sink's own HDMI_VIC list, the
+origin that source exists for, has no producer yet: piaf's HDMI 1.4 VSDB decoder does not
+read it, and until it does, no EDID gives a mode that origin. A setting that depends on the
+list, such as `hdmi_vic_2`'s reading of an HDMI_VIC 2 mode, therefore has no input in a real
+EDID until it does.
+
 **The mode.** The lookup reads a `VideoMode` as [Interlaced modes](#interlaced-modes) defines
 it: `height` in frame lines, `v_front_porch`, `v_sync_width` and `v_blank` of the first field,
 `refresh_rate` the field rate, and the vertical total from `frame_total_lines`. One field
@@ -345,8 +364,8 @@ declaration's code back; a VIC or HDMI VIC a mode carries is the one they return
 | `NoVic` | Meaning |
 |---|---|
 | `NotACtaTiming` | The timing is no VIC's |
-| `Undetermined { missing }` | The mode lacks what a match needs; `missing` is a `VicMissing`: `DetailedTiming` (no detailed timing and no source VIC), `Porches` (blanking without porches), `ClockAndRate` (no clock and no rate), `RefreshRate` (`RoundedRate` without one), `InterlaceReading` (a reading its decoder assumed) |
-| `SourceVicMismatch { vic }` | The mode says it is VIC `vic` (or that VIC's HDMI_VIC), and its timing is no VIC's |
+| `Undetermined { missing }` | The mode lacks what a match needs; `missing` is a `VicMissing`: `DetailedTiming` (no blanking and no carried VIC), `Porches` (blanking without porches and no carried VIC), `ClockAndRate` (no clock and no rate), `RefreshRate` (a check that reads the rate has none: `RoundedRate`, or the reduced check of a carried VIC), `InterlaceReading` (a reading its decoder assumed) |
+| `SourceVicMismatch { vic }` | The mode says it is VIC `vic` (or that VIC's HDMI_VIC), and its timing is no VIC's; without detailed timing, its width, height, scan or rate differ from `vic`'s |
 | `AspectMismatch { vic }` | The timing is VIC `vic`'s, and the mode's `picture_aspect` is neither its nor its pair's, under `AspectRule::Strict` |
 
 `VicMatch`, `NoVic`, `VicCaveat`, `VicMissing` and every options enum are
@@ -354,6 +373,26 @@ declaration's code back; a VIC or HDMI VIC a mode carries is the one they return
 `core::error::Error` in every build, `VicCaveat` implements `Display` (it is a warning), and
 `VicMatch`, `VicCaveats`, `VicMatchOptions` and its enums are data, deriving `Serialize` and
 `Deserialize` with the `serde` feature. `hdmi_vic_to_vic` gives an HDMI_VIC's VIC.
+
+**Order.** `mode_to_vic_with` applies these steps in turn, and the first that decides
+returns; the bullets under "How a mode matches a VIC" say how each compares.
+1. **`SourceVicRule::Trust` and a carried VIC:** that VIC is returned with `TimingUnchecked`;
+   nothing else is read.
+2. **An assumed interlace reading:** `Undetermined { missing: InterlaceReading }`.
+3. **No detailed timing.** A mode that carries a VIC takes the *reduced check*, even when it
+   has blanking without porches: it reads `width`, `height`, the scan (progressive or
+   interlaced) and `refresh_rate` (the Rate bullet's exact rule), and never the pixel clock.
+   A mode without `refresh_rate` is `Undetermined { missing: RefreshRate }`; agreement
+   returns the VIC with `TimingUnchecked`; disagreement returns `SourceVicMismatch { vic }`
+   (chosen: with no timing there is no other VIC's to find). A mode that carries no VIC is
+   `Undetermined`: `Porches` if it has blanking, `DetailedTiming` if not.
+4. **Detailed timing.** The rate is compared by the clock when the mode has a
+   `pixel_clock_khz` (the `clock_tolerance` setting), otherwise by `refresh_rate`; with
+   neither, `Undetermined { missing: ClockAndRate }`. Then the timing is compared and the
+   lowest VIC that matches is the timing's VIC (`NotACtaTiming` if none).
+5. **The carried VIC against the timing's:** the outcomes of the first bullet below.
+6. **The member and the rate:** `aspect_rule` picks the member of a pair, `fractional` and
+   `hdmi_vic` are filled, and the caveats are collected.
 
 **How a mode matches a VIC.**
 - **A mode that carries its VIC** (its source's `vic()` is `Some(n)`, or its `hdmi_vic()` is
@@ -366,14 +405,14 @@ declaration's code back; a VIC or HDMI VIC a mode carries is the one they return
   `SourceVicMismatch { vic }`. Linux, Tegra and Qualcomm carry no VIC with a mode and look it
   up from the timing every time; NVIDIA returns a stored VIC without comparing anything [2],
   the setting's other value, and the match carries `TimingUnchecked`. A carried VIC with no
-  detailed timing is that VIC when width, height, interlace and rate agree, with
-  `TimingUnchecked` (chosen: the sources that match by timing have no such mode, and NVIDIA
-  compares nothing). The source
+  detailed timing takes the reduced check of step 3 (chosen: the sources that match by timing
+  have no such mode, and NVIDIA compares nothing). The source
   identifies the VIC, not the sink's list: a parser may have dropped the other member of a
   pair as a duplicate, so the InfoFrame builder checks the sink's list.
 - **Detailed timing** means the porches were decoded (`h_blank` with a non-zero horizontal
-  front porch and sync width). A mode with blanking but no porches is `Undetermined`; without
-  detailed timing and without a source VIC, too.
+  front porch and sync width). A mode without it and without a carried VIC is
+  `Undetermined`, with blanking but no porches too; a carried VIC takes the reduced check
+  (step 3).
 - **An assumed interlace reading.** A mode whose `interlace_reading` is
   `Some(InterlaceReading::Assumed(_))` is `Undetermined`: its decoder applied a default where
   the descriptor's readings give different modes, so its vertical timing may not be the one
@@ -498,8 +537,26 @@ both (`drm_edid.c:4540–4541`), and Tegra the same ±0.5% (`hdmi2.0.c:2259`) [1
 code read here matches a timing against its CEA table only (its HDMI_VIC mode pool is not
 examined, survey §4).
 
-**Changing a default** changes which VIC the same mode gives, and so the frames a sink
-receives: it is a breaking change of this crate, released as one.
+**Versioning of the lookup** (decided 2026-11-26, the rest 2026-12-19). What the lookup
+returns for an input under the default settings is what the sink sees, as the VIC in the frames a
+source sends, so a change to it is a breaking change of this crate, released as one.
+- **Changing a default** is breaking.
+- **A new setting** takes the existing behaviour as its default, so it changes no outcome and
+  is not breaking.
+- **A new `NoVic` or `VicCaveat` variant** is type-compatible (the enums are
+  `#[non_exhaustive]`), but one that a mode can reach under the default settings, where it
+  gave a match before, changes an outcome and is breaking; one reached only through a
+  non-default setting or a case that gave no answer before is not.
+- **A table correction** (a wrong value in `vic_to_mode`, in the aspect or the vertical
+  blanking of a VIC) is a fix, a patch release, whose CHANGELOG entry names the VICs and the
+  old and new values. It is a fix because the table is meant to be the standard's, and a
+  value that is not is a bug.
+- **A caller that must not move** passes its options explicitly: `VicMatchOptions` is `Copy`
+  and `const`, so a `static` holds it, and graver passes its own. Frozen named presets
+  (`VicMatchOptions::v1()`) were weighed and not added: a preset cannot freeze outcomes while
+  the table beneath it can be corrected, and a breaking release is the point at which a
+  caller moves anyway. This is also why the defaults are settled by the survey now, since
+  moving one later is a release train (see Versioning).
 
 ### Lookup sources
 
