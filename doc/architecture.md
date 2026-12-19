@@ -335,6 +335,23 @@ taken from a sink's HDMI_VIC list keeps that origin, as `vic_to_mode`'s modes ke
 (`Table(TimingCode::Vic(n))`). `ModeSource::vic()` and `ModeSource::hdmi_vic()` read a
 declaration's code back; a VIC or HDMI VIC a mode carries is the one they return.
 
+**Fields the lookup reads.** Every field of `VideoMode`, and what the lookup does with it:
+
+| Field | Read |
+|---|---|
+| `width`, `height`, `scan`, `refresh_rate`, `pixel_clock_khz` | Compared: size and scan exactly, the rate by the clock or by `refresh_rate` (Rate bullet) |
+| `h_front_porch`, `h_sync_width`, `h_blank`, `v_front_porch`, `v_sync_width`, `v_blank`, `h_border`, `v_border` | Compared exactly; borders count as blanking (Borders bullet) |
+| `sync` | Polarities, under `PolarityRule` (and only for `DigitalSeparate`) |
+| `source` | A carried VIC or HDMI_VIC (the first bullet below) |
+| `picture_aspect` | The pair's member, under `AspectRule`; a chosen aspect (`VicQuery`) replaces it |
+| `interlace_reading`, `dtd_border_reading` | `Assumed` is `Undetermined`; the border reading says how the totals are taken |
+| `stereo`, `type_ix_stereo` | Not part of the timing: ignored, with the caveat `StereoIgnored` when the mode is a stereo timing (Stereo bullet) |
+| `cvt_algorithm` | Not read. It says how a DisplayID Type V or IX timing derives its blanking; such a mode has no porches, so it is `Undetermined`, and a mode that has them is compared by them |
+| `y420` | Not read. It is a colour-format capability of the declaration; a VIC is the same timing in 4:2:0, and which encoding is sent is the builder's |
+| `ntsc_fractional_refresh` | Not read. It says the sink also accepts the ×1000/1001 rate; the lookup matches the rate the mode states, and which rate to use is chosen before the lookup (the mode's `refresh_rate`) |
+
+A field added to `VideoMode` later gets its row here in the same change.
+
 **Shape.** `mode_to_vic(&VideoMode)` is the shorthand: the mode alone, with
 `VicMatchOptions::new()`, the defaults. `mode_to_vic_with(&VicQuery, &VicMatchOptions)` is the
 general function: a `VicQuery` holds what is asked about, and the options hold the settings.
@@ -380,6 +397,7 @@ follows `aspect_rule`.
 | `SourceVicDiffers` | the VIC the mode carries is not the one returned: the timing is another VIC's, or the caller's chosen aspect picked the carried VIC's pair member |
 | `AspectDiffers` | the returned VIC's own aspect is not the one stated (the chosen aspect, else `picture_aspect`), or the carried VIC's aspect contradicts it |
 | `Vic1Fallback` | VIC 1 returned by `Vic1Fallback::AnyRoundedRate60` for a timing that is not VIC 1's |
+| `StereoIgnored` | the mode is a stereo timing (`stereo` set, or `type_ix_stereo` `Stereo`) and was matched as a 2D timing |
 | `VerticalTotalUnchecked` | the frame total could not be compared (no `v_blank`, or `FieldRule::Unknown`) |
 | `TimingUnchecked` | only width, height, interlace and rate were compared: a carried VIC with no detailed timing, or `SourceVicRule::Trust`, which compares nothing; `PolarityUnchecked` is not raised with it |
 
@@ -458,6 +476,16 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
   front porch and sync width). A mode without it and without a carried VIC is
   `Undetermined`, with blanking but no porches too; a carried VIC takes the reduced check
   (step 3).
+- **Stereo.** A mode is a stereo timing when `stereo` is not `StereoMode::None` or
+  `type_ix_stereo` is `Stereo` (`MonoOrStereoByUser` can be used as mono, `Mono` and
+  `Reserved` are not stereo). NVIDIA, Qualcomm and Tegra do not read the stereo bits in their
+  match [2][3][4]; Linux's match leaves the 3D flag bits out [1]. Settled, no setting: the
+  lookup matches the timing, and the match carries `StereoIgnored` so that a caller sees the
+  mode was stereo. Linux's DTD decoder gives no mode for a stereo descriptor [1]; that is a
+  source that does not drive stereo (a capability), decided before a lookup and not by it.
+  Whether a stereo mode is a candidate is concordance's question (source capability and
+  violation), left to its design pass. No source reads `type_ix_stereo` in a VIC lookup;
+  treating it as the DTD's bits is chosen.
 - **An assumed interlace reading.** A mode whose `interlace_reading` is
   `Some(InterlaceReading::Assumed(_))` is `Undetermined`: its decoder applied a default where
   the descriptor's readings give different modes, so its vertical timing may not be the one
