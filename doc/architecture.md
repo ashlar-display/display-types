@@ -299,9 +299,11 @@ millimetres [1][2][6].
 Callers pass pixel-repeated modes at full width and full clock (VIC 6 is 1440 wide at
 27 MHz), the convention of `vic_to_mode`, not KMS's 720 wide with a doubled clock.
 
-`ModeSource` has an `HdmiVic(u8)` variant: `hdmi_vic_to_mode(n)` returns the mode with
-`source: Some(ModeSource::HdmiVic(n))`, at the integral rate, so a mode taken from a sink's
-HDMI_VIC list keeps that origin.
+`hdmi_vic_to_mode(n)` returns the mode with
+`source: Some(ModeSource::Table(TimingCode::HdmiVic(n)))`, at the integral rate, so a mode
+taken from a sink's HDMI_VIC list keeps that origin, as `vic_to_mode`'s modes keep theirs
+(`Table(TimingCode::Vic(n))`). `ModeSource::vic()` and `ModeSource::hdmi_vic()` read a
+declaration's code back; a VIC or HDMI VIC a mode carries is the one they return.
 
 **Shape.** `mode_to_vic(&VideoMode)` uses `VicMatchOptions::new()`, the defaults;
 `mode_to_vic_with(&VideoMode, &VicMatchOptions)` takes the settings. Both return
@@ -311,7 +313,7 @@ HDMI_VIC list keeps that origin.
 |---|---|
 | `vic` | The VIC carrying the timing |
 | `pair` | The other member of `vic`'s aspect pair (4:3/16:9 or 16:9/64:27), whatever the mode says; `None` when `vic` has none |
-| `aspect_known` | `true` when the mode determines the member (a `picture_aspect`, or a `ModeSource::Vic`/`HdmiVic`); `false` when `vic` is the lower member by default |
+| `aspect_known` | `true` when the mode determines the member (a `picture_aspect`, or a source whose `vic()` or `hdmi_vic()` is `Some`); `false` when `vic` is the lower member by default |
 | `fractional` | `true` when the mode matched the VIC's ×1000/1001 (or ×1001/1000) variant |
 | `hdmi_vic` | `vic`'s HDMI_VIC, if any; it belongs to `vic` alone, never to `pair` (VIC 105, the 64:27 member of 95, has none) |
 | `caveats()` | What the match could not check or found to differ, a fixed-size set of `VicCaveat`: `PolarityDiffers`, `BordersAsBlanking`, `SourceVicDiffers`, `VerticalTotalUnchecked`, `TimingUnchecked` |
@@ -326,8 +328,9 @@ HDMI_VIC list keeps that origin.
 `hdmi_vic_to_vic` gives an HDMI_VIC's VIC.
 
 **How a mode matches a VIC.**
-- **A mode that carries its VIC** (`ModeSource::Vic(n)`, or `HdmiVic(k)` for `k`'s VIC) is
-  that VIC, with `aspect_known`, when its timing is that VIC's by the rules below [1][2]. When
+- **A mode that carries its VIC** (its source's `vic()` is `Some(n)`, or its `hdmi_vic()` is
+  `Some(k)`, for `k`'s VIC: an SVD or Y420 VDB entry, a DisplayID or table code) is that
+  VIC, with `aspect_known`, when its timing is that VIC's by the rules below [1][2]. When
   its timing is not, the timing decides, as for a mode that carries none [1][3][4]: a timing
   that is another VIC's gives that VIC with the caveat `SourceVicDiffers`, and a timing that
   is no VIC's gives `SourceVicMismatch { vic }`. Linux, Tegra and Qualcomm carry no VIC with a
