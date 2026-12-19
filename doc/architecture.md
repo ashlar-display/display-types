@@ -460,16 +460,21 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
   is `false`. A stated aspect that is neither member's, or is stated for a VIC with no pair
   (4:3 on a 1920×1080p60 timing, 16:9 on VIC 1), is the setting `aspect_rule`, where the
   sources split three ways: Linux compares the aspect on every VIC and a mismatch is no
-  match [1]; NVIDIA consults it only for a pair and takes the member nearer in ratio, so it
-  always returns a VIC [2]; Tegra takes the member whose aspect agrees and otherwise keeps the
-  first (lowest) VIC [4]. With no majority the default is chosen: the nearer member, by the
-  ratio's value (the lower VIC when equally near), with the caveat `AspectDiffers` whenever
-  the returned VIC's own aspect is not the stated one. The reason for this default: it
-  returns the VIC NVIDIA returns for every input, the outcome of the most widely deployed
-  of the three (the maintainer's judgement; no usage data was gathered), adding only the
-  caveat, and it never drops a VIC the timing carries, as `Strict` does (a mode without a
-  VIC is sent as VIC 0, §6 of the survey). `PairOnlyNearest` [2] ignores a stated
-  aspect for a VIC with no pair, as NVIDIA does, and still reports it; `FirstMatch` [4] takes the
+  match [1]; NVIDIA consults it only for a pair and always returns a VIC, by a measure of its
+  own (below) [2]; Tegra takes the member whose aspect agrees and otherwise keeps the first
+  (lowest) VIC [4]. With no majority the default is chosen: `NearestMember`, the member whose
+  aspect is nearer the stated one in ratio (the lower VIC when equally near), with the caveat
+  `AspectDiffers` whenever the returned VIC's own aspect is not the stated one. The reason for
+  this default: the nearer ratio is the least distorted picture, it always returns a VIC (as
+  NVIDIA and Tegra do), and it never drops a VIC the timing carries, as `Strict` does (a mode
+  without a VIC is sent as VIC 0, §6 of the survey). It is not NVIDIA's rule: NVIDIA
+  compares, for each member, the width that member's height would give at the stated
+  aspect, rounded half up, with that member's own width, and takes the second member only
+  when its difference is smaller [2]. The two differences are in different units, so the
+  4:3/16:9 pair gives 16:9 for 16:9 and 256:135 but 4:3 for 16:10, 15:9, 2:1, 12:5, 21:9 and
+  64:27, and the 16:9/64:27 pair differs from the nearer ratio at 32:9 (`aspect-pair-check.py`
+  in the survey). `NvidiaPair` [2] is that rule, and, as NVIDIA does, never reads the
+  aspect for a VIC with no pair; it still reports `AspectDiffers`. `FirstMatch` [4] takes the
   lower VIC, with the caveat; `Strict` [1] gives `NoVic::AspectMismatch { vic }`.
   A mode that carries its VIC keeps it when its `picture_aspect` contradicts that VIC's own
   aspect, with `AspectDiffers` (chosen: no source carries both; the VIC is what the sink
@@ -522,7 +527,7 @@ so a caller without `alloc` can keep its settings in a `static`.
 | `hdmi_vic_4: HdmiVic4Rates` | `BothRates` [1][4][5] | `IntegerOnly` [2] (its table only; its mode pool not examined) |
 | `hdmi_vic_2: HdmiVic2Rates` | `IntegerOnly` [1][5] | `BothRates` [4] |
 | `vic_1_fallback: Vic1Fallback` | `TimingOnly` [1][8] | `AnyRoundedRate60` [2] |
-| `aspect_rule: AspectRule` | `NearestMember` (chosen) | `PairOnlyNearest` [2]; `FirstMatch` [4]; `Strict` [1] |
+| `aspect_rule: AspectRule` | `NearestMember` (chosen) | `NvidiaPair` [2]; `FirstMatch` [4]; `Strict` [1] |
 
 **`ClockTolerance::RoundedRate`** (NVIDIA [2]) compares no clock. It reads the mode's
 `refresh_rate`, rounded half up to whole hertz (`RefreshRate::rounded_hz`), and the VIC's
