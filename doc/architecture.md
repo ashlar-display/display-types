@@ -385,7 +385,8 @@ declaration's code back; a VIC or HDMI VIC a mode carries is the one they return
   is `false`.
 - **Rate.** Every VIC has its table clock; the VICs whose rate is a multiple of 6 also have a
   ×1000/1001 variant, which for the 240- and 480-line VICs, stored at 59.94 Hz, is ×1001/1000
-  of the table clock [1][2][5][6]; any VIC having one is a setting. The mode's
+  of the table clock [1][2][5][6]. Which VICs have one is fixed: no source differs (Tegra's
+  VIC lookup has no variants, its ±0.5% clock window covers both rates [4]). The mode's
   `pixel_clock_khz` must be within the tolerance of either, bounds included. The tolerance is
   ±0.5% of the VIC's clock by default (chosen: the only figure two sources share [3][4];
   Linux's match is exact to the picosecond [1], with a ±5 kHz correction of a DTD's clock
@@ -394,9 +395,12 @@ declaration's code back; a VIC or HDMI VIC a mode carries is the one they return
 - **640×480p60 is VIC 1** [1][2][8].
 
 **HDMI_VIC.** HDMI_VIC 1, 2, 3, 4 carry the timings of VIC 95, 94, 93 and 98 [1][2][5][6][9].
-HDMI_VIC 1 and 3 also cover their ×1000/1001 rate; HDMI_VIC 2 is 25 Hz and has none. HDMI_VIC
-4 covers 23.976 Hz too by default [1][4][5]; with 24 Hz only [2], a 4096×2160 timing at
-23.976 Hz is VIC 98 with no HDMI_VIC.
+HDMI_VIC 1 and 3 also cover their ×1000/1001 rate; HDMI_VIC 2 is 25 Hz and has none by
+default [1][5]. Tegra scales any mode flagged ×1000/1001 back up before its HDMI_VIC lookup,
+so HDMI_VIC 2 covers 24.975 Hz there [4]. HDMI_VIC 4 covers 23.976 Hz too by default
+[1][4][5]; with 24 Hz only [2], a 4096×2160 timing at 23.976 Hz is VIC 98 with no HDMI_VIC.
+Under the default clock tolerance a 24.975 Hz clock is inside HDMI_VIC 2's window either way,
+so `hdmi_vic_2` matters under the exact-clock tolerances.
 
 **`VicMatchOptions`** is `Copy`, `Clone`, `Debug`, `PartialEq` and `Eq`; `const fn new()` gives
 the defaults (`Default` returns the same), and `const fn with_*` methods change one setting,
@@ -405,13 +409,13 @@ so a caller without `alloc` can keep its settings in a `static`.
 | Setting | Default | Other values |
 |---|---|---|
 | `clock_tolerance: ClockTolerance` | `RelativePpm(5000)`, ±0.5% [3][4] | `AbsoluteKhz(khz)`, e.g. 5 for Linux's DTD correction [1]; `Either { khz, ppm }`, within either range; `ExactPeriod`, Linux's match [1]; `RoundedRate`, NVIDIA [2] |
-| `fractional_variants: FractionalVariants` | `MultiplesOfSix` [1][2][5][6] | `Any` |
 | `vertical_variants: VerticalVariants` | `AnyFrontPorch` (chosen) [1][8] | `LongestFrontPorch` [4]; `NvidiaRows` [2] |
 | `borders: BorderRule` | `AsBlanking` [1][3][4] | `Reject` [2] |
 | `interlace: InterlaceRule` | `Compare` [1][2][4] | `Ignore` [3] |
 | `polarity: PolarityRule` | `Report` (chosen) | `Reject` [1][4]; `Ignore` [2][3] |
 | `source_vic: SourceVicRule` | `TimingDecides` [1][3][4] | `Trust` [2] |
 | `hdmi_vic_4: HdmiVic4Rates` | `BothRates` [1][4][5] | `IntegerOnly` [2] |
+| `hdmi_vic_2: HdmiVic2Rates` | `IntegerOnly` [1][5] | `BothRates` [4] |
 
 **Changing a default** changes which VIC the same mode gives, and so the frames a sink
 receives: it is a breaking change of this crate, released as one.
