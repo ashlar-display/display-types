@@ -5,7 +5,8 @@
 //! the rate (the VIC's two clocks, the clock window, the rate alone, `RateDisagrees`), and the
 //! timing search: the lowest VIC whose geometry and rate match, under the interlace, border and
 //! polarity settings, with the vertical variants, pixel repetition and VIC 1's fallback, and
-//! the near-miss pass. Not yet: the carried-VIC rules and the pair and aspect.
+//! the near-miss pass, the carried-VIC rules, and the pair and aspect member. Not yet: the
+//! assembly of a `VicMatch` and the public functions.
 
 #![cfg_attr(
     not(test),
@@ -17,14 +18,14 @@
 
 use crate::cea861::vic_lookup::{NearMiss, NoVic, VicCaveat, VicCaveats, VicMissing};
 use crate::cea861::vic_options::{
-    BorderRule, InterlaceRule, PolarityRule, RepetitionRule, SourceVicRule, VerticalVariants,
-    Vic1Fallback, VicMatchOptions,
+    AspectRule, BorderRule, InterlaceRule, PolarityRule, RepetitionRule, SourceVicRule,
+    VerticalVariants, Vic1Fallback, VicMatchOptions,
 };
 use crate::cea861::vic_tolerance::ClockTolerance;
 use crate::cea861::{hdmi_vic_to_vic, vic_to_mode};
 use crate::{
-    InterlaceReading, RefreshRate, Scan, StereoMode, SyncDefinition, TimingFields,
-    TypeIxStereoMode, VideoMode,
+    ExactTiming, InterlaceReading, ModeMatchExt, PictureAspect, RefreshRate, Scan, StereoMode,
+    SyncDefinition, TimingFields, TypeIxStereoMode, VideoMode,
 };
 
 /// Whether `mode` carries the detailed timing a comparison needs: its horizontal blanking is
@@ -677,6 +678,153 @@ pub(crate) fn resolve(mode: &VideoMode, options: &VicMatchOptions) -> Result<Res
             },
         }),
     }
+}
+
+/// The width and height of an aspect, as its name states them.
+const fn aspect_ratio(aspect: PictureAspect) -> (u64, u64) {
+    match aspect {
+        PictureAspect::R1_1 => (1, 1),
+        PictureAspect::R5_4 => (5, 4),
+        PictureAspect::R4_3 => (4, 3),
+        PictureAspect::R15_9 => (15, 9),
+        PictureAspect::R16_9 => (16, 9),
+        PictureAspect::R16_10 => (16, 10),
+        PictureAspect::R64_27 => (64, 27),
+        PictureAspect::R256_135 => (256, 135),
+    }
+}
+
+/// The aspect VIC `n` has in the table.
+fn own_aspect(n: u8) -> Option<PictureAspect> {
+    vic_to_mode(n)?.picture_aspect
+}
+
+/// The other member of VIC `n`'s aspect pair: the VIC the table holds with the same timing
+/// (under `ExactTiming`, which ignores the aspect) and a different number, or `None` for a VIC
+/// with no pair. Every timing the table repeats is held exactly twice.
+pub(crate) fn pair_of(n: u8) -> Option<u8> {
+    let vic = vic_to_mode(n)?;
+    (1..=u8::MAX)
+        .find(|&m| m != n && vic_to_mode(m).is_some_and(|other| ExactTiming.same(&vic, &other)))
+}
+
+/// `a * b / c` rounded half up: NVIDIA's `axb_div_c`
+/// (open-gpu-kernel-modules `a4b95f6a2db0`, `src/common/modeset/timing/nvt_util.c:110`–`:147`).
+const fn axb_div_c(a: u64, b: u64, c: u64) -> u64 {
+    let low = a * b;
+    low / c + (low % c + c / 2) / c
+}
+
+/// Whether the second member of a pair is the one `NvidiaPair` takes for the stated aspect:
+/// for each member, the width its aspect height gives at the stated aspect, against the
+/// member's aspect width, and the second only when its difference is smaller (`nvt_edidext_861.c`
+/// `:2245`–`:2266`, in the survey's `aspect-pair-check.py`).
+fn nvidia_takes_second(stated: PictureAspect, first: PictureAspect, second: PictureAspect) -> bool {
+    let (x, y) = aspect_ratio(stated);
+    let diff = |member: PictureAspect| {
+        let (width, height) = aspect_ratio(member);
+        axb_div_c(x, height, y).abs_diff(width)
+    };
+    diff(second) < diff(first)
+}
+
+/// Whether the second member of a pair is nearer the stated aspect in ratio than the first
+/// (`NearestMember`; the first, the lower VIC, on a tie).
+fn nearer_takes_second(stated: PictureAspect, first: PictureAspect, second: PictureAspect) -> bool {
+    // |x/y - w/h| compared across members by a common denominator: the stated height cancels.
+    let (x, y) = aspect_ratio(stated);
+    let distance = |member: PictureAspect| {
+        let (width, height) = aspect_ratio(member);
+        // |x*h - w*y| / (y*h), kept as a fraction with the member's height in the denominator.
+        ((x * height).abs_diff(width * y), height)
+    };
+    let ((n1, h1), (n2, h2)) = (distance(first), distance(second));
+    n2 * h1 < n1 * h2
+}
+
+/// Where the pair and aspect step leaves the match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Placed {
+    /// The member of the pair, or the VIC itself when it has none.
+    pub vic: u8,
+    /// Whether the mode or the caller determined the member.
+    pub aspect_known: bool,
+    /// The caveats this step raised: `AspectDiffers`, `SourceVicDiffers`.
+    pub caveats: VicCaveats,
+}
+
+/// Chooses the member of `resolved.vic`'s aspect pair (the design's step 6).
+///
+/// The aspect that decides is `chosen` (a decision made above the lookup, which replaces the
+/// carried member and the mode's own aspect) or else the mode's `picture_aspect`. A mode
+/// whose own VIC was carried and matched keeps it, whatever its `picture_aspect` says, with
+/// `AspectDiffers` when that contradicts the VIC. Otherwise the member whose aspect is the
+/// stated one is taken; with no such member `options.aspect_rule` decides; with no stated
+/// aspect the lower member is the VIC and the aspect is not known.
+pub(crate) fn place(
+    mode: &VideoMode,
+    resolved: &Resolved,
+    chosen: Option<PictureAspect>,
+    options: &VicMatchOptions,
+) -> Result<Placed, NoVic> {
+    let n = resolved.vic;
+    let pair = pair_of(n);
+    let (first, second) = match pair {
+        Some(p) if p < n => (p, Some(n)),
+        Some(p) => (n, Some(p)),
+        None => (n, None),
+    };
+    let stated = chosen.or(mode.picture_aspect);
+    let mut caveats = VicCaveats::empty();
+    if chosen.is_none() && resolved.carried {
+        if stated.is_some_and(|a| Some(a) != own_aspect(n)) {
+            caveats |= VicCaveat::AspectDiffers.flag();
+        }
+        return Ok(Placed {
+            vic: n,
+            aspect_known: true,
+            caveats,
+        });
+    }
+    let Some(stated) = stated else {
+        return Ok(Placed {
+            vic: first,
+            aspect_known: false,
+            caveats,
+        });
+    };
+    let members = [Some(first), second];
+    let vic = match members
+        .into_iter()
+        .flatten()
+        .find(|&m| own_aspect(m) == Some(stated))
+    {
+        Some(member) => member,
+        None => {
+            caveats |= VicCaveat::AspectDiffers.flag();
+            let second_member = match (second, options.aspect_rule) {
+                (_, AspectRule::Strict) => return Err(NoVic::AspectMismatch { vic: n }),
+                (None, _) | (_, AspectRule::FirstMatch) => None,
+                (Some(m), AspectRule::NearestMember) => own_aspect(first)
+                    .zip(own_aspect(m))
+                    .filter(|&(a, b)| nearer_takes_second(stated, a, b))
+                    .map(|_| m),
+                (Some(m), AspectRule::NvidiaPair) => own_aspect(first)
+                    .zip(own_aspect(m))
+                    .filter(|&(a, b)| nvidia_takes_second(stated, a, b))
+                    .map(|_| m),
+            };
+            second_member.unwrap_or(first)
+        }
+    };
+    if chosen.is_some() && resolved.carried && vic != n {
+        caveats |= VicCaveat::SourceVicDiffers.flag();
+    }
+    Ok(Placed {
+        vic,
+        aspect_known: true,
+        caveats,
+    })
 }
 
 /// What the search holds while it tries each VIC.
@@ -1841,5 +1989,235 @@ mod tests {
                 nearest: NearMiss::new(16, TimingFields::H_FRONT_PORCH)
             }
         );
+    }
+
+    use crate::PictureAspect::{R1_1, R4_3, R5_4, R15_9, R16_9, R16_10, R64_27, R256_135};
+    use crate::cea861::vic_options::AspectRule;
+
+    fn placed(
+        mode: &VideoMode,
+        chosen: Option<PictureAspect>,
+        options: &VicMatchOptions,
+    ) -> Result<Placed, NoVic> {
+        let resolved = resolve(mode, options)?;
+        place(mode, &resolved, chosen, options)
+    }
+
+    fn stating(n: u8, aspect: PictureAspect) -> VideoMode {
+        without_source(vic(n)).with_picture_aspect(aspect)
+    }
+
+    /// Every timing the table repeats, by its two VICs, written out by hand (NVIDIA's list
+    /// holds the first 41; the others are the VICs it predates).
+    const PAIRS: [(u8, u8); 54] = [
+        (2, 3),
+        (4, 69),
+        (6, 7),
+        (8, 9),
+        (10, 11),
+        (12, 13),
+        (14, 15),
+        (16, 76),
+        (17, 18),
+        (19, 68),
+        (21, 22),
+        (23, 24),
+        (25, 26),
+        (27, 28),
+        (29, 30),
+        (31, 75),
+        (32, 72),
+        (33, 73),
+        (34, 74),
+        (35, 36),
+        (37, 38),
+        (41, 70),
+        (42, 43),
+        (44, 45),
+        (47, 71),
+        (48, 49),
+        (50, 51),
+        (52, 53),
+        (54, 55),
+        (56, 57),
+        (58, 59),
+        (60, 65),
+        (61, 66),
+        (62, 67),
+        (63, 78),
+        (64, 77),
+        (93, 103),
+        (94, 104),
+        (95, 105),
+        (96, 106),
+        (97, 107),
+        (108, 109),
+        (111, 112),
+        (114, 116),
+        (117, 119),
+        (118, 120),
+        (194, 202),
+        (195, 203),
+        (196, 204),
+        (197, 205),
+        (198, 206),
+        (199, 207),
+        (200, 208),
+        (201, 209),
+    ];
+
+    #[test]
+    fn the_pairs_are_the_tables_repeated_timings() {
+        let mut paired = 0;
+        for n in (1..=u8::MAX).filter(|&n| vic_to_mode(n).is_some()) {
+            let expected = PAIRS
+                .iter()
+                .find_map(|&(a, b)| (n == a).then_some(b).or((n == b).then_some(a)));
+            assert_eq!(pair_of(n), expected, "VIC {n}");
+            paired += usize::from(expected.is_some());
+        }
+        assert_eq!(paired, 2 * PAIRS.len());
+        assert_eq!(pair_of(0), None);
+    }
+
+    #[test]
+    fn with_no_stated_aspect_the_lower_member_is_the_vic_and_the_aspect_unknown() {
+        let unstated = |n| {
+            let mut mode = without_source(vic(n));
+            mode.picture_aspect = None;
+            mode
+        };
+        let bare = placed(&unstated(3), None, &VicMatchOptions::new()).unwrap();
+        assert_eq!((bare.vic, bare.aspect_known), (2, false));
+        assert!(bare.caveats.is_empty());
+        let single = placed(&unstated(1), None, &VicMatchOptions::new()).unwrap();
+        assert_eq!((single.vic, single.aspect_known), (1, false));
+    }
+
+    #[test]
+    fn a_stated_aspect_that_is_a_members_selects_it() {
+        let options = VicMatchOptions::new();
+        for (aspect, vic_number) in [(R4_3, 2), (R16_9, 3)] {
+            let got = placed(&stating(2, aspect), None, &options).unwrap();
+            assert_eq!((got.vic, got.aspect_known), (vic_number, true));
+            assert!(got.caveats.is_empty());
+        }
+        // The 16:9 / 64:27 pair: VICs 4 and 69.
+        assert_eq!(placed(&stating(4, R64_27), None, &options).unwrap().vic, 69);
+        assert_eq!(placed(&stating(4, R16_9), None, &options).unwrap().vic, 4);
+        // A VIC with no pair keeps itself when the aspect is its own.
+        assert_eq!(placed(&stating(1, R4_3), None, &options).unwrap().vic, 1);
+    }
+
+    /// The member each rule gives for each aspect, from the survey's `aspect-pair-check.py`
+    /// (NVIDIA's list pairs VICs 2 and 3, and VICs 4 and 69), written out.
+    #[test]
+    fn the_rules_choose_as_the_survey_vectors_say() {
+        let nearest = VicMatchOptions::new();
+        let nvidia = VicMatchOptions::new().with_aspect_rule(AspectRule::NvidiaPair);
+        let first = VicMatchOptions::new().with_aspect_rule(AspectRule::FirstMatch);
+        // (stated, 4:3/16:9 pair: nearest, NVIDIA; 16:9/64:27 pair: nearest, NVIDIA)
+        let vectors = [
+            (R1_1, 2, 2, 4, 4),
+            (R5_4, 2, 2, 4, 4),
+            (R4_3, 2, 2, 4, 4),
+            (R16_10, 3, 2, 4, 4),
+            (R15_9, 3, 2, 4, 4),
+            (R16_9, 3, 3, 4, 4),
+            (R64_27, 3, 2, 69, 69),
+            (R256_135, 3, 3, 4, 4),
+        ];
+        for (aspect, near_43, nv_43, near_64, nv_64) in vectors {
+            let ours =
+                |n, options: &VicMatchOptions| placed(&stating(n, aspect), None, options).unwrap();
+            assert_eq!(
+                ours(2, &nearest).vic,
+                near_43,
+                "{aspect:?} nearest 4:3/16:9"
+            );
+            assert_eq!(ours(2, &nvidia).vic, nv_43, "{aspect:?} NVIDIA 4:3/16:9");
+            assert_eq!(
+                ours(4, &nearest).vic,
+                near_64,
+                "{aspect:?} nearest 16:9/64:27"
+            );
+            assert_eq!(ours(4, &nvidia).vic, nv_64, "{aspect:?} NVIDIA 16:9/64:27");
+            // FirstMatch is the lower VIC unless a member's own aspect is the stated one.
+            let lower = ours(2, &first);
+            let is_member = aspect == R4_3 || aspect == R16_9;
+            assert_eq!(lower.vic, if aspect == R16_9 { 3 } else { 2 });
+            assert_eq!(lower.caveats.has(VicCaveat::AspectDiffers), !is_member);
+        }
+        // A stated aspect no member has is reported, a member's is not.
+        let off = placed(&stating(2, R16_10), None, &nearest).unwrap();
+        assert!(off.caveats.has(VicCaveat::AspectDiffers));
+        assert!(
+            placed(&stating(2, R16_9), None, &nearest)
+                .unwrap()
+                .caveats
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_vic_with_no_pair_reports_a_different_stated_aspect_under_every_rule_but_strict() {
+        for rule in [
+            AspectRule::NearestMember,
+            AspectRule::NvidiaPair,
+            AspectRule::FirstMatch,
+        ] {
+            let options = VicMatchOptions::new().with_aspect_rule(rule);
+            let got = placed(&stating(1, R16_9), None, &options).unwrap();
+            assert_eq!(got.vic, 1, "{rule:?}");
+            assert!(got.caveats.has(VicCaveat::AspectDiffers), "{rule:?}");
+        }
+        let strict = VicMatchOptions::new().with_aspect_rule(AspectRule::Strict);
+        assert_eq!(
+            placed(&stating(1, R16_9), None, &strict),
+            Err(NoVic::AspectMismatch { vic: 1 })
+        );
+        // Strict still takes a member's own aspect, and a pair's neither is an error.
+        assert_eq!(placed(&stating(2, R16_9), None, &strict).unwrap().vic, 3);
+        assert_eq!(
+            placed(&stating(2, R16_10), None, &strict),
+            Err(NoVic::AspectMismatch { vic: 2 })
+        );
+    }
+
+    #[test]
+    fn a_carried_vic_is_kept_against_the_modes_aspect_with_a_caveat() {
+        // VIC 3 is 16:9; the mode says 4:3.
+        let mode = vic(3).with_picture_aspect(R4_3);
+        let got = placed(&mode, None, &VicMatchOptions::new()).unwrap();
+        assert_eq!((got.vic, got.aspect_known), (3, true));
+        assert!(got.caveats.has(VicCaveat::AspectDiffers));
+        // Its own aspect is no difference.
+        let agreeing = placed(&vic(3), None, &VicMatchOptions::new()).unwrap();
+        assert_eq!((agreeing.vic, agreeing.aspect_known), (3, true));
+        assert!(agreeing.caveats.is_empty());
+    }
+
+    #[test]
+    fn a_chosen_aspect_decides_the_member_whatever_the_mode_carries() {
+        let options = VicMatchOptions::new();
+        // VIC 2 carried, 16:9 chosen: VIC 3, with SourceVicDiffers.
+        let got = placed(&vic(2), Some(R16_9), &options).unwrap();
+        assert_eq!((got.vic, got.aspect_known), (3, true));
+        assert!(got.caveats.has(VicCaveat::SourceVicDiffers));
+        // VIC 3 carried, 4:3 chosen: VIC 2.
+        assert_eq!(placed(&vic(3), Some(R4_3), &options).unwrap().vic, 2);
+        // The carried member chosen: no caveat.
+        let same = placed(&vic(3), Some(R16_9), &options).unwrap();
+        assert_eq!(same.vic, 3);
+        assert!(same.caveats.is_empty());
+        // The 64:27 pair resolves the same way.
+        assert_eq!(placed(&vic(4), Some(R64_27), &options).unwrap().vic, 69);
+        // A chosen aspect for a VIC with no pair follows the rule.
+        let odd = placed(&vic(1), Some(R16_9), &options).unwrap();
+        assert_eq!(odd.vic, 1);
+        assert!(odd.caveats.has(VicCaveat::AspectDiffers));
+        // The chosen aspect replaces the mode's own.
+        let mode = vic(2).with_picture_aspect(R4_3);
+        assert_eq!(placed(&mode, Some(R16_9), &options).unwrap().vic, 3);
     }
 }

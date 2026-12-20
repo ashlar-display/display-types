@@ -598,7 +598,11 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
   4:3/16:9 pair gives 16:9 for 16:9 and 256:135 but 4:3 for 16:10, 15:9, 2:1, 12:5, 21:9 and
   64:27, and the 16:9/64:27 pair differs from the nearer ratio at 32:9 (`aspect-pair-check.py`
   in the survey). `NvidiaPair` [2] is that rule, and, as NVIDIA does, never reads the
-  aspect for a VIC with no pair; it still reports `AspectDiffers`. `FirstMatch` [4] takes the
+  aspect for a VIC with no pair; it still reports `AspectDiffers`. A pair is two VICs the
+  table holds with one timing (`ExactTiming`, which ignores the aspect): 54 of them, found
+  by comparing and not listed in code. NVIDIA's own list holds 41 [2]; the other 13 are VICs
+  it predates (108 and above), and `NvidiaPair` applies its measure to them too (chosen: the
+  measure is the setting, and a pair it did not list is still a pair). `FirstMatch` [4] takes the
   lower VIC, with the caveat; `Strict` [1] gives `NoVic::AspectMismatch { vic }`.
   A mode that carries its VIC keeps it when its `picture_aspect` contradicts that VIC's own
   aspect, with `AspectDiffers` (chosen: no source carries both; the VIC is what the sink
