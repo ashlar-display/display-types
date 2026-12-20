@@ -729,6 +729,34 @@ source sends, so a change to it is a breaking change of this crate, released as 
   release is the point at which a caller moves anyway. This is also why the defaults are
   settled by the survey now, since moving one later is a release train (see Versioning).
 
+**Tests of the lookup.** The tests write their own expected values (a hand-written aspect and
+rate per VIC, hand-computed aspect vectors), and not values the code under test produces
+(the crate standards: tests share none of the code's mistakes). Beyond the cases the bullets
+name, they cover:
+- **Every VIC and HDMI_VIC round-trips.** `mode_to_vic(&vic_to_mode(n))` returns `n` for every
+  VIC in the table, with the VIC carried; with the `source` removed, a bare timing returns
+  the lowest VIC of its group, `n` is that VIC or its `pair`, and a pair-less VIC returns
+  itself. `hdmi_vic_to_mode(k)` returns the VIC whose `hdmi_vic` is `k`, for k = 1 to 4.
+- **The aspect of every VIC**, by hand, and the vectors of `AspectRule`: the stated ratios
+  4:3, 16:9, 16:10, 15:9, 2:1, 12:5, 21:9, 64:27 and 256:135 against the 4:3/16:9 pair, and
+  32:9 against the 16:9/64:27 pair, with the member each rule gives (the survey's
+  `aspect-pair-check.py` output, written out, not computed by the lookup).
+- **Rates**: VICs 1, 2, 16 and 98 at both rates, by the clock and by the rate alone; VICs 8
+  and 23 (their bullet); the overlap of the two windows at the default tolerance.
+- **Every caveat and every `NoVic` variant is reached** by one input, and its `Display`
+  is read. These inputs are the recipes for a downstream crate (below).
+- **A corpus run**, in the crate that parses the EDIDs (a parser's fixtures are not this
+  crate's): each fixture's descriptors through the lookup against hand-written expected VICs,
+  and the interlaced and standard-definition descriptors in particular.
+
+**What a downstream crate builds in its tests.** `VicMatch`, `NoVic`, `NearMiss` and the
+options are `#[non_exhaustive]`, so a crate outside this one cannot write one out. It builds a
+`VicMatch` by running the lookup on a mode that produces it: the tests above name, for each
+caveat and each `NoVic`, a mode and the settings that raise it, and are the recipes. The
+options have `const fn new()` and `with_*`. A constructor or a `test-support` feature, should
+a consumer need a `VicMatch` without a matching mode, is a question for the stack-wide pass
+over how result types are built, and not decided here.
+
 ### Lookup sources
 
 Source read at these commits; line numbers refer to them.
