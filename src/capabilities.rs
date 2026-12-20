@@ -96,6 +96,33 @@ pub enum FieldRule {
     Unknown,
 }
 
+/// The picture aspect ratio a source declares for a format: the shape of the picture, not of
+/// the pixel grid. 720×480 is 4:3 as VIC 2 and 16:9 as VIC 3.
+///
+/// The eight ratios a DisplayID timing can declare (DisplayID 2.1a, Table 4-18).
+/// `#[non_exhaustive]`: a later standard may add one.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PictureAspect {
+    /// 1:1.
+    R1_1,
+    /// 5:4.
+    R5_4,
+    /// 4:3.
+    R4_3,
+    /// 15:9.
+    R15_9,
+    /// 16:9.
+    R16_9,
+    /// 16:10.
+    R16_10,
+    /// 64:27.
+    R64_27,
+    /// 256:135.
+    R256_135,
+}
+
 /// How the decoder of an interlaced descriptor settled its reading.
 ///
 /// Exhaustive: a reading is chosen by the caller, assumed, or not in question.
@@ -598,6 +625,12 @@ pub struct VideoMode {
     /// Per-mode stereo indicator from Type V (`0x11`) and Type IX (`0x24`) descriptor byte 0
     /// bits 6:5. `None` for all other timing sources.
     pub type_ix_stereo: Option<TypeIxStereoMode>,
+    /// The picture aspect the source declares for this format (`None` when it declares
+    /// none). It is not the shape of the pixel grid: VICs 2 and 3 share 720×480 and differ
+    /// only here. [`vic_to_mode`][crate::cea861::vic_to_mode] fills it from the table; a
+    /// parser fills it where the data declares one of the eight ratios.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub picture_aspect: Option<PictureAspect>,
 }
 
 impl VideoMode {
@@ -789,6 +822,12 @@ impl VideoMode {
     /// updated mode.
     pub fn with_type_ix_stereo(mut self, stereo: TypeIxStereoMode) -> Self {
         self.type_ix_stereo = Some(stereo);
+        self
+    }
+
+    /// Sets the picture aspect the source declares, returning the updated mode.
+    pub fn with_picture_aspect(mut self, aspect: PictureAspect) -> Self {
+        self.picture_aspect = Some(aspect);
         self
     }
 
@@ -1355,6 +1394,14 @@ mod serde_tests {
                 area: crate::DtdArea::Descriptors,
                 index: 0,
             })
+    }
+
+    #[test]
+    fn picture_aspect_is_none_until_set() {
+        let mode = VideoMode::new(720, 480, 60_u16, false);
+        assert_eq!(mode.picture_aspect, None);
+        let wide = mode.with_picture_aspect(PictureAspect::R16_9);
+        assert_eq!(wide.picture_aspect, Some(PictureAspect::R16_9));
     }
 
     #[test]

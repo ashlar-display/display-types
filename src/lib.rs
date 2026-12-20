@@ -134,8 +134,8 @@ pub use displayid::{
 pub mod capabilities;
 pub use capabilities::{
     CvtAlgorithm, DisplayIdInterlaceReading, DtdBorderReading, DtdInterlaceReading, EdidVersion,
-    FieldRule, InterlaceDecoding, InterlaceReading, RefreshRate, Scan, StereoMode, SyncDefinition,
-    TypeIiiRate, TypeIxStereoMode, VideoMode,
+    FieldRule, InterlaceDecoding, InterlaceReading, PictureAspect, RefreshRate, Scan, StereoMode,
+    SyncDefinition, TypeIiiRate, TypeIxStereoMode, VideoMode,
 };
 #[cfg(any(feature = "alloc", feature = "std"))]
 pub use capabilities::{DisplayCapabilities, ExtensionData, ParseWarning};
