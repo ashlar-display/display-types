@@ -44,9 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the caveats).
 - `AspectCode`, `PictureAspect::ratio` and `PictureAspect::from_size`: the 4-bit aspect code
   of a DisplayID timing (`from_byte` reads bits 3:0: values 0 to 7 are the eight ratios, 8 is
-  `Undefined`, 9 to 15 are `Reserved` holding the value), a ratio's width and height, and the aspect a picture
-  size reduces to when it is one of the eight. A parser decides what 8 means from the block
-  type; these hold the decoding once.
+  `Undefined`, 9 to 15 are `Reserved` holding the value), a ratio's width and height, and the
+  aspect a picture size reduces to when it is one of the eight. A parser decides what 8 means
+  from the block type; these hold the decoding once.
+- `PictureAspect::from_dtd_image_size`: the aspect a Detailed Timing Descriptor declares by
+  an image size of 16 × 9 mm (16:9) or 4 × 3 mm (4:3); any other size declares nothing.
 - `cea861::mode_to_vic` and `mode_to_vic_with`: the VIC that carries a mode's timing, the
   reverse of `vic_to_mode`. The mode's detailed timing, pixel clock or refresh rate, and
   sync polarity are compared with the table's rows (the porches, sync widths and blanking

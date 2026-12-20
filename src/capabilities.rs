@@ -160,6 +160,21 @@ impl PictureAspect {
         None
     }
 
+    /// The aspect a Detailed Timing Descriptor declares by its image size, in millimetres:
+    /// 16 × 9 is 16:9 and 4 × 3 is 4:3 (VESA E-EDID, Table 3.21, note 18.2: a display lists
+    /// these for a DTV timing in place of a size), and any other size, including 0 × 0, is
+    /// a size and declares nothing.
+    ///
+    /// A parser applies it to the size bytes of a descriptor; a real 16 mm × 9 mm panel
+    /// reads as 16:9, which is why a parser keeps the millimetre reading a setting.
+    pub const fn from_dtd_image_size(width_mm: u16, height_mm: u16) -> Option<Self> {
+        match (width_mm, height_mm) {
+            (16, 9) => Some(Self::R16_9),
+            (4, 3) => Some(Self::R4_3),
+            _ => None,
+        }
+    }
+
     /// The eight aspects, in the order of their DisplayID codes 0 to 7.
     const ALL: [Self; 8] = [
         Self::R1_1,
@@ -1132,6 +1147,9 @@ pub struct DisplayCapabilities {
     ///
     /// More precise than [`screen_size`][Self::screen_size] (which is in cm). `None` when
     /// the EDID has no preferred timing or that descriptor gives no size (either axis 0).
+    /// A descriptor's size of 16 × 9 or 4 × 3 mm declares an aspect
+    /// ([`PictureAspect::from_dtd_image_size`]) and is no size: a parser that reads it so
+    /// reports `None` here and sets the mode's `picture_aspect`.
     /// It can be `Some` while `preferred_timing` is `None`: the descriptor gives a size but
     /// its geometry does not decode (which the decoder reports as a warning). Other
     /// descriptors' sizes do not fill it, and neither does DisplayID's image size (in
@@ -1702,6 +1720,26 @@ mod aspect_tests {
             assert_eq!(aspect.ratio(), ratio);
             // A picture of exactly that size reduces back to it.
             assert_eq!(PictureAspect::from_size(ratio.0, ratio.1), Some(aspect));
+        }
+    }
+
+    #[test]
+    fn a_dtd_image_size_of_16_by_9_or_4_by_3_millimetres_declares_an_aspect() {
+        assert_eq!(PictureAspect::from_dtd_image_size(16, 9), Some(R16_9));
+        assert_eq!(PictureAspect::from_dtd_image_size(4, 3), Some(R4_3));
+        // Any other size is a size, even one of the same shape (160 × 90 is a real panel),
+        // and so is the swapped pair or no size.
+        for (w, h) in [
+            (160, 90),
+            (9, 16),
+            (3, 4),
+            (16, 10),
+            (0, 0),
+            (16, 0),
+            (0, 9),
+            (400, 300),
+        ] {
+            assert_eq!(PictureAspect::from_dtd_image_size(w, h), None, "{w}x{h}");
         }
     }
 
