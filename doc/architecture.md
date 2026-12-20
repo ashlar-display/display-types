@@ -519,7 +519,7 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
   VIC 6 with the caveat; a 2880-wide VIC's form at 720 wide gives the lowest VIC with that
   form (VIC 10's gives VIC 6's); a 720-wide mode whose clock does not match gives
   `NotACtaTiming` with a `NearMiss`; under `Reject`
-  the first gives `NotACtaTiming` with VIC 6 nearest, differing in `WIDTH` and `PIXEL_CLOCK`.
+  the first gives `NotACtaTiming`, five fields from VIC 6 (width, front porch, sync width, blanking, clock) and five from VIC 2 (scan, both front porches, the vertical sync width, clock), so VIC 2, the lower, is `nearest`.
 - **Stereo.** A mode is a stereo timing when `stereo` is not `StereoMode::None` or
   `type_ix_stereo` is `Stereo` (`MonoOrStereoByUser` can be used as mono, `Mono` and
   `Reserved` are not stereo). NVIDIA, Qualcomm and Tegra do not read the stereo bits in their

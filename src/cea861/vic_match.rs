@@ -4,8 +4,8 @@
 //! half-implemented rule. Done so far: the geometry comparison against one VIC's table row,
 //! the rate (the VIC's two clocks, the clock window, the rate alone, `RateDisagrees`), and the
 //! timing search: the lowest VIC whose geometry and rate match, under the interlace, border and
-//! polarity settings. Not yet: the carried-VIC rules, the vertical variants, pixel repetition,
-//! VIC 1's fallback, the pair and aspect, and the near-miss pass.
+//! polarity settings, with the vertical variants, pixel repetition and VIC 1's fallback, and
+//! the near-miss pass. Not yet: the carried-VIC rules and the pair and aspect.
 
 #![cfg_attr(
     not(test),
@@ -15,7 +15,7 @@
     )
 )]
 
-use crate::cea861::vic_lookup::{VicCaveat, VicCaveats, VicMissing};
+use crate::cea861::vic_lookup::{NearMiss, VicCaveat, VicCaveats, VicMissing};
 use crate::cea861::vic_options::{
     BorderRule, InterlaceRule, PolarityRule, RepetitionRule, VerticalVariants, Vic1Fallback,
     VicMatchOptions,
@@ -453,6 +453,74 @@ fn vic_1_fallback(mode: &VideoMode) -> Option<TimingHit> {
         fractional,
         caveats: VicCaveat::Vic1Fallback.flag(),
     })
+}
+
+/// The compared fields in which `mode` differs from `vic`: the geometry, the rate, and the
+/// sync polarity under `PolarityRule::Reject`.
+///
+/// A field the settings do not compare is not counted: the interlace under `Report` and
+/// `Ignore` (a difference there is not a reason for a miss), the frame total when unknown,
+/// borders (they count as blanking), and a polarity that cannot be compared. The rate is
+/// `rate_flag`, `PIXEL_CLOCK` when the clock is compared and `REFRESH_RATE` otherwise.
+fn differing_fields(
+    mode: &VideoMode,
+    vic: &VideoMode,
+    options: &VicMatchOptions,
+    clock: Option<u32>,
+    rate_flag: TimingFields,
+) -> TimingFields {
+    let mut differs = compare_geometry(mode, vic).differs;
+    if options.interlace != InterlaceRule::Compare {
+        differs.remove(TimingFields::SCAN);
+    }
+    if let Some(rates) = VicRates::of(vic) {
+        if match_rates(mode, clock, &rates, options.clock_tolerance).is_none() {
+            differs.insert(rate_flag);
+        }
+    }
+    if options.polarity == PolarityRule::Reject && polarity_differs(mode, vic) == Some(true) {
+        differs.insert(TimingFields::SYNC);
+    }
+    differs
+}
+
+/// The VIC `mode` came nearest to: the one that differs in the fewest compared fields, the
+/// lowest VIC on a tie (a pair shares its timing, so the lower member). A VIC with vertical
+/// variants counts its closest accepted row, the table's on a tie.
+///
+/// Meant for a mode that matched no VIC, and runs only then: the second pass over the table
+/// is a once-per-hotplug cost.
+pub(crate) fn nearest(mode: &VideoMode, options: &VicMatchOptions) -> Option<NearMiss> {
+    let clock = mode.pixel_clock_khz.filter(|&khz| khz != 0);
+    let clock_compared = clock.is_some() && options.clock_tolerance != ClockTolerance::RoundedRate;
+    let rate_flag = if clock_compared {
+        TimingFields::PIXEL_CLOCK
+    } else {
+        TimingFields::REFRESH_RATE
+    };
+    let mut best: Option<NearMiss> = None;
+    let mut consider = |n: u8, candidate: &VideoMode| {
+        let differs = differing_fields(mode, candidate, options, clock, rate_flag);
+        if best.is_none_or(|b| differs.bits().count_ones() < b.differs.bits().count_ones()) {
+            best = Some(NearMiss::new(n, differs));
+        }
+    };
+    for n in 1..=u8::MAX {
+        let Some(vic) = vic_to_mode(n) else {
+            continue;
+        };
+        match vertical_rows(n, options.vertical_variants) {
+            Some(rows) => {
+                for &(front, blank) in rows {
+                    let mut row = vic.clone();
+                    (row.v_front_porch, row.v_blank) = (front, Some(blank));
+                    consider(n, &row);
+                }
+            }
+            None => consider(n, &vic),
+        }
+    }
+    best
 }
 
 /// What the search holds while it tries each VIC.
@@ -1317,5 +1385,145 @@ mod tests {
         let own = find_timing(&vic(1), &any).unwrap();
         assert_eq!(own.vic, 1);
         assert!(own.caveats.is_empty());
+    }
+
+    fn nearest_of(mode: &VideoMode) -> NearMiss {
+        nearest(mode, &VicMatchOptions::new()).unwrap()
+    }
+
+    #[test]
+    fn a_vertical_front_porch_moved_names_the_vic_and_the_field() {
+        // VIC 16 with its front porch one line longer and the total unchanged (the back
+        // porch one line shorter).
+        let miss = nearest_of(&row(16, 5, 45));
+        assert_eq!(miss, NearMiss::new(16, TimingFields::V_FRONT_PORCH));
+        // The total moved too.
+        let miss = nearest_of(&row(16, 5, 46));
+        assert_eq!(
+            miss,
+            NearMiss::new(16, TimingFields::V_FRONT_PORCH | TimingFields::V_BLANK)
+        );
+    }
+
+    #[test]
+    fn a_cvt_1080p_mode_is_near_vic_16_in_several_fields() {
+        // CVT reduced blanking, 1920×1080 at 60 Hz: front porch 48, sync 32, blanking 160
+        // (total 2080); front porch 3, sync 5, blanking 31 (total 1111); 138.5 MHz.
+        let mut cvt = vic(16);
+        cvt.h_front_porch = 48;
+        cvt.h_sync_width = 32;
+        cvt.h_blank = Some(160);
+        cvt.v_front_porch = 3;
+        cvt.v_blank = Some(31);
+        cvt.pixel_clock_khz = Some(138_500);
+        let miss = nearest_of(&cvt);
+        assert_eq!(
+            miss.vic, 16,
+            "the lowest of the 1920×1080 VICs that differ least"
+        );
+        assert_eq!(
+            miss.differs,
+            TimingFields::H_FRONT_PORCH
+                | TimingFields::H_SYNC_WIDTH
+                | TimingFields::H_BLANK
+                | TimingFields::V_FRONT_PORCH
+                | TimingFields::V_BLANK
+                | TimingFields::PIXEL_CLOCK
+        );
+    }
+
+    #[test]
+    fn the_rate_is_the_clock_with_a_clock_and_the_refresh_rate_without() {
+        let mut no_clock = vic(16);
+        no_clock.pixel_clock_khz = None;
+        no_clock.refresh_rate = Some(RefreshRate::integral(59));
+        assert_eq!(
+            nearest_of(&no_clock),
+            NearMiss::new(16, TimingFields::REFRESH_RATE)
+        );
+        let mut slow = vic(16);
+        slow.pixel_clock_khz = Some(100_000);
+        assert_eq!(
+            nearest_of(&slow),
+            NearMiss::new(16, TimingFields::PIXEL_CLOCK)
+        );
+        // Under RoundedRate the clock is not compared even when the mode has one.
+        let rounded = VicMatchOptions::new().with_clock_tolerance(ClockTolerance::RoundedRate);
+        let mut wrong_rate = vic(16);
+        wrong_rate.refresh_rate = Some(RefreshRate::integral(59));
+        assert_eq!(
+            nearest(&wrong_rate, &rounded),
+            Some(NearMiss::new(16, TimingFields::REFRESH_RATE))
+        );
+    }
+
+    #[test]
+    fn a_setting_that_does_not_reject_does_not_count() {
+        // Polarity counts only under Reject.
+        let mut flipped = vic(16);
+        flipped.sync = Some(SyncDefinition::DigitalSeparate {
+            v_sync_positive: false,
+            h_sync_positive: false,
+        });
+        flipped.h_front_porch += 1;
+        let report = nearest_of(&flipped);
+        assert_eq!(report, NearMiss::new(16, TimingFields::H_FRONT_PORCH));
+        let reject = VicMatchOptions::new().with_polarity(PolarityRule::Reject);
+        assert_eq!(
+            nearest(&flipped, &reject),
+            Some(NearMiss::new(
+                16,
+                TimingFields::H_FRONT_PORCH | TimingFields::SYNC
+            ))
+        );
+        // The interlace counts only under Compare.
+        let mut interlaced = vic(16);
+        interlaced.scan = Scan::Interlaced(crate::FieldRule::SecondFieldLonger);
+        interlaced.v_blank = Some(22);
+        assert_eq!(
+            nearest_of(&interlaced),
+            NearMiss::new(16, TimingFields::SCAN)
+        );
+        let ignore = VicMatchOptions::new().with_interlace(InterlaceRule::Ignore);
+        assert_eq!(
+            nearest(&interlaced, &ignore),
+            Some(NearMiss::new(16, TimingFields::empty()))
+        );
+    }
+
+    #[test]
+    fn a_vic_with_variants_counts_its_closest_row() {
+        // 5/262 is one line from 4/262 (front porch) and one from 5/263 (total): the table's
+        // row first on the tie.
+        let miss = nearest_of(&row(8, 5, 22));
+        assert_eq!(miss, NearMiss::new(8, TimingFields::V_FRONT_PORCH));
+        // 5/263 is a variant row and matches; the same front porch with a total one line
+        // longer is one field from it.
+        assert_eq!(
+            nearest_of(&row(8, 5, 24)),
+            NearMiss::new(8, TimingFields::V_BLANK)
+        );
+    }
+
+    #[test]
+    fn a_miss_between_two_equally_near_vics_names_the_lower() {
+        // VIC 6's unrepeated form, with repetition rejected, is five fields from VIC 2 and
+        // from VIC 6 alike.
+        let form = horizontal(6, 720, 19, 62, 138, 13_500);
+        let reject = VicMatchOptions::new().with_repetition(RepetitionRule::Reject);
+        let miss = nearest(&form, &reject).unwrap();
+        // Counted by hand against VIC 2 (720×480p: 16, 62, 138; 9, 6, 45; 27 MHz): the scan,
+        // both front porches, the vertical sync width and the clock. Against VIC 6 (1440
+        // wide: 38, 124, 276; 4, 3, 22; 27 MHz): the width, the front porch, the sync width,
+        // the blanking and the clock. Five each: the lower VIC.
+        assert_eq!(miss.vic, 2);
+        assert_eq!(
+            miss.differs,
+            TimingFields::SCAN
+                | TimingFields::H_FRONT_PORCH
+                | TimingFields::V_FRONT_PORCH
+                | TimingFields::V_SYNC_WIDTH
+                | TimingFields::PIXEL_CLOCK
+        );
     }
 }
