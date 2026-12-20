@@ -123,6 +123,89 @@ pub enum PictureAspect {
     R256_135,
 }
 
+impl PictureAspect {
+    /// The ratio as its name states it: `(width, height)`, so `R16_9` is `(16, 9)`.
+    pub const fn ratio(self) -> (u16, u16) {
+        match self {
+            Self::R1_1 => (1, 1),
+            Self::R5_4 => (5, 4),
+            Self::R4_3 => (4, 3),
+            Self::R15_9 => (15, 9),
+            Self::R16_9 => (16, 9),
+            Self::R16_10 => (16, 10),
+            Self::R64_27 => (64, 27),
+            Self::R256_135 => (256, 135),
+        }
+    }
+
+    /// The aspect a `width` by `height` picture reduces to, if it is one of the eight, or
+    /// `None` for any other shape (720×480 is 3:2) and for a zero side.
+    ///
+    /// This is arithmetic on the sizes, not a declaration: a mode that states no aspect has
+    /// none, whatever its size. A parser calls it where the data says the aspect is calculated
+    /// from the active size.
+    pub const fn from_size(width: u16, height: u16) -> Option<Self> {
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let mut i = 0;
+        while i < Self::ALL.len() {
+            let (w, h) = Self::ALL[i].ratio();
+            // width / height == w / h, without division.
+            if width as u32 * h as u32 == height as u32 * w as u32 {
+                return Some(Self::ALL[i]);
+            }
+            i += 1;
+        }
+        None
+    }
+
+    /// The eight aspects, in the order of their DisplayID codes 0 to 7.
+    const ALL: [Self; 8] = [
+        Self::R1_1,
+        Self::R5_4,
+        Self::R4_3,
+        Self::R15_9,
+        Self::R16_9,
+        Self::R16_10,
+        Self::R64_27,
+        Self::R256_135,
+    ];
+}
+
+/// The 4-bit aspect code of a DisplayID timing: bits 3:0 of a Type I, Type III or Type VII
+/// timing's byte, and of the CTA video timing block's.
+///
+/// Values 0 to 7 are the eight ratios of [`PictureAspect`]; 8 and 9 to 15 are not. What 8
+/// means depends on the generation, which the block type tells: DisplayID 1.x calls it not
+/// defined, 2.x calls it calculated from the active size ([`PictureAspect::from_size`]). The
+/// parser, which knows the block type, applies it.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AspectCode {
+    /// Values 0 to 7: one of the eight ratios.
+    Ratio(PictureAspect),
+    /// Value 8: undefined in DisplayID 1.x, calculated from the active size in 2.x.
+    Undefined,
+    /// Values 9 to 15: reserved.
+    Reserved,
+}
+
+impl AspectCode {
+    /// The code in bits 3:0 of `byte`; the upper bits are not part of it.
+    pub const fn from_byte(byte: u8) -> Self {
+        let code = byte & 0x0F;
+        if (code as usize) < PictureAspect::ALL.len() {
+            Self::Ratio(PictureAspect::ALL[code as usize])
+        } else if code == 8 {
+            Self::Undefined
+        } else {
+            Self::Reserved
+        }
+    }
+}
+
 /// How the decoder of an interlaced descriptor settled its reading.
 ///
 /// Exhaustive: a reading is chosen by the caller, assumed, or not in question.
@@ -1561,5 +1644,85 @@ mod video_mode_tests {
             mode(1080, None, Scan::Progressive, 0).frame_total_lines(),
             None
         );
+    }
+}
+
+#[cfg(test)]
+mod aspect_tests {
+    use super::{AspectCode, PictureAspect};
+    use PictureAspect::{R1_1, R4_3, R5_4, R15_9, R16_9, R16_10, R64_27, R256_135};
+
+    #[test]
+    fn the_code_is_the_ratio_for_0_to_7_and_the_upper_bits_are_ignored() {
+        let expected = [R1_1, R5_4, R4_3, R15_9, R16_9, R16_10, R64_27, R256_135];
+        for (code, aspect) in expected.into_iter().enumerate() {
+            let code = u8::try_from(code).unwrap();
+            assert_eq!(AspectCode::from_byte(code), AspectCode::Ratio(aspect));
+            // A byte's upper bits are other fields: interlace, stereo, preferred.
+            assert_eq!(
+                AspectCode::from_byte(code | 0xF0),
+                AspectCode::Ratio(aspect)
+            );
+        }
+    }
+
+    #[test]
+    fn eight_is_undefined_and_9_to_15_are_reserved() {
+        assert_eq!(AspectCode::from_byte(8), AspectCode::Undefined);
+        assert_eq!(AspectCode::from_byte(0x58), AspectCode::Undefined);
+        for code in 9..=15 {
+            assert_eq!(AspectCode::from_byte(code), AspectCode::Reserved, "{code}");
+        }
+    }
+
+    #[test]
+    fn the_ratio_is_the_name() {
+        let named = [
+            (R1_1, (1, 1)),
+            (R5_4, (5, 4)),
+            (R4_3, (4, 3)),
+            (R15_9, (15, 9)),
+            (R16_9, (16, 9)),
+            (R16_10, (16, 10)),
+            (R64_27, (64, 27)),
+            (R256_135, (256, 135)),
+        ];
+        for (aspect, ratio) in named {
+            assert_eq!(aspect.ratio(), ratio);
+            // A picture of exactly that size reduces back to it.
+            assert_eq!(PictureAspect::from_size(ratio.0, ratio.1), Some(aspect));
+        }
+    }
+
+    #[test]
+    fn a_size_reduces_to_one_of_the_eight_or_to_none() {
+        // Sizes worked out by hand: width = height × ratio.
+        for (width, height, aspect) in [
+            (1920, 1080, R16_9),
+            (640, 480, R4_3),
+            (1280, 1024, R5_4),
+            (1920, 1200, R16_10),
+            (1920, 1152, R15_9),
+            (2560, 1080, R64_27),
+            (4096, 2160, R256_135),
+            (480, 480, R1_1),
+            (u16::MAX, u16::MAX, R1_1),
+        ] {
+            assert_eq!(
+                PictureAspect::from_size(width, height),
+                Some(aspect),
+                "{width}x{height}"
+            );
+        }
+        // 720x480 is 3:2, 1366x768 is 683:384, 1x2 is 1:2: none of the eight.
+        for (width, height) in [(720, 480), (1366, 768), (1, 2), (u16::MAX, u16::MAX - 1)] {
+            assert_eq!(
+                PictureAspect::from_size(width, height),
+                None,
+                "{width}x{height}"
+            );
+        }
+        assert_eq!(PictureAspect::from_size(0, 1080), None);
+        assert_eq!(PictureAspect::from_size(1920, 0), None);
     }
 }

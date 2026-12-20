@@ -313,8 +313,15 @@ where the data declares one of the eight: DisplayID Type I and Type III timings 
 1.3, Tables 4-18 and 4-22) and Type VII timings and the CTA T7VTDB (DisplayID 2.1a,
 Table 4-18) carry a code whose values 0 to 7 are the eight ratios, decoded alike by
 edid-decode and NVIDIA [6][2] (NVIDIA's DisplayID 1.x decoder predates 64:27 and 256:135).
-Value 8 is "not defined" in DisplayID 1.3 and "calculated from the active size" in 2.1a; how
-a parser reads it is the parser's. A Detailed Timing Descriptor declares an aspect for a
+Value 8 is "not defined" in DisplayID 1.3 and "calculated from the active size" in 2.1a, and
+9 to 15 are reserved. The two generations differ by block type (Type I and III exist only in
+1.x, Type VII and the CTA block only in 2.x), so the type says the rule: 8 on a 1.x type is no
+aspect; 8 on a 2.x type is the mode's width:height reduced, when that is one of the eight, and
+none when it is not (NVIDIA calculates, edid-decode and libdisplay-info read 8 as undefined
+[2][6][10], so a parser offers the other reading as a setting); 9 to 15 are no aspect, with a
+warning. `PictureAspect` therefore has two pure functions: one from the 4-bit code, and one
+from a width and height; the parser applies them by block type. The decision is in the
+card's `displayid-aspect-code`. A Detailed Timing Descriptor declares an aspect for a
 DTV timing by an image size of 16 mm × 9 mm (16:9) or 4 mm × 3 mm (4:3) (E-EDID A.2,
 Table 3.21, note 18.2), and a parser that reads it fills `picture_aspect` from it. Of the
 surveyed sources only libdisplay-info recognises those sizes, and it discards them without

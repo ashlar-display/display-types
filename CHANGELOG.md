@@ -42,6 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an optional chosen aspect) and what it answers (the VIC, its aspect pair, whether the
   aspect is known, whether the rate matched is the ×1000/1001 one, the VIC's HDMI_VIC, and
   the caveats).
+- `AspectCode`, `PictureAspect::ratio` and `PictureAspect::from_size`: the 4-bit aspect code
+  of a DisplayID timing (`from_byte` reads bits 3:0: values 0 to 7 are the eight ratios, 8 is
+  `Undefined`, 9 to 15 are `Reserved`), a ratio's width and height, and the aspect a picture
+  size reduces to when it is one of the eight. A parser decides what 8 means from the block
+  type; these hold the decoding once.
 - `cea861::mode_to_vic` and `mode_to_vic_with`: the VIC that carries a mode's timing, the
   reverse of `vic_to_mode`. The mode's detailed timing, pixel clock or refresh rate, and
   sync polarity are compared with the table's rows (the porches, sync widths and blanking

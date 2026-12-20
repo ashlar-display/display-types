@@ -674,18 +674,10 @@ pub(crate) fn resolve(mode: &VideoMode, options: &VicMatchOptions) -> Result<Res
     }
 }
 
-/// The width and height of an aspect, as its name states them.
-const fn aspect_ratio(aspect: PictureAspect) -> (u64, u64) {
-    match aspect {
-        PictureAspect::R1_1 => (1, 1),
-        PictureAspect::R5_4 => (5, 4),
-        PictureAspect::R4_3 => (4, 3),
-        PictureAspect::R15_9 => (15, 9),
-        PictureAspect::R16_9 => (16, 9),
-        PictureAspect::R16_10 => (16, 10),
-        PictureAspect::R64_27 => (64, 27),
-        PictureAspect::R256_135 => (256, 135),
-    }
+/// The width and height of an aspect, widened for the arithmetic below.
+fn aspect_ratio(aspect: PictureAspect) -> (u64, u64) {
+    let (width, height) = aspect.ratio();
+    (u64::from(width), u64::from(height))
 }
 
 /// The aspect VIC `n` has in the table.
