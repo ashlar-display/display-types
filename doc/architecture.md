@@ -329,6 +329,10 @@ its card Per-DTD image size decides how a DTD's size is kept.
 Callers pass pixel-repeated modes at full width and full clock (VIC 6 is 1440 wide at
 27 MHz), the convention of `vic_to_mode`, not KMS's 720 wide with a doubled clock.
 
+The unrepeated form of such a mode (VIC 6 at 720 wide and 13.5 MHz, the form piaf decodes an
+interlaced DTD of 720 stored columns to) is the same video format before the repetition, and
+the lookup recognizes it: see the Pixel repetition bullet.
+
 `hdmi_vic_to_mode(n)` returns the mode with
 `source: Some(ModeSource::Table(TimingCode::HdmiVic(n)))`, at the integral rate, so a mode
 taken from a sink's HDMI_VIC list keeps that origin, as `vic_to_mode`'s modes keep theirs
@@ -398,6 +402,7 @@ follows `aspect_rule`.
 | `AspectDiffers` | the returned VIC's own aspect is not the one stated (the chosen aspect, else `picture_aspect`), or the carried VIC's aspect contradicts it |
 | `Vic1Fallback` | VIC 1 returned by `Vic1Fallback::AnyRoundedRate60` for a timing that is not VIC 1's |
 | `StereoIgnored` | the mode is a stereo timing (`stereo` set, or `type_ix_stereo` `Stereo`) and was matched as a 2D timing |
+| `PixelRepetitionImplied` | the mode is the unrepeated form of a pixel-repeated VIC, under `RepetitionRule::Implied` |
 | `VerticalTotalUnchecked` | the frame total could not be compared (no `v_blank`, or `FieldRule::Unknown`) |
 | `TimingUnchecked` | only width, height, interlace and rate were compared: a carried VIC with no detailed timing, or `SourceVicRule::Trust`, which compares nothing; `PolarityUnchecked` is not raised with it |
 
@@ -451,7 +456,9 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
 4. **Detailed timing.** The rate is compared by the clock when the mode has a
    `pixel_clock_khz` (the `clock_tolerance` setting), otherwise by `refresh_rate`; with
    neither, `Undetermined { missing: ClockAndRate }`. Then the timing is compared and the
-   lowest VIC that matches is the timing's VIC (`NotACtaTiming` with its `nearest` if none).
+   lowest VIC that matches is the timing's VIC; if none does, and `repetition` is `Implied`,
+   the unrepeated forms are tried (the Pixel repetition bullet); `NotACtaTiming` with its
+   `nearest` if none matches.
 5. **The carried VIC against the timing's:** the outcomes of the first bullet below.
 6. **The member and the rate:** `aspect_rule` picks the member of a pair (from the chosen
    aspect if the caller gave one, else the mode's `picture_aspect`, else the carried
@@ -476,6 +483,23 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
   front porch and sync width). A mode without it and without a carried VIC is
   `Undetermined`, with blanking but no porches too; a carried VIC takes the reduced check
   (step 3).
+- **Pixel repetition.** A VIC the table holds at 1440 or 2880 wide is a pixel-repeated
+  format: the same picture with each pixel sent two or four times. Its unrepeated form is the
+  VIC's timing with the width and every horizontal quantity (porches, sync, blanking) and the
+  pixel clock divided by a whole factor `f` (2 for VIC 6's 720 at 13.5 MHz, 4 for a 2880-wide
+  VIC's 720), the vertical timing, scan and rate unchanged. A mode that matches no VIC at
+  full width, and whose width divides a repeated VIC's by a whole `f` with every one of those
+  quantities equal to the VIC's divided by `f` (the clock under `clock_tolerance`), is that
+  VIC, with the caveat `PixelRepetitionImplied`. The match says the format, not what is sent:
+  the factor is the VIC's width over the mode's, and the repetition the link needs is the
+  InfoFrame builder's (above). No source matches the unrepeated form from a descriptor:
+  NVIDIA, Tegra and Qualcomm hold these VICs at full width [2][3][4], and Linux holds them at
+  720 with `DBLCLK`, a flag no descriptor sets [1]. So the behaviour is chosen, recorded as
+  chosen, with every source's as the setting: `repetition` is `Implied` (the default) or
+  `Reject`, the match at full width only. Tests: VIC 6's timing at 720 wide and 13.5 MHz gives
+  VIC 6 with the caveat; a 2880-wide VIC's form at 720 wide gives that VIC; a width that
+  divides but a clock that does not gives `NotACtaTiming` with a `NearMiss`; under `Reject`
+  the first gives `NotACtaTiming` with VIC 6 nearest, differing in `WIDTH` and `PIXEL_CLOCK`.
 - **Stereo.** A mode is a stereo timing when `stereo` is not `StereoMode::None` or
   `type_ix_stereo` is `Stereo` (`MonoOrStereoByUser` can be used as mono, `Mono` and
   `Reserved` are not stereo). NVIDIA, Qualcomm and Tegra do not read the stereo bits in their
@@ -602,6 +626,7 @@ so a caller without `alloc` can keep its settings in a `static`.
 | `hdmi_vic_4: HdmiVic4Rates` | `BothRates` [1][4][5] | `IntegerOnly` [2] (its table only; its mode pool not examined) |
 | `hdmi_vic_2: HdmiVic2Rates` | `IntegerOnly` [1][5] | `BothRates` [4] |
 | `vic_1_fallback: Vic1Fallback` | `TimingOnly` [1][8] | `AnyRoundedRate60` [2] |
+| `repetition: RepetitionRule` | `Implied` (chosen) | `Reject` [1][2][3][4], the match at full width only |
 | `aspect_rule: AspectRule` | `NearestMember` (chosen) | `NvidiaPair` [2]; `FirstMatch` [4]; `Strict` [1] |
 
 **`ClockTolerance::RoundedRate`** (NVIDIA [2]) compares no clock. It reads the mode's
