@@ -389,7 +389,7 @@ follows `aspect_rule`.
 | `aspect_known` | `true` when the mode or the caller determines the member (a chosen aspect, a `picture_aspect`, or a source whose `vic()` or `hdmi_vic()` is `Some`); `false` when `vic` is the lower member by default |
 | `fractional` | `true` when the mode matched the VIC's ×1000/1001 rate (59.94 Hz for a 60 Hz VIC), `false` when it matched the integral rate (60 Hz), whichever clock the table holds; see Rate below |
 | `hdmi_vic` | `vic`'s HDMI_VIC, if any; it belongs to `vic` alone, never to `pair` (VIC 105, the 64:27 member of 95, has none) |
-| `caveats()` | What the match could not check or found to differ: a `VicCaveats` set (a `bitflags` type like `EstablishedTimings`, `Copy`, no allocation), whose `iter()` yields the `VicCaveat`s |
+| `caveats()` | What the match could not check or found to differ: a `VicCaveats` set (a `bitflags` type like `EstablishedTimings`, `Copy`, no allocation, over a `u32`), whose `iter()` yields the `VicCaveat`s |
 
 | `VicCaveat` | Raised when |
 |---|---|
@@ -434,6 +434,17 @@ reasoning trace is the API consistency pass's question, not decided here. Tests:
 timing with its vertical front porch moved gives VIC 16 with `V_FRONT_PORCH`; a CVT
 1920×1080 mode gives a near miss that differs in several fields; a carried VIC 16 on a
 1280×720 mode gives `SourceVicMismatch` with `WIDTH`, `HEIGHT`.
+
+**Two types for the caveats, kept in step.** `VicCaveat` is the enum that names one caveat
+(for `Display`, and for a caller that matches on it); `VicCaveats` is the set a match carries,
+which needs no allocation. A `const fn VicCaveat::flag` maps each variant to its one flag by
+an exhaustive `match`, so a variant added without a flag does not compile, and a test checks
+that every variant round-trips through the set and its `Display`. The set is a `u32`, as
+`EstablishedTimings` and `TimingFields` are: thirteen of its 32 bits are in use, and a
+wider type later would be a breaking change, so the width is decided now. `VicCaveats::all()`
+is every caveat this version knows, and grows with it. A caveat carries no data today (which
+row of a vertical variant matched, which VIC a source claimed); making them carry data
+would turn the set into a list of values, a breaking release.
 
 `VicMatch`, `NoVic`, `NearMiss`, `VicCaveat`, `VicMissing` and every options enum are
 `#[non_exhaustive]`. As the crate standards require: `NoVic` implements `Display` and
