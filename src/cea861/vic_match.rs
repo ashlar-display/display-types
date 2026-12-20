@@ -2,7 +2,10 @@
 //!
 //! Private until every setting is honoured: nothing here is exported, so no caller can get a
 //! half-implemented rule. Done so far: the geometry comparison against one VIC's table row,
-//! and the rate (the VIC's two clocks, the clock window, the rate alone, `RateDisagrees`).
+//! the rate (the VIC's two clocks, the clock window, the rate alone, `RateDisagrees`), and the
+//! timing search: the lowest VIC whose geometry and rate match, under the interlace, border and
+//! polarity settings. Not yet: the carried-VIC rules, the vertical variants, pixel repetition,
+//! VIC 1's fallback, the pair and aspect, and the near-miss pass.
 
 #![cfg_attr(
     not(test),
@@ -12,8 +15,14 @@
     )
 )]
 
+use crate::cea861::vic_lookup::{VicCaveat, VicCaveats, VicMissing};
+use crate::cea861::vic_options::{BorderRule, InterlaceRule, PolarityRule, VicMatchOptions};
+use crate::cea861::vic_to_mode;
 use crate::cea861::vic_tolerance::ClockTolerance;
-use crate::{RefreshRate, Scan, TimingFields, VideoMode};
+use crate::{
+    InterlaceReading, RefreshRate, Scan, StereoMode, SyncDefinition, TimingFields,
+    TypeIxStereoMode, VideoMode,
+};
 
 /// Whether `mode` carries the detailed timing a comparison needs: its horizontal blanking is
 /// known and both sync widths are non-zero.
@@ -283,6 +292,176 @@ pub(crate) fn rate_disagrees(stated: RefreshRate, matched: RefreshRate) -> bool 
     let (mn, md) = (u128::from(matched.numer()), u128::from(matched.denom()));
     let apart = (sn * md).abs_diff(mn * sd);
     apart * 1_000_000 > u128::from(RATE_DISAGREES_PPM) * mn * sd
+}
+
+/// Why the timing search found no VIC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TimingMiss {
+    /// The mode lacks what a match needs.
+    Undetermined(VicMissing),
+    /// No VIC has this timing.
+    NoMatch,
+}
+
+/// The VIC a mode's timing matched, and what the match could not check or found to differ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TimingHit {
+    /// The lowest VIC with the mode's timing (a pair shares its timing: the lower member).
+    pub vic: u8,
+    /// Whether the mode matched the VIC's ×1000/1001 rate.
+    pub fractional: bool,
+    /// The caveats the search raised.
+    pub caveats: VicCaveats,
+}
+
+/// Whether the mode is a stereo timing: `stereo` set, or `type_ix_stereo` `Stereo`.
+/// `MonoOrStereoByUser` can be used as mono, and `Mono` and `Reserved` are not stereo.
+fn is_stereo(mode: &VideoMode) -> bool {
+    mode.stereo != StereoMode::None || mode.type_ix_stereo == Some(TypeIxStereoMode::Stereo)
+}
+
+/// What the mode has of a timing, for the `Undetermined` reason when it is not detailed:
+/// `Porches` when it has any blanking or sync, `DetailedTiming` when it has none.
+fn missing_timing(mode: &VideoMode) -> VicMissing {
+    let any = mode.h_blank.is_some()
+        || mode.v_blank.is_some()
+        || mode.h_sync_width != 0
+        || mode.v_sync_width != 0
+        || mode.sync.is_some();
+    if any {
+        VicMissing::Porches
+    } else {
+        VicMissing::DetailedTiming
+    }
+}
+
+/// Which of the VIC's rates the mode matches and whether the clock decided it:
+/// `Some((fractional, by_clock))`, or `None` for no match. The mode has a rate or a clock.
+fn match_rates(
+    mode: &VideoMode,
+    clock: Option<u32>,
+    rates: &VicRates,
+    tolerance: ClockTolerance,
+) -> Option<(bool, bool)> {
+    match (tolerance, clock, mode.refresh_rate) {
+        (ClockTolerance::RoundedRate, _, Some(stated)) => {
+            match_rounded_rate(stated, rates).map(|f| (f, false))
+        }
+        (ClockTolerance::RoundedRate, _, None) => None,
+        (_, Some(khz), _) => match_clock(khz, rates, tolerance).map(|f| (f, true)),
+        (_, None, Some(stated)) => match_rate(stated, rates).map(|f| (f, false)),
+        (_, None, None) => None,
+    }
+}
+
+/// The sync polarity of a mode and of a VIC compared: `Some(true)` when they differ,
+/// `Some(false)` when they agree, `None` when the mode's cannot be compared (no `sync`, or
+/// composite or analog sync, which has no vertical polarity).
+fn polarity_differs(mode: &VideoMode, vic: &VideoMode) -> Option<bool> {
+    let theirs = |m: &VideoMode| match m.sync {
+        Some(SyncDefinition::DigitalSeparate {
+            v_sync_positive,
+            h_sync_positive,
+        }) => Some((v_sync_positive, h_sync_positive)),
+        _ => None,
+    };
+    Some(theirs(mode)? != theirs(vic)?)
+}
+
+/// Looks for the lowest VIC whose timing is the mode's, under the options.
+///
+/// The steps, in order, and the first that decides returns:
+/// 1. an interlace reading the decoder assumed is `Undetermined(InterlaceReading)`;
+/// 2. a mode without a detailed timing is `Undetermined(Porches or DetailedTiming)`;
+/// 3. the rate is compared by the clock when the mode has a non-zero `pixel_clock_khz`
+///    (not under `RoundedRate`), otherwise by `refresh_rate`; with neither,
+///    `Undetermined(ClockAndRate)`, and `RoundedRate` without a rate `Undetermined(RefreshRate)`;
+/// 4. the lowest VIC with the mode's geometry and rate is the timing's VIC, or `NoMatch`.
+///
+/// A carried VIC is not read here.
+pub(crate) fn find_timing(
+    mode: &VideoMode,
+    options: &VicMatchOptions,
+) -> Result<TimingHit, TimingMiss> {
+    if matches!(mode.interlace_reading, Some(InterlaceReading::Assumed(_))) {
+        return Err(TimingMiss::Undetermined(VicMissing::InterlaceReading));
+    }
+    if !has_detailed_timing(mode) {
+        return Err(TimingMiss::Undetermined(missing_timing(mode)));
+    }
+    let clock = mode.pixel_clock_khz.filter(|&khz| khz != 0);
+    let tolerance = options.clock_tolerance;
+    if tolerance == ClockTolerance::RoundedRate {
+        if mode.refresh_rate.is_none() {
+            return Err(TimingMiss::Undetermined(VicMissing::RefreshRate));
+        }
+    } else if clock.is_none() && mode.refresh_rate.is_none() {
+        return Err(TimingMiss::Undetermined(VicMissing::ClockAndRate));
+    }
+    let bordered = mode.h_border != 0 || mode.v_border != 0;
+    if bordered && options.borders == BorderRule::Reject {
+        return Err(TimingMiss::NoMatch);
+    }
+
+    for n in 1..=u8::MAX {
+        let Some(vic) = vic_to_mode(n) else {
+            continue;
+        };
+        let geometry = compare_geometry(mode, &vic);
+        let mut differs = geometry.differs;
+        let mut caveats = VicCaveats::empty();
+        if differs.contains(TimingFields::SCAN) {
+            match options.interlace {
+                InterlaceRule::Compare => continue,
+                InterlaceRule::Report => caveats |= VicCaveat::InterlaceDiffers.flag(),
+                InterlaceRule::Ignore => {}
+            }
+            differs.remove(TimingFields::SCAN);
+        }
+        if !differs.is_empty() {
+            continue;
+        }
+        let Some(rates) = VicRates::of(&vic) else {
+            continue;
+        };
+        let Some((fractional, by_clock)) = match_rates(mode, clock, &rates, tolerance) else {
+            continue;
+        };
+        match (options.polarity, polarity_differs(mode, &vic)) {
+            (PolarityRule::Ignore, _) => {}
+            (_, None) => caveats |= VicCaveat::PolarityUnchecked.flag(),
+            (PolarityRule::Reject, Some(true)) => continue,
+            (PolarityRule::Report, Some(true)) => caveats |= VicCaveat::PolarityDiffers.flag(),
+            (_, Some(false)) => {}
+        }
+        if geometry.total_unchecked {
+            caveats |= VicCaveat::VerticalTotalUnchecked.flag();
+        }
+        if bordered {
+            caveats |= VicCaveat::BordersAsBlanking.flag();
+        }
+        if is_stereo(mode) {
+            caveats |= VicCaveat::StereoIgnored.flag();
+        }
+        if by_clock {
+            let matched = if fractional {
+                rates.fractional_rate()
+            } else {
+                Some(rates.integral_rate())
+            };
+            if let (Some(stated), Some(matched)) = (mode.refresh_rate, matched) {
+                if rate_disagrees(stated, matched) {
+                    caveats |= VicCaveat::RateDisagrees.flag();
+                }
+            }
+        }
+        return Ok(TimingHit {
+            vic: n,
+            fractional,
+            caveats,
+        });
+    }
+    Err(TimingMiss::NoMatch)
 }
 
 #[cfg(test)]
@@ -586,5 +765,213 @@ mod tests {
         // 999 999 ppm of 148 352 is 148 351.85: a clock of 1 kHz is just inside the
         // fractional window (the widest window the type allows), and nearer it than the other.
         assert_eq!(match_clock(1, &rates(16), ppm_only), Some(true));
+    }
+
+    use crate::cea861::vic_options::{BorderRule, InterlaceRule, PolarityRule, VicMatchOptions};
+    use crate::{ExactTiming, ModeMatchExt, StereoMode};
+
+    fn found(mode: &VideoMode) -> TimingHit {
+        find_timing(mode, &VicMatchOptions::new()).unwrap()
+    }
+
+    #[test]
+    fn every_table_mode_finds_the_lowest_vic_with_its_timing() {
+        for n in (1..=u8::MAX).filter(|&n| vic_to_mode(n).is_some()) {
+            let hit = found(&vic(n));
+            // The lowest VIC the table holds with this exact timing (a pair shares it).
+            let lowest = (1..=n)
+                .filter(|&k| vic_to_mode(k).is_some())
+                .find(|&k| ExactTiming.same(&vic(k), &vic(n)))
+                .unwrap();
+            assert_eq!(hit.vic, lowest, "VIC {n}");
+            assert!(hit.caveats.is_empty(), "VIC {n}: {:?}", hit.caveats);
+        }
+    }
+
+    #[test]
+    fn the_nearer_clock_says_which_rate_the_mode_has() {
+        let mut ntsc = vic(16);
+        ntsc.pixel_clock_khz = Some(148_352);
+        let hit = found(&ntsc);
+        assert_eq!((hit.vic, hit.fractional), (16, true));
+        assert!(!found(&vic(16)).fractional);
+        // VIC 2's table clock is its 59.94 Hz one.
+        assert!(found(&vic(2)).fractional);
+        let mut sixty = vic(2);
+        sixty.pixel_clock_khz = Some(27_027);
+        assert!(!found(&sixty).fractional);
+    }
+
+    #[test]
+    fn a_mode_without_a_clock_is_matched_by_its_rate() {
+        let mut mode = vic(16);
+        mode.pixel_clock_khz = None;
+        let hit = found(&mode);
+        assert_eq!((hit.vic, hit.fractional), (16, false));
+        mode.refresh_rate = Some(RefreshRate::fractional(60_000, 1001));
+        assert!(found(&mode).fractional);
+        mode.refresh_rate = Some(RefreshRate::integral(59));
+        assert_eq!(
+            find_timing(&mode, &VicMatchOptions::new()),
+            Err(TimingMiss::NoMatch)
+        );
+        // A clock of Some(0) is no clock.
+        let mut zero = vic(16);
+        zero.pixel_clock_khz = Some(0);
+        assert_eq!(found(&zero).vic, 16);
+    }
+
+    #[test]
+    fn a_stated_rate_far_from_the_clock_raises_rate_disagrees_and_the_clock_decides() {
+        let mut mode = vic(16);
+        mode.refresh_rate = Some(RefreshRate::integral(50));
+        let hit = found(&mode);
+        assert_eq!(hit.vic, 16);
+        assert!(hit.caveats.has(VicCaveat::RateDisagrees));
+        // 60 stated for a 59.94 Hz clock is not a disagreement.
+        let mut ntsc = vic(16);
+        ntsc.pixel_clock_khz = Some(148_352);
+        ntsc.refresh_rate = Some(RefreshRate::integral(60));
+        assert!(found(&ntsc).caveats.is_empty());
+    }
+
+    #[test]
+    fn a_mode_that_cannot_be_looked_up_says_what_it_lacks() {
+        let options = VicMatchOptions::new();
+        let miss = |mode: &VideoMode| find_timing(mode, &options).unwrap_err();
+        // Nothing of a timing.
+        let bare = VideoMode::new(1920, 1080, 60_u16, false);
+        assert_eq!(
+            miss(&bare),
+            TimingMiss::Undetermined(VicMissing::DetailedTiming)
+        );
+        // Blanking without the sync widths.
+        let mut partial = vic(16);
+        partial.h_sync_width = 0;
+        assert_eq!(
+            miss(&partial),
+            TimingMiss::Undetermined(VicMissing::Porches)
+        );
+        // Neither a clock nor a rate.
+        let mut neither = vic(16);
+        neither.pixel_clock_khz = None;
+        neither.refresh_rate = None;
+        assert_eq!(
+            miss(&neither),
+            TimingMiss::Undetermined(VicMissing::ClockAndRate)
+        );
+        // A decoder's assumed interlace reading.
+        let mut assumed = vic(5);
+        assumed.interlace_reading = Some(InterlaceReading::Assumed(crate::InterlaceDecoding::Dtd(
+            crate::DtdInterlaceReading::FieldLines,
+        )));
+        assert_eq!(
+            miss(&assumed),
+            TimingMiss::Undetermined(VicMissing::InterlaceReading)
+        );
+        // RoundedRate reads the rate, and a mode with a clock only lacks it.
+        let rounded = VicMatchOptions::new().with_clock_tolerance(ClockTolerance::RoundedRate);
+        let mut clock_only = vic(16);
+        clock_only.refresh_rate = None;
+        assert_eq!(
+            find_timing(&clock_only, &rounded),
+            Err(TimingMiss::Undetermined(VicMissing::RefreshRate))
+        );
+        // A timing that is nobody's.
+        let mut odd = vic(16);
+        odd.h_front_porch += 1;
+        assert_eq!(find_timing(&odd, &options), Err(TimingMiss::NoMatch));
+    }
+
+    #[test]
+    fn the_interlace_setting_decides_what_a_difference_does() {
+        // VIC 16's timing with an interlaced scan and the blanking that keeps its totals.
+        let mut mode = vic(16);
+        mode.scan = Scan::Interlaced(crate::FieldRule::SecondFieldLonger);
+        mode.v_blank = Some(22);
+        let with = |rule| VicMatchOptions::new().with_interlace(rule);
+        assert_eq!(
+            find_timing(&mode, &with(InterlaceRule::Compare)),
+            Err(TimingMiss::NoMatch)
+        );
+        let reported = find_timing(&mode, &with(InterlaceRule::Report)).unwrap();
+        assert_eq!(reported.vic, 16);
+        assert!(reported.caveats.has(VicCaveat::InterlaceDiffers));
+        let ignored = find_timing(&mode, &with(InterlaceRule::Ignore)).unwrap();
+        assert_eq!(ignored.vic, 16);
+        assert!(ignored.caveats.is_empty());
+    }
+
+    #[test]
+    fn the_polarity_setting_decides_what_a_difference_does() {
+        let mut flipped = vic(16);
+        flipped.sync = Some(SyncDefinition::DigitalSeparate {
+            v_sync_positive: false,
+            h_sync_positive: true,
+        });
+        let with = |rule| VicMatchOptions::new().with_polarity(rule);
+        let reported = find_timing(&flipped, &with(PolarityRule::Report)).unwrap();
+        assert!(reported.caveats.has(VicCaveat::PolarityDiffers));
+        assert_eq!(
+            find_timing(&flipped, &with(PolarityRule::Reject)),
+            Err(TimingMiss::NoMatch)
+        );
+        let ignored = find_timing(&flipped, &with(PolarityRule::Ignore)).unwrap();
+        assert!(ignored.caveats.is_empty());
+        // No sync definition (or composite sync): nothing to compare; Reject does not reject.
+        let mut none = vic(16);
+        none.sync = None;
+        for rule in [PolarityRule::Report, PolarityRule::Reject] {
+            let hit = find_timing(&none, &with(rule)).unwrap();
+            assert!(hit.caveats.has(VicCaveat::PolarityUnchecked), "{rule:?}");
+            assert!(!hit.caveats.has(VicCaveat::PolarityDiffers), "{rule:?}");
+        }
+        assert!(
+            find_timing(&none, &with(PolarityRule::Ignore))
+                .unwrap()
+                .caveats
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn borders_stereo_and_an_unknown_total_are_caveats() {
+        let mut bordered = vic(16);
+        bordered.h_border = 8;
+        bordered.h_blank = Some(280 - 16);
+        let hit = found(&bordered);
+        assert_eq!(hit.vic, 16);
+        assert!(hit.caveats.has(VicCaveat::BordersAsBlanking));
+        let reject = VicMatchOptions::new().with_borders(BorderRule::Reject);
+        assert_eq!(find_timing(&bordered, &reject), Err(TimingMiss::NoMatch));
+
+        let mut stereo = vic(16);
+        stereo.stereo = StereoMode::FieldSequentialRightFirst;
+        assert!(found(&stereo).caveats.has(VicCaveat::StereoIgnored));
+        let mut ix = vic(16);
+        ix.type_ix_stereo = Some(TypeIxStereoMode::Stereo);
+        assert!(found(&ix).caveats.has(VicCaveat::StereoIgnored));
+        let mut by_user = vic(16);
+        by_user.type_ix_stereo = Some(TypeIxStereoMode::MonoOrStereoByUser);
+        assert!(!found(&by_user).caveats.has(VicCaveat::StereoIgnored));
+
+        let mut no_total = vic(16);
+        no_total.v_blank = None;
+        let hit = found(&no_total);
+        assert_eq!(hit.vic, 16);
+        assert!(hit.caveats.has(VicCaveat::VerticalTotalUnchecked));
+    }
+
+    #[test]
+    fn rounded_rate_matches_by_the_rate_alone_and_never_by_the_clock() {
+        let rounded = VicMatchOptions::new().with_clock_tolerance(ClockTolerance::RoundedRate);
+        // A clock far from VIC 16's still matches, because no clock is read.
+        let mut mode = vic(16);
+        mode.pixel_clock_khz = Some(200_000);
+        let hit = find_timing(&mode, &rounded).unwrap();
+        assert_eq!(hit.vic, 16);
+        assert!(!hit.caveats.has(VicCaveat::RateDisagrees));
+        mode.refresh_rate = Some(RefreshRate::integral(59));
+        assert_eq!(find_timing(&mode, &rounded), Err(TimingMiss::NoMatch));
     }
 }
