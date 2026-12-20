@@ -454,7 +454,7 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
    `SourceVicMismatch { vic, differs }`
    (chosen: with no timing there is no other VIC's to find). A mode that carries no VIC is
    `Undetermined`: `Porches` if it has any blanking or sync, `DetailedTiming` if not.
-4. **Detailed timing.** The rate is compared by the clock when the mode has a
+4. **Detailed timing.** The rate is compared by the clock when the mode has a non-zero
    `pixel_clock_khz` (the `clock_tolerance` setting), otherwise by `refresh_rate`; with
    neither, `Undetermined { missing: ClockAndRate }`. Then the timing is compared and the
    lowest VIC that matches is the timing's VIC; if none does, and `repetition` is `Implied`,
@@ -595,7 +595,8 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
   either clock, bounds included. The windows are 0.1% apart, so under the default tolerance
   they overlap; the nearer clock decides, the integral one when they are equally near, and
   `fractional` says which (chosen: no source reports the rate it matched). Tests cover VICs
-  1, 2, 16 and 98 at both rates, by the clock and by the rate alone. The tolerance is
+  1, 2, 16 and 98 at both rates, by the clock and by the rate alone, and VICs 8 and 23 (the
+  240- and 288-line bullet below). The tolerance is
   ±0.5% of the VIC's clock by default (chosen: the only figure two sources share [3][4], and
   they compute it differently: Qualcomm takes 0.5% of the table's clock in kHz, truncated,
   and applies the same to the rate; Tegra takes 0.5% of the input's period in picoseconds;
@@ -610,6 +611,22 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
   asks for an exact clock is not warned about a rounded rate (60 stated for a 59.94 Hz
   clock). Tests: a 1080p60 timing with `refresh_rate` 50 gives VIC 16 with `RateDisagrees`;
   one with 60 for the fractional clock gives none.
+- **The 240- and 288-line VICs (8, 9, 12, 13; 23, 24, 27, 28)** have the rate their name
+  gives, nominal and not derived from a stored total [1][2]. The table's clock is the 59.94 Hz
+  one (27 000 kHz for VIC 8, 54 000 for VIC 12) or the 50 Hz one (27 000 and 54 000), and the
+  stored totals are whole lines (262 or 263; 312, 313 or 314) that give 60.054, 59.826,
+  50.080, 49.920 or 49.761 Hz at the same clock, not the rate named; the clock over 262.5 or
+  312.5 lines gives it exactly. So for these eight: the integral rate is 60 (VICs 8, 9, 12, 13) or
+  50 (23, 24, 27, 28) and the clock windows are the table's, as for every VIC; the 60 Hz
+  four have the ×1000/1001 pair (27 000 kHz is the 59.94 Hz clock, 27 027 the 60 Hz one),
+  the 50 Hz four have none (50 is not a multiple of six); `fractional` is `true` for a clock
+  nearer 27 000 or 54 000 on VICs 8, 9, 12 and 13, never on the others; a stated
+  `refresh_rate` is compared with the nominal rate (exactly, without a clock; `RoundedRate`
+  rounds 60.054 and 59.826 both to 60), and a rate derived from the mode's own total never
+  decides. `vic_to_mode` gives these VICs the nominal rate (60 or 50), not the total's. Tests
+  add VIC 8 (a 262-line and a 263-line descriptor, each by its clock, the stated 60.054 and
+  59.826 not raising `RateDisagrees`) and VIC 23 (all three totals; 49.761 Hz is 0.48% from
+  50, inside the 0.5% of `RateDisagrees`).
 - **640×480p60 is VIC 1** by the timing match like any VIC, with no special case [1][8]
   (Xilinx's table has VIC 1 for its one 640×480p60 timing). NVIDIA's AVI builder is broader:
   it gives VIC 1 to any 640×480 progressive timing whose rounded rate is 60, whatever its
@@ -629,7 +646,7 @@ so a caller without `alloc` can keep its settings in a `static`.
 
 | Setting | Default | Other values |
 |---|---|---|
-| `clock_tolerance: ClockTolerance` | `RelativePpm(5000)`, ±0.5% [3][4] | `AbsoluteKhz(khz)`, e.g. 5 for Linux's DTD correction [1]; `Either { khz, ppm }`, within either range; `ExactPeriod`, Linux's match [1]; `RoundedRate`, NVIDIA [2] |
+| `clock_tolerance: ClockTolerance` | `RelativePpm(5000)`, ±0.5% [3][4] | `AbsoluteKhz(khz)`, e.g. 5 for Linux's DTD correction [1]; `Either { khz, ppm }`, within either range (values are `ToleranceKhz` and `TolerancePpm`, below); `ExactPeriod`, Linux's match [1]; `RoundedRate`, NVIDIA [2] |
 | `vertical_variants: VerticalVariants` | `AnyFrontPorch` (chosen) [1][8] | `LongestFrontPorch` [4]; `NvidiaRows` [2] |
 | `borders: BorderRule` | `AsBlanking` [1][3][4] | `Reject` [2] |
 | `interlace: InterlaceRule` | `Compare` [1][2][4] | `Report` (match with `InterlaceDiffers`, the outcome of [3]); `Ignore` [3] |
@@ -640,6 +657,24 @@ so a caller without `alloc` can keep its settings in a `static`.
 | `vic_1_fallback: Vic1Fallback` | `TimingOnly` [1][8] | `AnyRoundedRate60` [2] |
 | `repetition: RepetitionRule` | `Implied` (chosen) | `Reject` [1][2][3][4], the match at full width only |
 | `aspect_rule: AspectRule` | `NearestMember` (chosen) | `NvidiaPair` [2]; `FirstMatch` [4]; `Strict` [1] |
+
+**Tolerance values are validated.** `RelativePpm` holds a `TolerancePpm` and `AbsoluteKhz` a
+`ToleranceKhz` (both inside `Either`), newtypes whose `const fn new` returns
+`Result<_, ToleranceOutOfRange>`: a `TolerancePpm` is at most 999 999 (a window of the whole
+clock or more reaches zero), a `ToleranceKhz` is at most `MAX_TOLERANCE_KHZ`, 25 174, one
+below the smallest clock in the table (VIC 1's 25 175 kHz), so no window reaches zero either.
+`MAX_TOLERANCE_KHZ` is a named constant, and a test checks it against every clock of the
+table, so a VIC added below VIC 1's clock fails the test and not a caller. An out-of-range
+value is an error and is never clamped (a clamp is a silent change of what the caller asked
+for); `ToleranceOutOfRange` implements `Display` and `core::error::Error`, and both newtypes
+deserialize through `new` (`#[serde(try_from = "u32")]`, the crate standards' rule), so a
+document cannot build a window the API forbids. The window arithmetic is in `u64`:
+`|mode clock − VIC clock| × 1 000 000 ≤ VIC clock × ppm`, and likewise for kHz, which cannot
+overflow for any `u32` clock and any accepted ppm. A mode whose `pixel_clock_khz` is
+`Some(0)` has no clock (no VIC has a zero one), as if it were `None`: the rate is compared by
+`refresh_rate`, or the mode is `Undetermined { missing: ClockAndRate }`. Tests: the largest
+accepted ppm and kHz, one past each (an error), a `u32::MAX` clock with the largest ppm (no
+overflow), a deserialized out-of-range value (an error), and `Some(0)`.
 
 **`ClockTolerance::RoundedRate`** (NVIDIA [2]) compares no clock. It reads the mode's
 `refresh_rate`, rounded half up to whole hertz (`RefreshRate::rounded_hz`), and the VIC's
