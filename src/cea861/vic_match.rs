@@ -15,13 +15,13 @@
     )
 )]
 
-use crate::cea861::vic_lookup::{NearMiss, VicCaveat, VicCaveats, VicMissing};
+use crate::cea861::vic_lookup::{NearMiss, NoVic, VicCaveat, VicCaveats, VicMissing};
 use crate::cea861::vic_options::{
-    BorderRule, InterlaceRule, PolarityRule, RepetitionRule, VerticalVariants, Vic1Fallback,
-    VicMatchOptions,
+    BorderRule, InterlaceRule, PolarityRule, RepetitionRule, SourceVicRule, VerticalVariants,
+    Vic1Fallback, VicMatchOptions,
 };
-use crate::cea861::vic_to_mode;
 use crate::cea861::vic_tolerance::ClockTolerance;
+use crate::cea861::{hdmi_vic_to_vic, vic_to_mode};
 use crate::{
     InterlaceReading, RefreshRate, Scan, StereoMode, SyncDefinition, TimingFields,
     TypeIxStereoMode, VideoMode,
@@ -484,43 +484,199 @@ fn differing_fields(
     differs
 }
 
+/// What the rate counts as in a miss: the clock when one is compared, `PIXEL_CLOCK`, and the
+/// refresh rate otherwise.
+fn rate_flag(mode: &VideoMode, options: &VicMatchOptions) -> TimingFields {
+    let clock = mode.pixel_clock_khz.filter(|&khz| khz != 0);
+    if clock.is_some() && options.clock_tolerance != ClockTolerance::RoundedRate {
+        TimingFields::PIXEL_CLOCK
+    } else {
+        TimingFields::REFRESH_RATE
+    }
+}
+
+/// The fields in which `mode` differs from VIC `n`, in the closest of the rows the options
+/// accept for it (the table's on a tie), or `None` for a VIC the table does not hold.
+fn closest_differences(mode: &VideoMode, options: &VicMatchOptions, n: u8) -> Option<TimingFields> {
+    let vic = vic_to_mode(n)?;
+    let clock = mode.pixel_clock_khz.filter(|&khz| khz != 0);
+    let flag = rate_flag(mode, options);
+    let mut best: Option<TimingFields> = None;
+    let mut consider = |candidate: &VideoMode| {
+        let differs = differing_fields(mode, candidate, options, clock, flag);
+        if best.is_none_or(|b| differs.bits().count_ones() < b.bits().count_ones()) {
+            best = Some(differs);
+        }
+    };
+    match vertical_rows(n, options.vertical_variants) {
+        Some(rows) => {
+            for &(front, blank) in rows {
+                let mut row = vic.clone();
+                (row.v_front_porch, row.v_blank) = (front, Some(blank));
+                consider(&row);
+            }
+        }
+        None => consider(&vic),
+    }
+    best
+}
+
 /// The VIC `mode` came nearest to: the one that differs in the fewest compared fields, the
 /// lowest VIC on a tie (a pair shares its timing, so the lower member). A VIC with vertical
 /// variants counts its closest accepted row, the table's on a tie.
 ///
 /// Meant for a mode that matched no VIC, and runs only then: the second pass over the table
-/// is a once-per-hotplug cost.
-pub(crate) fn nearest(mode: &VideoMode, options: &VicMatchOptions) -> Option<NearMiss> {
-    let clock = mode.pixel_clock_khz.filter(|&khz| khz != 0);
-    let clock_compared = clock.is_some() && options.clock_tolerance != ClockTolerance::RoundedRate;
-    let rate_flag = if clock_compared {
-        TimingFields::PIXEL_CLOCK
-    } else {
-        TimingFields::REFRESH_RATE
-    };
-    let mut best: Option<NearMiss> = None;
-    let mut consider = |n: u8, candidate: &VideoMode| {
-        let differs = differing_fields(mode, candidate, options, clock, rate_flag);
-        if best.is_none_or(|b| differs.bits().count_ones() < b.differs.bits().count_ones()) {
-            best = Some(NearMiss::new(n, differs));
-        }
-    };
+/// is a once-per-hotplug cost. The table is never empty, so some VIC always beats the
+/// starting point (VIC 1 differing in every field).
+pub(crate) fn nearest(mode: &VideoMode, options: &VicMatchOptions) -> NearMiss {
+    let mut best = NearMiss::new(1, TimingFields::all());
     for n in 1..=u8::MAX {
-        let Some(vic) = vic_to_mode(n) else {
-            continue;
-        };
-        match vertical_rows(n, options.vertical_variants) {
-            Some(rows) => {
-                for &(front, blank) in rows {
-                    let mut row = vic.clone();
-                    (row.v_front_porch, row.v_blank) = (front, Some(blank));
-                    consider(n, &row);
-                }
+        if let Some(differs) = closest_differences(mode, options, n) {
+            if differs.bits().count_ones() < best.differs.bits().count_ones() {
+                best = NearMiss::new(n, differs);
             }
-            None => consider(n, &vic),
         }
     }
     best
+}
+
+/// What the lookup settled before the pair and the aspect: the VIC, the rate and the caveats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Resolved {
+    /// The VIC carrying the timing: the one the mode's source names when its timing is that
+    /// VIC's, otherwise the timing's lowest VIC.
+    pub vic: u8,
+    /// Whether the mode matched the VIC's ×1000/1001 rate.
+    pub fractional: bool,
+    /// The caveats raised so far.
+    pub caveats: VicCaveats,
+    /// Whether the mode's source names this VIC (so the member of a pair is known).
+    pub carried: bool,
+}
+
+/// The VIC the mode's source names, if it names one the table holds: a VIC (an SVD or Y420
+/// VDB entry, a DisplayID or table code), or the VIC of an HDMI_VIC.
+///
+/// A VIC the table does not hold (0, 128 to 192, above 219, or a code that does not fit a
+/// byte) is not one this lookup knows: the mode is looked up by its timing as if it carried
+/// none.
+fn carried_vic(mode: &VideoMode) -> Option<u8> {
+    let source = mode.source.as_ref()?;
+    let code = match (source.vic(), source.hdmi_vic()) {
+        (Some(vic), _) => u8::try_from(vic.get()).ok()?,
+        (None, Some(hdmi_vic)) => hdmi_vic_to_vic(u8::try_from(hdmi_vic.get()).ok()?)?,
+        (None, None) => return None,
+    };
+    vic_to_mode(code).map(|_| code)
+}
+
+/// The reduced check of a mode that carries VIC `n` and has no detailed timing: its width,
+/// height, scan and stated `refresh_rate` are compared with the VIC's, and never its pixel
+/// clock. The rate is the exact rule of a mode without a clock (the rounded one under
+/// `RoundedRate`).
+fn reduced_check(mode: &VideoMode, options: &VicMatchOptions, n: u8) -> Result<Resolved, NoVic> {
+    let Some(stated) = mode.refresh_rate else {
+        return Err(NoVic::Undetermined {
+            missing: VicMissing::RefreshRate,
+        });
+    };
+    // Neither lookup can fail: `n` is a VIC the table holds (`carried_vic`), and a table mode
+    // always has a clock and a whole-hertz rate. The errors are the least wrong answer.
+    let vic = vic_to_mode(n).ok_or(NoVic::Undetermined {
+        missing: VicMissing::DetailedTiming,
+    })?;
+    let rates = VicRates::of(&vic).ok_or(NoVic::Undetermined {
+        missing: VicMissing::RefreshRate,
+    })?;
+    let rate = if options.clock_tolerance == ClockTolerance::RoundedRate {
+        match_rounded_rate(stated, &rates)
+    } else {
+        match_rate(stated, &rates)
+    };
+    let mut differs = TimingFields::empty();
+    differs.set(TimingFields::WIDTH, mode.width != vic.width);
+    differs.set(TimingFields::HEIGHT, mode.height != vic.height);
+    differs.set(TimingFields::REFRESH_RATE, rate.is_none());
+    let mut caveats = VicCaveat::TimingUnchecked.flag();
+    if matches!(mode.scan, Scan::Progressive) != matches!(vic.scan, Scan::Progressive) {
+        match options.interlace {
+            InterlaceRule::Compare => differs.insert(TimingFields::SCAN),
+            InterlaceRule::Report => caveats |= VicCaveat::InterlaceDiffers.flag(),
+            InterlaceRule::Ignore => {}
+        }
+    }
+    if !differs.is_empty() {
+        return Err(NoVic::SourceVicMismatch { vic: n, differs });
+    }
+    if is_stereo(mode) {
+        caveats |= VicCaveat::StereoIgnored.flag();
+    }
+    Ok(Resolved {
+        vic: n,
+        fractional: rate.unwrap_or(false),
+        caveats,
+        carried: true,
+    })
+}
+
+/// Settles which VIC carries the mode's timing, in the design's order; the first step that
+/// decides returns:
+/// 1. `SourceVicRule::Trust` and a carried VIC: that VIC, `TimingUnchecked`, nothing read;
+/// 2. an interlace reading the decoder assumed: `Undetermined`;
+/// 3. no detailed timing: a mode that carries a VIC takes the reduced check, one that does
+///    not is `Undetermined`;
+/// 4. the timing search, the carried VIC first;
+/// 5. the carried VIC against the timing's: a timing that is another VIC's gives that VIC
+///    with `SourceVicDiffers`, and one that is no VIC's gives `SourceVicMismatch`.
+///
+/// A miss with no carried VIC is `NotACtaTiming` with the VIC it came nearest to.
+pub(crate) fn resolve(mode: &VideoMode, options: &VicMatchOptions) -> Result<Resolved, NoVic> {
+    let carried = carried_vic(mode);
+    if let (Some(n), SourceVicRule::Trust) = (carried, options.source_vic) {
+        return Ok(Resolved {
+            vic: n,
+            fractional: false,
+            caveats: VicCaveat::TimingUnchecked.flag(),
+            carried: true,
+        });
+    }
+    if matches!(mode.interlace_reading, Some(InterlaceReading::Assumed(_))) {
+        return Err(NoVic::Undetermined {
+            missing: VicMissing::InterlaceReading,
+        });
+    }
+    if !has_detailed_timing(mode) {
+        return match carried {
+            Some(n) => reduced_check(mode, options, n),
+            None => Err(NoVic::Undetermined {
+                missing: missing_timing(mode),
+            }),
+        };
+    }
+    match find_timing_with(mode, options, carried) {
+        Ok(hit) => {
+            let mut caveats = hit.caveats;
+            if carried.is_some_and(|n| n != hit.vic) {
+                caveats |= VicCaveat::SourceVicDiffers.flag();
+            }
+            Ok(Resolved {
+                vic: hit.vic,
+                fractional: hit.fractional,
+                caveats,
+                carried: carried == Some(hit.vic),
+            })
+        }
+        Err(TimingMiss::Undetermined(missing)) => Err(NoVic::Undetermined { missing }),
+        Err(TimingMiss::NoMatch) => Err(match carried {
+            Some(vic) => NoVic::SourceVicMismatch {
+                vic,
+                differs: closest_differences(mode, options, vic).unwrap_or(TimingFields::all()),
+            },
+            None => NoVic::NotACtaTiming {
+                nearest: nearest(mode, options),
+            },
+        }),
+    }
 }
 
 /// What the search holds while it tries each VIC.
@@ -534,6 +690,24 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
+    /// Whether the mode is VIC `n`'s timing at the table's width: the hit, or `None` for a
+    /// VIC the table does not hold.
+    fn try_full_width(&self, n: u8) -> Option<TimingHit> {
+        self.try_rows(n, &vic_to_mode(n)?)
+    }
+
+    /// Whether the mode is the unrepeated form of VIC `n` (under `RepetitionRule::Implied`),
+    /// with `PixelRepetitionImplied`.
+    fn try_unrepeated(&self, n: u8) -> Option<TimingHit> {
+        if self.options.repetition != RepetitionRule::Implied {
+            return None;
+        }
+        let unrepeated = unrepeated_form(&vic_to_mode(n)?, self.mode.width)?;
+        let mut hit = self.try_rows(n, &unrepeated)?;
+        hit.caveats |= VicCaveat::PixelRepetitionImplied.flag();
+        Some(hit)
+    }
+
     /// Whether the mode is VIC `n`'s timing in any vertical row the options accept for it:
     /// the hit, with `VerticalVariant` when the row is not the table's.
     fn try_rows(&self, n: u8, vic: &VideoMode) -> Option<TimingHit> {
@@ -629,6 +803,16 @@ pub(crate) fn find_timing(
     mode: &VideoMode,
     options: &VicMatchOptions,
 ) -> Result<TimingHit, TimingMiss> {
+    find_timing_with(mode, options, None)
+}
+
+/// [`find_timing`], trying VIC `carried` (the one the mode's source names) first, so that a
+/// timing shared by a pair gives the member the source names and not the lower one.
+fn find_timing_with(
+    mode: &VideoMode,
+    options: &VicMatchOptions,
+    carried: Option<u8>,
+) -> Result<TimingHit, TimingMiss> {
     if matches!(mode.interlace_reading, Some(InterlaceReading::Assumed(_))) {
         return Err(TimingMiss::Undetermined(VicMissing::InterlaceReading));
     }
@@ -655,26 +839,20 @@ pub(crate) fn find_timing(
         clock,
         bordered,
     };
+    if let Some(n) = carried {
+        if let Some(hit) = ctx.try_full_width(n).or_else(|| ctx.try_unrepeated(n)) {
+            return Ok(hit);
+        }
+    }
     for n in 1..=u8::MAX {
-        if let Some(vic) = vic_to_mode(n) {
-            if let Some(hit) = ctx.try_rows(n, &vic) {
-                return Ok(hit);
-            }
+        if let Some(hit) = ctx.try_full_width(n) {
+            return Ok(hit);
         }
     }
     // No VIC has the timing at full width: the unrepeated form of a pixel-repeated VIC.
-    if options.repetition == RepetitionRule::Implied {
-        for n in 1..=u8::MAX {
-            let Some(vic) = vic_to_mode(n) else {
-                continue;
-            };
-            let Some(unrepeated) = unrepeated_form(&vic, mode.width) else {
-                continue;
-            };
-            if let Some(mut hit) = ctx.try_rows(n, &unrepeated) {
-                hit.caveats |= VicCaveat::PixelRepetitionImplied.flag();
-                return Ok(hit);
-            }
+    for n in 1..=u8::MAX {
+        if let Some(hit) = ctx.try_unrepeated(n) {
+            return Ok(hit);
         }
     }
     if options.vic_1_fallback == Vic1Fallback::AnyRoundedRate60 {
@@ -1388,7 +1566,7 @@ mod tests {
     }
 
     fn nearest_of(mode: &VideoMode) -> NearMiss {
-        nearest(mode, &VicMatchOptions::new()).unwrap()
+        nearest(mode, &VicMatchOptions::new())
     }
 
     #[test]
@@ -1453,7 +1631,7 @@ mod tests {
         wrong_rate.refresh_rate = Some(RefreshRate::integral(59));
         assert_eq!(
             nearest(&wrong_rate, &rounded),
-            Some(NearMiss::new(16, TimingFields::REFRESH_RATE))
+            NearMiss::new(16, TimingFields::REFRESH_RATE)
         );
     }
 
@@ -1471,10 +1649,7 @@ mod tests {
         let reject = VicMatchOptions::new().with_polarity(PolarityRule::Reject);
         assert_eq!(
             nearest(&flipped, &reject),
-            Some(NearMiss::new(
-                16,
-                TimingFields::H_FRONT_PORCH | TimingFields::SYNC
-            ))
+            NearMiss::new(16, TimingFields::H_FRONT_PORCH | TimingFields::SYNC)
         );
         // The interlace counts only under Compare.
         let mut interlaced = vic(16);
@@ -1487,7 +1662,7 @@ mod tests {
         let ignore = VicMatchOptions::new().with_interlace(InterlaceRule::Ignore);
         assert_eq!(
             nearest(&interlaced, &ignore),
-            Some(NearMiss::new(16, TimingFields::empty()))
+            NearMiss::new(16, TimingFields::empty())
         );
     }
 
@@ -1511,7 +1686,7 @@ mod tests {
         // from VIC 6 alike.
         let form = horizontal(6, 720, 19, 62, 138, 13_500);
         let reject = VicMatchOptions::new().with_repetition(RepetitionRule::Reject);
-        let miss = nearest(&form, &reject).unwrap();
+        let miss = nearest(&form, &reject);
         // Counted by hand against VIC 2 (720×480p: 16, 62, 138; 9, 6, 45; 27 MHz): the scan,
         // both front porches, the vertical sync width and the clock. Against VIC 6 (1440
         // wide: 38, 124, 276; 4, 3, 22; 27 MHz): the width, the front porch, the sync width,
@@ -1524,6 +1699,147 @@ mod tests {
                 | TimingFields::V_FRONT_PORCH
                 | TimingFields::V_SYNC_WIDTH
                 | TimingFields::PIXEL_CLOCK
+        );
+    }
+
+    use crate::cea861::vic_options::SourceVicRule;
+    use crate::mode_source::{HdmiVic, ModeSource, TimingCode, Vic};
+
+    fn carrying(mut mode: VideoMode, vic: u16) -> VideoMode {
+        mode.source = Some(ModeSource::Table(TimingCode::Vic(Vic::new(vic))));
+        mode
+    }
+
+    fn without_source(mut mode: VideoMode) -> VideoMode {
+        mode.source = None;
+        mode
+    }
+
+    fn settle(mode: &VideoMode) -> Result<Resolved, NoVic> {
+        resolve(mode, &VicMatchOptions::new())
+    }
+
+    #[test]
+    fn a_carried_vic_that_is_a_pair_member_stays_the_member_named() {
+        // VICs 2 and 3 share a timing; the lowest is 2, but a mode that names 3 is 3.
+        let named = settle(&vic(3)).unwrap();
+        assert_eq!((named.vic, named.carried), (3, true));
+        assert!(named.caveats.is_empty());
+        // Without a source the timing's lowest VIC is the answer, and nothing is carried.
+        let bare = settle(&without_source(vic(3))).unwrap();
+        assert_eq!((bare.vic, bare.carried), (2, false));
+    }
+
+    #[test]
+    fn a_carried_vic_whose_timing_is_another_vics_is_reported() {
+        let mode = carrying(vic(16), 4);
+        let resolved = settle(&mode).unwrap();
+        assert_eq!(resolved.vic, 16);
+        assert!(resolved.caveats.has(VicCaveat::SourceVicDiffers));
+        assert!(!resolved.carried);
+    }
+
+    #[test]
+    fn a_carried_vic_whose_timing_is_nobodys_is_a_mismatch() {
+        let mut mode = carrying(vic(16), 16);
+        mode.h_front_porch += 1;
+        let err = settle(&mode).unwrap_err();
+        assert_eq!(
+            err,
+            NoVic::SourceVicMismatch {
+                vic: 16,
+                differs: TimingFields::H_FRONT_PORCH
+            }
+        );
+    }
+
+    #[test]
+    fn trusting_the_source_returns_the_carried_vic_unread() {
+        let trust = VicMatchOptions::new().with_source_vic(SourceVicRule::Trust);
+        let mut mode = carrying(vic(16), 4);
+        mode.h_front_porch += 1;
+        let resolved = resolve(&mode, &trust).unwrap();
+        assert_eq!(resolved.vic, 4);
+        assert!(resolved.caveats.has(VicCaveat::TimingUnchecked));
+        // With no carried VIC the timing decides, trusting or not.
+        assert_eq!(resolve(&without_source(vic(16)), &trust).unwrap().vic, 16);
+    }
+
+    #[test]
+    fn a_carried_hdmi_vic_maps_to_its_vic() {
+        let mut mode = vic(95);
+        mode.source = Some(ModeSource::Table(TimingCode::HdmiVic(HdmiVic::new(1))));
+        let resolved = settle(&mode).unwrap();
+        assert_eq!((resolved.vic, resolved.carried), (95, true));
+        // An HDMI_VIC the table does not hold names nothing: the timing decides.
+        mode.source = Some(ModeSource::Table(TimingCode::HdmiVic(HdmiVic::new(9))));
+        let resolved = settle(&mode).unwrap();
+        assert_eq!((resolved.vic, resolved.carried), (95, false));
+        // So does a VIC the table does not hold.
+        let odd = carrying(vic(16), 150);
+        let resolved = settle(&odd).unwrap();
+        assert_eq!((resolved.vic, resolved.carried), (16, false));
+        assert!(!resolved.caveats.has(VicCaveat::SourceVicDiffers));
+    }
+
+    fn sparse(n: u16, rate: Option<RefreshRate>) -> VideoMode {
+        let mut mode = carrying(vic(16), n);
+        mode.h_blank = None;
+        mode.h_front_porch = 0;
+        mode.h_sync_width = 0;
+        mode.pixel_clock_khz = None;
+        mode.refresh_rate = rate;
+        mode
+    }
+
+    #[test]
+    fn a_carried_vic_without_a_detailed_timing_takes_the_reduced_check() {
+        let ok = settle(&sparse(16, Some(RefreshRate::integral(60)))).unwrap();
+        assert_eq!((ok.vic, ok.carried), (16, true));
+        assert!(ok.caveats.has(VicCaveat::TimingUnchecked));
+        // The fractional rate is VIC 16's other one.
+        let frac = settle(&sparse(16, Some(RefreshRate::fractional(60_000, 1001)))).unwrap();
+        assert!(frac.fractional);
+        // No stated rate is undetermined; a wrong rate or size is a mismatch.
+        assert_eq!(
+            settle(&sparse(16, None)).unwrap_err(),
+            NoVic::Undetermined {
+                missing: VicMissing::RefreshRate
+            }
+        );
+        assert_eq!(
+            settle(&sparse(16, Some(RefreshRate::integral(50)))).unwrap_err(),
+            NoVic::SourceVicMismatch {
+                vic: 16,
+                differs: TimingFields::REFRESH_RATE
+            }
+        );
+        let mut wide = sparse(16, Some(RefreshRate::integral(60)));
+        wide.width = 1280;
+        assert_eq!(
+            settle(&wide).unwrap_err(),
+            NoVic::SourceVicMismatch {
+                vic: 16,
+                differs: TimingFields::WIDTH
+            }
+        );
+        // Without a carried VIC the missing timing is what is reported.
+        let bare = without_source(sparse(16, Some(RefreshRate::integral(60))));
+        assert!(matches!(
+            settle(&bare).unwrap_err(),
+            NoVic::Undetermined { .. }
+        ));
+    }
+
+    #[test]
+    fn a_miss_with_no_carried_vic_names_the_nearest() {
+        let mut mode = without_source(vic(16));
+        mode.h_front_porch += 1;
+        assert_eq!(
+            settle(&mode).unwrap_err(),
+            NoVic::NotACtaTiming {
+                nearest: NearMiss::new(16, TimingFields::H_FRONT_PORCH)
+            }
         );
     }
 }

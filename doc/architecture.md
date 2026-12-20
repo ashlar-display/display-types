@@ -463,12 +463,17 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
    A mode without `refresh_rate` is `Undetermined { missing: RefreshRate }`; agreement
    returns the VIC with `TimingUnchecked`; disagreement returns
    `SourceVicMismatch { vic, differs }`
-   (chosen: with no timing there is no other VIC's to find). A mode that carries no VIC is
+   (chosen: with no timing there is no other VIC's to find). The check follows the
+   other settings: under `RoundedRate` the rate is the rounded rule's, the `interlace` rule
+   applies to the scan (`Report` raises `InterlaceDiffers` instead of a difference), and a
+   stereo mode carries `StereoIgnored`. A mode that carries no VIC is
    `Undetermined`: `Porches` if it has any blanking or sync, `DetailedTiming` if not.
 4. **Detailed timing.** The rate is compared by the clock when the mode has a non-zero
    `pixel_clock_khz` (the `clock_tolerance` setting), otherwise by `refresh_rate`; with
    neither, `Undetermined { missing: ClockAndRate }`. Then the timing is compared and the
-   lowest VIC that matches is the timing's VIC; if none does, and `repetition` is `Implied`,
+   lowest VIC that matches is the timing's VIC, except that the carried VIC, when there is
+   one, is tried first, so that a timing a pair shares gives the member the source names
+   (the member is chosen again in step 6); if none does, and `repetition` is `Implied`,
    the unrepeated forms are tried (the Pixel repetition bullet); `NotACtaTiming` with its
    `nearest` if none matches.
 5. **The carried VIC against the timing's:** the outcomes of the first bullet below.
@@ -478,7 +483,9 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
 
 **How a mode matches a VIC.**
 - **A mode that carries its VIC** (its source's `vic()` is `Some(n)`, or its `hdmi_vic()` is
-  `Some(k)`, for `k`'s VIC: an SVD or Y420 VDB entry, a DisplayID or table code) is that
+  `Some(k)`, for `k`'s VIC: an SVD or Y420 VDB entry, a DisplayID or table code; a code
+  the table does not hold, such as a reserved VIC or an HDMI_VIC beyond 4, names nothing
+  and the mode is looked up as one that carries none, without `SourceVicDiffers`) is that
   VIC, with `aspect_known`, when its timing is that VIC's by the rules below [1][2]. (The
   step from an HDMI_VIC origin to its VIC is this design's inference, not a source's: NVIDIA
   treats an HDMI_EXT timing as no CEA format [2].) When its timing is not, the timing
