@@ -1,4 +1,4 @@
-use crate::mode_source::{TimingCode, Vic};
+use crate::mode_source::{HdmiVic, TimingCode, Vic};
 use crate::{FieldRule, ModeSource, PictureAspect, Scan, StereoMode, SyncDefinition, VideoMode};
 
 /// The picture aspect of each VIC in the table, `None` for a VIC the table does not hold.
@@ -46,6 +46,44 @@ fn vic_picture_aspect(vic: u8) -> Option<PictureAspect> {
         98..=102 | 115 | 218 | 219 => PictureAspect::R256_135,
         _ => return None,
     })
+}
+
+/// The VIC whose timing an HDMI Video Identification Code (HDMI_VIC) stands for, or `None`
+/// for a code outside 1 to 4.
+///
+/// HDMI_VIC 1 to 4 are four 4K timings, each the timing of a CTA VIC: edid-decode maps them
+/// to VICs 95, 94, 93 and 98 (`parse-cta-block.cpp:269`), Linux's table repeats those VICs'
+/// timings (`drm_edid.c:1624`), and NVIDIA's has the same totals (`nvt_edidext_861.c:426`).
+///
+/// - 1: 3840×2160 at 30 Hz, VIC 95
+/// - 2: 3840×2160 at 25 Hz, VIC 94
+/// - 3: 3840×2160 at 24 Hz, VIC 93
+/// - 4: 4096×2160 at 24 Hz, VIC 98
+pub const fn hdmi_vic_to_vic(hdmi_vic: u8) -> Option<u8> {
+    match hdmi_vic {
+        1 => Some(95),
+        2 => Some(94),
+        3 => Some(93),
+        4 => Some(98),
+        _ => None,
+    }
+}
+
+/// Returns the [`VideoMode`] for an HDMI Video Identification Code (HDMI_VIC), or `None` for
+/// a code outside 1 to 4.
+///
+/// The full timing (pixel clock, porches, sync, blanking) and the picture aspect are those of
+/// the VIC the code stands for ([`hdmi_vic_to_vic`]), at the integral rate. The mode's
+/// `source` is the HDMI_VIC, `Table(HdmiVic(n))`, not the VIC it borrows the timing from: a
+/// mode taken from a sink's HDMI_VIC list keeps that origin, as [`vic_to_mode`]'s modes keep
+/// theirs.
+pub fn hdmi_vic_to_mode(hdmi_vic: u8) -> Option<VideoMode> {
+    let mode = vic_to_mode(hdmi_vic_to_vic(hdmi_vic)?)?;
+    Some(
+        mode.with_source(ModeSource::Table(TimingCode::HdmiVic(HdmiVic::new(
+            u16::from(hdmi_vic),
+        )))),
+    )
 }
 
 /// Returns the [`VideoMode`] for the given CTA-861 Video Identification Code (VIC),
@@ -763,6 +801,57 @@ mod tests {
         );
         assert_eq!(four_three.picture_aspect, Some(PictureAspect::R4_3));
         assert_eq!(wide.picture_aspect, Some(PictureAspect::R16_9));
+    }
+
+    #[test]
+    fn hdmi_vic_1_to_4_are_the_4k_timings_of_vics_95_94_93_and_98() {
+        // (HDMI_VIC, VIC, width, height, whole hertz, aspect)
+        let table = [
+            (
+                1_u8,
+                95_u8,
+                3840_u16,
+                2160_u16,
+                30_u16,
+                PictureAspect::R16_9,
+            ),
+            (2, 94, 3840, 2160, 25, PictureAspect::R16_9),
+            (3, 93, 3840, 2160, 24, PictureAspect::R16_9),
+            (4, 98, 4096, 2160, 24, PictureAspect::R256_135),
+        ];
+        for (hdmi_vic, vic, width, height, hertz, aspect) in table {
+            assert_eq!(hdmi_vic_to_vic(hdmi_vic), Some(vic));
+            let mode = hdmi_vic_to_mode(hdmi_vic).unwrap();
+            assert_eq!(
+                (mode.width, mode.height),
+                (width, height),
+                "HDMI_VIC {hdmi_vic}"
+            );
+            assert_eq!(
+                mode.refresh_rate,
+                Some(RefreshRate::from(hertz)),
+                "HDMI_VIC {hdmi_vic}"
+            );
+            assert_eq!(mode.picture_aspect, Some(aspect), "HDMI_VIC {hdmi_vic}");
+            assert_eq!(
+                mode.source,
+                Some(ModeSource::Table(TimingCode::HdmiVic(HdmiVic::new(
+                    u16::from(hdmi_vic)
+                )))),
+            );
+            // The VIC's mode in every field but the origin.
+            let mut vic_mode = vic_to_mode(vic).unwrap();
+            vic_mode.source = mode.source;
+            assert_eq!(mode, vic_mode, "HDMI_VIC {hdmi_vic}");
+        }
+    }
+
+    #[test]
+    fn hdmi_vic_outside_1_to_4_is_none() {
+        for code in [0_u8, 5, 6, 95, 255] {
+            assert_eq!(hdmi_vic_to_vic(code), None, "{code}");
+            assert!(hdmi_vic_to_mode(code).is_none(), "{code}");
+        }
     }
 
     #[test]

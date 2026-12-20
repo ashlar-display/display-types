@@ -67,7 +67,7 @@ pub use vesa_dddb::VesaDisplayDeviceBlock;
 pub use vesa_transfer::DtcPointEncoding;
 #[cfg(any(feature = "alloc", feature = "std"))]
 pub use vesa_transfer::VesaTransferCharacteristic;
-pub use vic_table::vic_to_mode;
+pub use vic_table::{hdmi_vic_to_mode, hdmi_vic_to_vic, vic_to_mode};
 pub use video_capability::{VideoCapability, VideoCapabilityFlags};
 pub use vtdb::{T7VtdbBlock, T10VtdbEntry};
 #[cfg(any(feature = "alloc", feature = "std"))]

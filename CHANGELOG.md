@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   declares for a format, which tells VIC 2 from VIC 3. `vic_to_mode` fills it for every VIC
   (the aspect Linux's, libdisplay-info's and NVIDIA's tables all state); `None` in a mode
   nothing declared one for. `ExactTiming` does not compare it.
+- `cea861::hdmi_vic_to_mode` and `hdmi_vic_to_vic`: the mode of an HDMI 1.4 HDMI_VIC (1 to 4,
+  the 4K timings of VICs 95, 94, 93 and 98) and the VIC it stands for. The mode carries the
+  HDMI_VIC as its `source`. piaf had this function privately.
 
 ### Internal
 
