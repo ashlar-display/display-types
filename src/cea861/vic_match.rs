@@ -5,21 +5,15 @@
 //! the rate (the VIC's two clocks, the clock window, the rate alone, `RateDisagrees`), and the
 //! timing search: the lowest VIC whose geometry and rate match, under the interlace, border and
 //! polarity settings, with the vertical variants, pixel repetition and VIC 1's fallback, and
-//! the near-miss pass, the carried-VIC rules, and the pair and aspect member. Not yet: the
-//! assembly of a `VicMatch` and the public functions.
+//! the near-miss pass, the carried-VIC rules, the pair and aspect member, and the assembly of
+//! the `VicMatch` (`lookup`), which `mode_to_vic` and `mode_to_vic_with` call.
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the lookup that calls these is built in later steps"
-    )
-)]
-
-use crate::cea861::vic_lookup::{NearMiss, NoVic, VicCaveat, VicCaveats, VicMissing};
+use crate::cea861::vic_lookup::{
+    NearMiss, NoVic, VicCaveat, VicCaveats, VicMatch, VicMissing, VicQuery,
+};
 use crate::cea861::vic_options::{
-    AspectRule, BorderRule, InterlaceRule, PolarityRule, RepetitionRule, SourceVicRule,
-    VerticalVariants, Vic1Fallback, VicMatchOptions,
+    AspectRule, BorderRule, HdmiVic2Rates, HdmiVic4Rates, InterlaceRule, PolarityRule,
+    RepetitionRule, SourceVicRule, VerticalVariants, Vic1Fallback, VicMatchOptions,
 };
 use crate::cea861::vic_tolerance::ClockTolerance;
 use crate::cea861::{hdmi_vic_to_vic, vic_to_mode};
@@ -827,6 +821,77 @@ pub(crate) fn place(
     })
 }
 
+/// The HDMI_VIC (1 to 4) whose timing is VIC `n`'s, if any.
+fn hdmi_vic_of(n: u8) -> Option<u8> {
+    (1..=4).find(|&k| hdmi_vic_to_vic(k) == Some(n))
+}
+
+/// Whether the mode is at the VIC's ×1000/1001 rate, for a VIC whose table has no such pair
+/// (HDMI_VIC 2's VIC 94, at 25 Hz): the nearer of the table's clock and that clock ×1000/1001
+/// decides, or without a clock the nearer of the VIC's rate and that rate ×1000/1001.
+fn at_slowed_rate(mode: &VideoMode, vic: &VideoMode) -> bool {
+    if let (Some(khz), Some(table)) = (
+        mode.pixel_clock_khz.filter(|&k| k != 0),
+        vic.pixel_clock_khz,
+    ) {
+        let slowed = (u64::from(table) * 1000 + 500) / 1001;
+        return u64::from(khz).abs_diff(slowed) < u64::from(khz).abs_diff(u64::from(table));
+    }
+    let (Some(stated), Some(rate)) = (mode.refresh_rate, vic.refresh_rate) else {
+        return false;
+    };
+    // stated = a/b, the VIC's rate t (whole hertz); the slowed rate is t*1000/1001.
+    let (a, b) = (i128::from(stated.numer()), i128::from(stated.denom()));
+    let t = i128::from(rate.numer());
+    let to_integral = (a - t * b).abs() * 1001;
+    let to_slowed = (a * 1001 - t * 1000 * b).abs();
+    to_slowed < to_integral
+}
+
+/// The VIC's HDMI_VIC when the matched rate is one it covers: HDMI_VIC 1 and 3 cover both
+/// rates, HDMI_VIC 4 and 2 each its other rate only under their settings.
+fn covered_hdmi_vic(
+    mode: &VideoMode,
+    vic: u8,
+    fractional: bool,
+    options: &VicMatchOptions,
+) -> Option<u8> {
+    let k = hdmi_vic_of(vic)?;
+    let slowed = match k {
+        4 | 2 => {
+            let table = vic_to_mode(vic)?;
+            if VicRates::of(&table).is_some_and(|rates| rates.has_fractional()) {
+                fractional
+            } else {
+                at_slowed_rate(mode, &table)
+            }
+        }
+        _ => false,
+    };
+    let covered = match k {
+        4 => !slowed || options.hdmi_vic_4 == HdmiVic4Rates::BothRates,
+        2 => !slowed || options.hdmi_vic_2 == HdmiVic2Rates::BothRates,
+        _ => true,
+    };
+    covered.then_some(k)
+}
+
+/// The lookup: the VIC that carries the mode's timing, with its pair, the HDMI_VIC it
+/// covers and the caveats, or why there is none. `mode_to_vic_with` is this.
+pub(crate) fn lookup(query: &VicQuery<'_>, options: &VicMatchOptions) -> Result<VicMatch, NoVic> {
+    let mode = query.mode;
+    let resolved = resolve(mode, options)?;
+    let placed = place(mode, &resolved, query.aspect, options)?;
+    Ok(VicMatch::new(
+        placed.vic,
+        pair_of(placed.vic),
+        placed.aspect_known,
+        resolved.fractional,
+        covered_hdmi_vic(mode, placed.vic, resolved.fractional, options),
+        resolved.caveats | placed.caveats,
+    ))
+}
+
 /// What the search holds while it tries each VIC.
 struct Search<'a> {
     mode: &'a VideoMode,
@@ -947,6 +1012,7 @@ impl Search<'_> {
 /// 4. the lowest VIC with the mode's geometry and rate is the timing's VIC, or `NoMatch`.
 ///
 /// A carried VIC is not read here.
+#[cfg(test)]
 pub(crate) fn find_timing(
     mode: &VideoMode,
     options: &VicMatchOptions,
@@ -954,7 +1020,7 @@ pub(crate) fn find_timing(
     find_timing_with(mode, options, None)
 }
 
-/// [`find_timing`], trying VIC `carried` (the one the mode's source names) first, so that a
+/// `find_timing`, trying VIC `carried` (the one the mode's source names) first, so that a
 /// timing shared by a pair gives the member the source names and not the lower one.
 fn find_timing_with(
     mode: &VideoMode,

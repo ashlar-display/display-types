@@ -59,6 +59,17 @@ assert_eq!(mode.refresh_rate, Some(RefreshRate::integral(60)));
 assert!(!mode.is_interlaced());
 ```
 
+The reverse: which VIC carries a mode's timing, with what the lookup could not check:
+
+```rust
+use display_types::cea861::{mode_to_vic, vic_to_mode};
+
+let mode = vic_to_mode(16).expect("VIC 16 is 1920×1080p60");
+let found = mode_to_vic(&mode).expect("a table mode has a VIC");
+assert_eq!(found.vic, 16);
+assert!(found.caveats().is_empty());
+```
+
 ## Feature flags
 
 | Flag    | Default | Description                                                               |

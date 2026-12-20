@@ -662,8 +662,12 @@ HDMI_VIC 1 and 3 also cover their ×1000/1001 rate; HDMI_VIC 2 is 25 Hz and has 
 default [1][5]. Tegra scales any mode flagged ×1000/1001 back up before its HDMI_VIC lookup,
 so HDMI_VIC 2 covers 24.975 Hz there [4]. HDMI_VIC 4 covers 23.976 Hz too by default
 [1][4][5]; with 24 Hz only [2], a 4096×2160 timing at 23.976 Hz is VIC 98 with no HDMI_VIC.
-Under the default clock tolerance a 24.975 Hz clock is inside HDMI_VIC 2's window either way,
-so `hdmi_vic_2` matters under the exact-clock tolerances.
+Under the default clock tolerance a 24.975 Hz clock is inside HDMI_VIC 2's window either way
+(VIC 94 matches it at its integral rate: 25 is not a multiple of six, so the table has no
+×1000/1001 rate for it), and `hdmi_vic_2` decides only whether the match carries the HDMI_VIC:
+the nearer of 25 and 24.975 Hz, by the clock or else by the rate. Under the exact-clock
+tolerances a 24.975 Hz clock matches no VIC 94 at all, so the setting is not reached there
+(a correction of this design's earlier sentence, found when the lookup was built).
 
 **`VicMatchOptions`** is `Copy`, `Clone`, `Debug`, `PartialEq` and `Eq`; `const fn new()` gives
 the defaults (`Default` returns the same), and `const fn with_*` methods change one setting,

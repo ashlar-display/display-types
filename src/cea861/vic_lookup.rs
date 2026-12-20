@@ -1,10 +1,12 @@
 //! The lookup from a mode to the VIC that carries its timing: the types of its answer.
 //!
-//! This holds the caveats a match carries and the ways a lookup can fail; the match and the
-//! lookup itself are beside it as they are written.
+//! This holds the caveats a match carries, the ways a lookup can fail, the match, and the two
+//! functions, [`mode_to_vic`] and [`mode_to_vic_with`].
 
 use core::fmt;
 
+use crate::cea861::vic_match;
+use crate::cea861::vic_options::VicMatchOptions;
 use crate::{PictureAspect, TimingFields, VideoMode};
 
 /// One thing a match could not check, or found to differ, that its caller may want to know.
@@ -346,11 +348,7 @@ impl VicMatch {
         self.caveats
     }
 
-    // Built by the lookup, which the next step adds.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the lookup that builds a match is the next step")
-    )]
+    // Built by the lookup.
     pub(crate) const fn new(
         vic: u8,
         pair: Option<u8>,
@@ -370,12 +368,57 @@ impl VicMatch {
     }
 }
 
+/// The VIC that carries `mode`'s timing, under the default settings.
+///
+/// `mode_to_vic_with(&VicQuery::new(mode), &VicMatchOptions::new())`; see
+/// [`mode_to_vic_with`] for what a match and a failure say.
+///
+/// # Examples
+///
+/// ```
+/// use display_types::cea861::{mode_to_vic, vic_to_mode};
+///
+/// let mode = vic_to_mode(16).unwrap();
+/// assert_eq!(mode_to_vic(&mode).unwrap().vic, 16);
+/// ```
+pub fn mode_to_vic(mode: &VideoMode) -> Result<VicMatch, NoVic> {
+    mode_to_vic_with(&VicQuery::new(mode), &VicMatchOptions::new())
+}
+
+/// The VIC that carries the query's mode's timing, under `options`.
+///
+/// A match says which VIC the timing is, whether the member of an aspect pair was determined,
+/// which of the VIC's two rates matched, the HDMI_VIC it covers, and the caveats: what could
+/// not be checked or was found to differ. A failure says why there is no VIC: the timing is
+/// no VIC's ([`NoVic::NotACtaTiming`], with the nearest), the mode lacks what a match needs
+/// ([`NoVic::Undetermined`]), or a rule refused it. The lookup does no I/O and no allocation.
+///
+/// # Examples
+///
+/// ```
+/// use display_types::PictureAspect;
+/// use display_types::cea861::{VicMatchOptions, VicQuery, mode_to_vic_with, vic_to_mode};
+///
+/// // VIC 2 and VIC 3 are one timing; the caller chose 16:9.
+/// let mode = vic_to_mode(2).unwrap();
+/// let query = VicQuery::new(&mode).with_aspect(PictureAspect::R16_9);
+/// let found = mode_to_vic_with(&query, &VicMatchOptions::new()).unwrap();
+/// assert_eq!((found.vic, found.pair), (3, Some(2)));
+/// ```
+pub fn mode_to_vic_with(
+    query: &VicQuery<'_>,
+    options: &VicMatchOptions,
+) -> Result<VicMatch, NoVic> {
+    vic_match::lookup(query, options)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn every_caveat_round_trips_through_the_set_and_its_display() {
+        extern crate std;
         let mut seen = VicCaveats::empty();
         let mut messages = std::collections::BTreeSet::new();
         for &caveat in VicCaveat::ALL {
@@ -397,6 +440,7 @@ mod tests {
 
     #[test]
     fn a_set_lists_its_caveats_in_flag_order() {
+        extern crate std;
         let set = VicCaveats::TIMING_UNCHECKED | VicCaveats::POLARITY_DIFFERS;
         let listed: std::vec::Vec<_> = set.iter_caveats().collect();
         assert_eq!(
@@ -409,6 +453,7 @@ mod tests {
 
     #[test]
     fn timing_fields_display_lists_the_names_in_flag_order() {
+        extern crate std;
         assert_eq!(std::format!("{}", TimingFields::empty()), "none");
         assert_eq!(std::format!("{}", TimingFields::WIDTH), "width");
         let set = TimingFields::V_FRONT_PORCH | TimingFields::WIDTH | TimingFields::H_BLANK;
@@ -417,6 +462,7 @@ mod tests {
 
     #[test]
     fn a_miss_says_its_nearest_vic_and_the_fields() {
+        extern crate std;
         let miss = NoVic::NotACtaTiming {
             nearest: NearMiss::new(16, TimingFields::V_FRONT_PORCH | TimingFields::V_BLANK),
         };
@@ -428,6 +474,7 @@ mod tests {
 
     #[test]
     fn each_no_vic_has_its_own_message() {
+        extern crate std;
         let all = [
             NoVic::Undetermined {
                 missing: VicMissing::ClockAndRate,

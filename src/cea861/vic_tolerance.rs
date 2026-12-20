@@ -193,6 +193,7 @@ mod tests {
 
     #[test]
     fn an_out_of_range_error_says_the_value_and_the_limit() {
+        extern crate std;
         let error = ToleranceKhz::new(30_000).unwrap_err();
         assert_eq!(
             std::format!("{error}"),

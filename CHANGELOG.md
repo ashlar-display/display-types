@@ -42,6 +42,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an optional chosen aspect) and what it answers (the VIC, its aspect pair, whether the
   aspect is known, whether the rate matched is the ×1000/1001 one, the VIC's HDMI_VIC, and
   the caveats).
+- `cea861::mode_to_vic` and `mode_to_vic_with`: the VIC that carries a mode's timing, the
+  reverse of `vic_to_mode`. The mode's detailed timing, pixel clock or refresh rate, and
+  sync polarity are compared with the table's rows (the porches, sync widths and blanking
+  by name, the clock inside a tolerance); the lowest VIC with the mode's timing is the
+  answer, and the member of an aspect pair comes from the mode's `picture_aspect`, a VIC
+  the mode carries, or an aspect the caller chooses on the `VicQuery`. What a match could
+  not check or found to differ comes back as caveats, and a mode with no VIC says why and
+  how near it came. Every place where the public implementations differ is a setting in
+  `VicMatchOptions`. The lookup does no I/O and no allocation.
 
 ### Internal
 
