@@ -692,23 +692,31 @@ examined, survey §4).
 **Versioning of the lookup** (decided 2026-11-26, the rest 2026-12-19). What the lookup
 returns for an input under the default settings is what the sink sees, as the VIC in the frames a
 source sends, so a change to it is a breaking change of this crate, released as one.
-- **Changing a default** is breaking.
+- **Changing a default** is breaking. It moves every caller of the shorthand `mode_to_vic`
+  and of `VicMatchOptions::new()`; a caller that sets every setting itself does not move.
 - **A new setting** takes the existing behaviour as its default, so it changes no outcome and
   is not breaking.
-- **A new `NoVic` or `VicCaveat` variant** is type-compatible (the enums are
-  `#[non_exhaustive]`), but one that a mode can reach under the default settings, where it
-  gave a match before, changes an outcome and is breaking; one reached only through a
-  non-default setting or a case that gave no answer before is not.
+- **A new `NoVic` variant** that a mode can reach under the default settings, where it gave
+  a match before, is breaking: a match becomes an error and the sink sees another frame. One
+  reached only through a non-default setting, or one that splits a case that already gave
+  `NoVic`, is not.
+- **A new `VicCaveat` variant** is not breaking, even when a default-settings input raises
+  it: a caveat changes no VIC, the sink sees the same frame, and `#[non_exhaustive]` is the
+  mechanism for adding them. The CHANGELOG names it. A caller gates on the caveats it names
+  and not on `caveats().is_empty()`, a set that can grow (the method's documentation says so).
 - **A table correction** (a wrong value in `vic_to_mode`, in the aspect or the vertical
   blanking of a VIC) is a fix, a patch release, whose CHANGELOG entry names the VICs and the
   old and new values. It is a fix because the table is meant to be the standard's, and a
   value that is not is a bug.
-- **A caller that must not move** passes its options explicitly: `VicMatchOptions` is `Copy`
-  and `const`, so a `static` holds it, and graver passes its own. Frozen named presets
-  (`VicMatchOptions::v1()`) were weighed and not added: a preset cannot freeze outcomes while
-  the table beneath it can be corrected, and a breaking release is the point at which a
-  caller moves anyway. This is also why the defaults are settled by the survey now, since
-  moving one later is a release train (see Versioning).
+- **A caller that must not move** passes its options explicitly, which pins the settings and
+  nothing else: `VicMatchOptions` is `Copy` and `const`, so a `static` holds it, and graver
+  passes its own. A table correction reaches such a caller with the patch release, as it
+  reaches everyone. A caller that needs frozen output pins the crate with `=` and reads the
+  CHANGELOG at each bump, or keeps its own test of the VICs it sends; the crate promises
+  nothing more. Frozen named presets (`VicMatchOptions::v1()`) were weighed and not added: a
+  preset cannot freeze outcomes while the table beneath it can be corrected, and a breaking
+  release is the point at which a caller moves anyway. This is also why the defaults are
+  settled by the survey now, since moving one later is a release train (see Versioning).
 
 ### Lookup sources
 
