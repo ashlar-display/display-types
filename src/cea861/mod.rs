@@ -33,6 +33,9 @@ pub mod misc;
 /// Well-known IEEE OUI constants for identifying vendor-specific blocks.
 pub mod oui;
 
+/// The types of the mode-to-VIC lookup's answer: its caveats.
+pub mod vic_lookup;
+
 /// VIC-to-VideoMode lookup table for CEA-861 Video Identification Codes.
 pub mod vic_table;
 
@@ -67,6 +70,7 @@ pub use vesa_dddb::VesaDisplayDeviceBlock;
 pub use vesa_transfer::DtcPointEncoding;
 #[cfg(any(feature = "alloc", feature = "std"))]
 pub use vesa_transfer::VesaTransferCharacteristic;
+pub use vic_lookup::{VicCaveat, VicCaveats};
 pub use vic_table::{hdmi_vic_to_mode, hdmi_vic_to_vic, vic_to_mode};
 pub use video_capability::{VideoCapability, VideoCapabilityFlags};
 pub use vtdb::{T7VtdbBlock, T10VtdbEntry};

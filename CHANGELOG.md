@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cea861::hdmi_vic_to_mode` and `hdmi_vic_to_vic`: the mode of an HDMI 1.4 HDMI_VIC (1 to 4,
   the 4K timings of VICs 95, 94, 93 and 98) and the VIC it stands for. The mode carries the
   HDMI_VIC as its `source`. piaf had this function privately.
+- `cea861::VicCaveat` and `VicCaveats`: the things a mode-to-VIC match could not check or
+  found to differ (thirteen so far), and the `Copy` set that carries them, with
+  `iter_caveats`. Gate on a caveat by name, never on the set being empty: a later version
+  may raise a new one.
 
 ### Internal
 

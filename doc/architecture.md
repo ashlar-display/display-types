@@ -389,7 +389,7 @@ follows `aspect_rule`.
 | `aspect_known` | `true` when the mode or the caller determines the member (a chosen aspect, a `picture_aspect`, or a source whose `vic()` or `hdmi_vic()` is `Some`); `false` when `vic` is the lower member by default |
 | `fractional` | `true` when the mode matched the VIC's ×1000/1001 rate (59.94 Hz for a 60 Hz VIC), `false` when it matched the integral rate (60 Hz), whichever clock the table holds; see Rate below |
 | `hdmi_vic` | `vic`'s HDMI_VIC, if any; it belongs to `vic` alone, never to `pair` (VIC 105, the 64:27 member of 95, has none) |
-| `caveats()` | What the match could not check or found to differ: a `VicCaveats` set (a `bitflags` type like `EstablishedTimings`, `Copy`, no allocation, over a `u32`), whose `iter()` yields the `VicCaveat`s |
+| `caveats()` | What the match could not check or found to differ: a `VicCaveats` set (a `bitflags` type like `EstablishedTimings`, `Copy`, no allocation, over a `u32`), whose `iter_caveats()` yields the `VicCaveat`s (`iter` is `bitflags`' own, the set's flags) |
 
 | `VicCaveat` | Raised when |
 |---|---|
