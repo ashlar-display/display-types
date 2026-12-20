@@ -36,6 +36,8 @@ pub mod oui;
 /// The types of the mode-to-VIC lookup's answer: its caveats.
 pub mod vic_lookup;
 
+mod vic_match;
+
 /// The settings of the mode-to-VIC lookup.
 pub mod vic_options;
 

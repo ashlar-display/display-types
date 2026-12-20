@@ -418,7 +418,7 @@ follows `aspect_rule`.
 (the type `ExactTiming` already uses for the fields in which two declarations differ). On a
 miss the lookup makes a second pass over the table and counts, for each VIC, the compared
 fields in which the mode differs: `WIDTH`, `HEIGHT`, `SCAN`, `H_FRONT_PORCH`,
-`H_SYNC_WIDTH`, `H_BLANK`, `V_FRONT_PORCH`, `V_SYNC_WIDTH`, `V_BLANK` (the frame total), the
+`H_SYNC_WIDTH`, `H_BLANK`, `V_FRONT_PORCH`, `V_SYNC_WIDTH`, `V_BLANK` (the vertical blanking, borders counted in, so that a mode differing in height alone differs in `HEIGHT` alone), the
 rate (`PIXEL_CLOCK` under a clock tolerance, `REFRESH_RATE` under `RoundedRate` or without a
 clock) and `SYNC` under `PolarityRule::Reject`. A field the settings do not compare (the
 interlace under `Ignore`, the frame total when unknown, borders, which count as blanking) is
