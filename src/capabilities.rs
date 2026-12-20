@@ -188,20 +188,23 @@ pub enum AspectCode {
     Ratio(PictureAspect),
     /// Value 8: undefined in DisplayID 1.x, calculated from the active size in 2.x.
     Undefined,
-    /// Values 9 to 15: reserved.
-    Reserved,
+    /// Values 9 to 15: reserved. Holds the value.
+    Reserved(u8),
 }
 
 impl AspectCode {
+    /// The value that is [`Undefined`][Self::Undefined]: 8.
+    pub const UNDEFINED_VALUE: u8 = 8;
+
     /// The code in bits 3:0 of `byte`; the upper bits are not part of it.
     pub const fn from_byte(byte: u8) -> Self {
         let code = byte & 0x0F;
         if (code as usize) < PictureAspect::ALL.len() {
             Self::Ratio(PictureAspect::ALL[code as usize])
-        } else if code == 8 {
+        } else if code == Self::UNDEFINED_VALUE {
             Self::Undefined
         } else {
-            Self::Reserved
+            Self::Reserved(code)
         }
     }
 }
@@ -1671,7 +1674,15 @@ mod aspect_tests {
         assert_eq!(AspectCode::from_byte(8), AspectCode::Undefined);
         assert_eq!(AspectCode::from_byte(0x58), AspectCode::Undefined);
         for code in 9..=15 {
-            assert_eq!(AspectCode::from_byte(code), AspectCode::Reserved, "{code}");
+            assert_eq!(
+                AspectCode::from_byte(code),
+                AspectCode::Reserved(code),
+                "{code}"
+            );
+            assert_eq!(
+                AspectCode::from_byte(code | 0x40),
+                AspectCode::Reserved(code)
+            );
         }
     }
 
