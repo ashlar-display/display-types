@@ -39,6 +39,9 @@ pub mod vic_lookup;
 /// The settings of the mode-to-VIC lookup.
 pub mod vic_options;
 
+/// The clock tolerance of the mode-to-VIC lookup and its validated values.
+pub mod vic_tolerance;
+
 /// VIC-to-VideoMode lookup table for CEA-861 Video Identification Codes.
 pub mod vic_table;
 
@@ -79,6 +82,10 @@ pub use vic_options::{
     RepetitionRule, SourceVicRule, VerticalVariants, Vic1Fallback,
 };
 pub use vic_table::{hdmi_vic_to_mode, hdmi_vic_to_vic, vic_to_mode};
+pub use vic_tolerance::{
+    ClockTolerance, MAX_TOLERANCE_KHZ, MAX_TOLERANCE_PPM, ToleranceKhz, ToleranceOutOfRange,
+    TolerancePpm,
+};
 pub use video_capability::{VideoCapability, VideoCapabilityFlags};
 pub use vtdb::{T7VtdbBlock, T10VtdbEntry};
 #[cfg(any(feature = "alloc", feature = "std"))]

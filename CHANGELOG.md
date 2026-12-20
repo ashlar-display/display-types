@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   HdmiVic4Rates, HdmiVic2Rates, Vic1Fallback, RepetitionRule, AspectRule}`: the settings of
   the mode-to-VIC lookup, each a place where the public implementations differ, with the
   default most of them share (or a chosen one) and every other behaviour as a value.
+- `cea861::ClockTolerance`, with `TolerancePpm` and `ToleranceKhz`, `MAX_TOLERANCE_PPM`,
+  `MAX_TOLERANCE_KHZ` and `ToleranceOutOfRange`: how closely a mode's pixel clock must match
+  a VIC's. The two values are validated and an out-of-range one is an error, never clamped
+  (a window as wide as the clock would match every mode); they deserialize through the same
+  check.
 
 ### Internal
 
