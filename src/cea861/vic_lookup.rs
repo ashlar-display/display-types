@@ -5,7 +5,7 @@
 
 use core::fmt;
 
-use crate::TimingFields;
+use crate::{PictureAspect, TimingFields, VideoMode};
 
 /// One thing a match could not check, or found to differ, that its caller may want to know.
 ///
@@ -280,6 +280,96 @@ impl From<VicCaveat> for VicCaveats {
     }
 }
 
+/// What a mode-to-VIC lookup is asked about: a mode, and optionally the picture aspect the
+/// caller has chosen for it.
+///
+/// It borrows its mode, as concordance's `CandidateConfig` does, so it is an argument and not
+/// data: it derives no serde. A further per-call input is one more `with_*` method, not
+/// another function.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VicQuery<'a> {
+    /// The mode whose VIC is wanted.
+    pub mode: &'a VideoMode,
+    /// The aspect the caller has chosen. It takes the place of the mode's own
+    /// `picture_aspect` and of the member a carried VIC names: a mode's aspect is a
+    /// declaration or a decoder's inference, a chosen aspect is a decision made above the
+    /// lookup (the content's aspect, or the one the negotiation picked from the sink's
+    /// declarations).
+    pub aspect: Option<PictureAspect>,
+}
+
+impl<'a> VicQuery<'a> {
+    /// A query about `mode`, with no chosen aspect.
+    pub const fn new(mode: &'a VideoMode) -> Self {
+        Self { mode, aspect: None }
+    }
+
+    /// Sets the aspect the caller has chosen, returning the updated query.
+    #[must_use]
+    pub const fn with_aspect(mut self, aspect: PictureAspect) -> Self {
+        self.aspect = Some(aspect);
+        self
+    }
+}
+
+/// The VIC that carries a mode's timing, and how sure the lookup is.
+///
+/// Built by the lookup; there is no public constructor.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct VicMatch {
+    /// The VIC carrying the timing.
+    pub vic: u8,
+    /// The other member of `vic`'s aspect pair (4:3 and 16:9, or 16:9 and 64:27), whatever
+    /// the mode says; `None` when `vic` has no pair.
+    pub pair: Option<u8>,
+    /// `true` when the mode or the caller determines the member of the pair: a chosen
+    /// aspect, a `picture_aspect`, or a source that carries a VIC or HDMI_VIC. `false` when
+    /// `vic` is the lower member by default.
+    pub aspect_known: bool,
+    /// `true` when the mode matched the VIC's ×1000/1001 rate (59.94 Hz for a 60 Hz VIC),
+    /// `false` when it matched the integral rate (60 Hz), whichever clock the table holds.
+    pub fractional: bool,
+    /// `vic`'s HDMI_VIC, if it has one. It belongs to `vic` alone, never to `pair`.
+    pub hdmi_vic: Option<u8>,
+    caveats: VicCaveats,
+}
+
+impl VicMatch {
+    /// What the match could not check, or found to differ.
+    ///
+    /// The set can grow in a later version: gate on the caveats you care about by name
+    /// ([`VicCaveats::has`]), never on the set being empty.
+    pub const fn caveats(&self) -> VicCaveats {
+        self.caveats
+    }
+
+    // Built by the lookup, which the next step adds.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the lookup that builds a match is the next step")
+    )]
+    pub(crate) const fn new(
+        vic: u8,
+        pair: Option<u8>,
+        aspect_known: bool,
+        fractional: bool,
+        hdmi_vic: Option<u8>,
+        caveats: VicCaveats,
+    ) -> Self {
+        Self {
+            vic,
+            pair,
+            aspect_known,
+            fractional,
+            hdmi_vic,
+            caveats,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -358,5 +448,49 @@ mod tests {
             ]
         );
         let _: &dyn core::error::Error = &all[0];
+    }
+
+    #[test]
+    fn a_query_borrows_its_mode_and_carries_a_chosen_aspect() {
+        let mode = VideoMode::new(720, 480, 60_u16, false);
+        let query = VicQuery::new(&mode);
+        assert!(core::ptr::eq(query.mode, &mode));
+        assert_eq!(query.aspect, None);
+        let chosen = query.with_aspect(PictureAspect::R16_9);
+        assert_eq!(chosen.aspect, Some(PictureAspect::R16_9));
+        assert_eq!(query.aspect, None, "the query is Copy and unchanged");
+    }
+
+    #[test]
+    fn a_match_holds_what_the_lookup_gave_it() {
+        let found = VicMatch::new(
+            95,
+            Some(105),
+            true,
+            false,
+            Some(1),
+            VicCaveats::STEREO_IGNORED,
+        );
+        assert_eq!(
+            (found.vic, found.pair, found.hdmi_vic),
+            (95, Some(105), Some(1))
+        );
+        assert!(found.aspect_known && !found.fractional);
+        assert!(found.caveats().has(VicCaveat::StereoIgnored));
+        assert!(!found.caveats().has(VicCaveat::PolarityDiffers));
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn a_match_and_a_miss_round_trip_through_serde() {
+        let found = VicMatch::new(16, Some(0), false, true, None, VicCaveats::all());
+        let json = serde_json::to_string(&found).unwrap();
+        assert_eq!(serde_json::from_str::<VicMatch>(&json).unwrap(), found);
+        let miss = NoVic::SourceVicMismatch {
+            vic: 4,
+            differs: TimingFields::WIDTH,
+        };
+        let json = serde_json::to_string(&miss).unwrap();
+        assert_eq!(serde_json::from_str::<NoVic>(&json).unwrap(), miss);
     }
 }

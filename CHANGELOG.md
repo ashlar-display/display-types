@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   carries a VIC its timing disagrees with; or its aspect fits neither member under
   `AspectRule::Strict`). `NoVic` implements `Display` and `core::error::Error`, and
   `TimingFields` gains a `Display` that names its fields.
+- `cea861::VicQuery` and `VicMatch`: what a mode-to-VIC lookup is asked (a borrowed mode and
+  an optional chosen aspect) and what it answers (the VIC, its aspect pair, whether the
+  aspect is known, whether the rate matched is the ×1000/1001 one, the VIC's HDMI_VIC, and
+  the caveats).
 
 ### Internal
 
