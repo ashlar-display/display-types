@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a VIC's. The two values are validated and an out-of-range one is an error, never clamped
   (a window as wide as the clock would match every mode); they deserialize through the same
   check.
+- `cea861::VicMatchOptions`: all the lookup's settings in one `Copy` struct. `new()` gives
+  the defaults and `with_*` changes one setting; both are `const fn`, so a caller can keep its
+  settings in a `static`.
 
 ### Internal
 

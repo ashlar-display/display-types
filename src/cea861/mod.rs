@@ -79,7 +79,7 @@ pub use vesa_transfer::VesaTransferCharacteristic;
 pub use vic_lookup::{VicCaveat, VicCaveats};
 pub use vic_options::{
     AspectRule, BorderRule, HdmiVic2Rates, HdmiVic4Rates, InterlaceRule, PolarityRule,
-    RepetitionRule, SourceVicRule, VerticalVariants, Vic1Fallback,
+    RepetitionRule, SourceVicRule, VerticalVariants, Vic1Fallback, VicMatchOptions,
 };
 pub use vic_table::{hdmi_vic_to_mode, hdmi_vic_to_vic, vic_to_mode};
 pub use vic_tolerance::{
