@@ -16,7 +16,9 @@
 )]
 
 use crate::cea861::vic_lookup::{VicCaveat, VicCaveats, VicMissing};
-use crate::cea861::vic_options::{BorderRule, InterlaceRule, PolarityRule, VicMatchOptions};
+use crate::cea861::vic_options::{
+    BorderRule, InterlaceRule, PolarityRule, VerticalVariants, VicMatchOptions,
+};
 use crate::cea861::vic_to_mode;
 use crate::cea861::vic_tolerance::ClockTolerance;
 use crate::{
@@ -368,6 +370,109 @@ fn polarity_differs(mode: &VideoMode, vic: &VideoMode) -> Option<bool> {
     Some(theirs(mode)? != theirs(vic)?)
 }
 
+/// The vertical rows (front porch, vertical blanking) VIC `n` accepts under `rule`, or `None`
+/// for a VIC with one vertical timing (the table's).
+///
+/// Eight VICs have more than one: 8, 9, 12 and 13 (240 lines) and 23, 24, 27 and 28 (288
+/// lines). The table holds the shortest row, front porch 4 and 262 lines for the first four
+/// and front porch 2 and 312 lines for the others, as Linux's, libdisplay-info's and
+/// edid-decode's tables do. A variant adds lines to the front porch (Linux moves the sync
+/// start and the total, not the back porch): front porch 5 and 263 lines for the first
+/// four; 3 and 313, and 4 and 314, for the others (Linux `4dce97c6c265`,
+/// `drivers/gpu/drm/drm_edid.c` `cea_mode_alternate_timings`; Xilinx lists the same).
+/// - `AnyFrontPorch`: the table's row and every variant (Linux).
+/// - `LongestFrontPorch`: the longest only, 5/263 and 4/314 (the Tegra kernel
+///   `ea4853708c52`, `drivers/video/fbdev/core/modedb.c`, compared exactly).
+/// - `NvidiaRows`: NVIDIA's own rows, which keep one variant of each (open-gpu-kernel-modules
+///   `a4b95f6a2db0`, `src/common/modeset/timing/nvt_edidext_861.c:64`–`:84`): VICs 8 and 9 at
+///   front porch 4 and 263 lines (the extra line in the back porch, a row no other source
+///   has), 12 and 13 at 5 and 263, and 23, 24, 27 and 28 at 2 and 312.
+fn vertical_rows(n: u8, rule: VerticalVariants) -> Option<&'static [(u16, u16)]> {
+    match (n, rule) {
+        (8 | 9 | 12 | 13, VerticalVariants::AnyFrontPorch) => Some(&[(4, 22), (5, 23)]),
+        (8 | 9 | 12 | 13, VerticalVariants::LongestFrontPorch) => Some(&[(5, 23)]),
+        (8 | 9, VerticalVariants::NvidiaRows) => Some(&[(4, 23)]),
+        (12 | 13, VerticalVariants::NvidiaRows) => Some(&[(5, 23)]),
+        (23 | 24 | 27 | 28, VerticalVariants::AnyFrontPorch) => Some(&[(2, 24), (3, 25), (4, 26)]),
+        (23 | 24 | 27 | 28, VerticalVariants::LongestFrontPorch) => Some(&[(4, 26)]),
+        (23 | 24 | 27 | 28, VerticalVariants::NvidiaRows) => Some(&[(2, 24)]),
+        _ => None,
+    }
+}
+
+/// What the search holds while it tries each VIC.
+struct Search<'a> {
+    mode: &'a VideoMode,
+    options: &'a VicMatchOptions,
+    /// The mode's pixel clock, `None` when it has none (`Some(0)` is none).
+    clock: Option<u32>,
+    /// Whether the mode has borders.
+    bordered: bool,
+}
+
+impl Search<'_> {
+    /// Whether the mode is VIC `n`'s timing as `vic` states it (the table's row, or a
+    /// variant of it): the hit, or `None`.
+    fn try_vic(&self, n: u8, vic: &VideoMode) -> Option<TimingHit> {
+        let Self {
+            mode,
+            options,
+            clock,
+            bordered,
+        } = *self;
+        let tolerance = options.clock_tolerance;
+        let geometry = compare_geometry(mode, vic);
+        let mut differs = geometry.differs;
+        let mut caveats = VicCaveats::empty();
+        if differs.contains(TimingFields::SCAN) {
+            match options.interlace {
+                InterlaceRule::Compare => return None,
+                InterlaceRule::Report => caveats |= VicCaveat::InterlaceDiffers.flag(),
+                InterlaceRule::Ignore => {}
+            }
+            differs.remove(TimingFields::SCAN);
+        }
+        if !differs.is_empty() {
+            return None;
+        }
+        let rates = VicRates::of(vic)?;
+        let (fractional, by_clock) = match_rates(mode, clock, &rates, tolerance)?;
+        match (options.polarity, polarity_differs(mode, vic)) {
+            (PolarityRule::Ignore, _) => {}
+            (_, None) => caveats |= VicCaveat::PolarityUnchecked.flag(),
+            (PolarityRule::Reject, Some(true)) => return None,
+            (PolarityRule::Report, Some(true)) => caveats |= VicCaveat::PolarityDiffers.flag(),
+            (_, Some(false)) => {}
+        }
+        if geometry.total_unchecked {
+            caveats |= VicCaveat::VerticalTotalUnchecked.flag();
+        }
+        if bordered {
+            caveats |= VicCaveat::BordersAsBlanking.flag();
+        }
+        if is_stereo(mode) {
+            caveats |= VicCaveat::StereoIgnored.flag();
+        }
+        if by_clock {
+            let matched = if fractional {
+                rates.fractional_rate()
+            } else {
+                Some(rates.integral_rate())
+            };
+            if let (Some(stated), Some(matched)) = (mode.refresh_rate, matched) {
+                if rate_disagrees(stated, matched) {
+                    caveats |= VicCaveat::RateDisagrees.flag();
+                }
+            }
+        }
+        Some(TimingHit {
+            vic: n,
+            fractional,
+            caveats,
+        })
+    }
+}
+
 /// Looks for the lowest VIC whose timing is the mode's, under the options.
 ///
 /// The steps, in order, and the first that decides returns:
@@ -403,63 +508,37 @@ pub(crate) fn find_timing(
         return Err(TimingMiss::NoMatch);
     }
 
+    let ctx = Search {
+        mode,
+        options,
+        clock,
+        bordered,
+    };
     for n in 1..=u8::MAX {
         let Some(vic) = vic_to_mode(n) else {
             continue;
         };
-        let geometry = compare_geometry(mode, &vic);
-        let mut differs = geometry.differs;
-        let mut caveats = VicCaveats::empty();
-        if differs.contains(TimingFields::SCAN) {
-            match options.interlace {
-                InterlaceRule::Compare => continue,
-                InterlaceRule::Report => caveats |= VicCaveat::InterlaceDiffers.flag(),
-                InterlaceRule::Ignore => {}
-            }
-            differs.remove(TimingFields::SCAN);
-        }
-        if !differs.is_empty() {
-            continue;
-        }
-        let Some(rates) = VicRates::of(&vic) else {
-            continue;
-        };
-        let Some((fractional, by_clock)) = match_rates(mode, clock, &rates, tolerance) else {
-            continue;
-        };
-        match (options.polarity, polarity_differs(mode, &vic)) {
-            (PolarityRule::Ignore, _) => {}
-            (_, None) => caveats |= VicCaveat::PolarityUnchecked.flag(),
-            (PolarityRule::Reject, Some(true)) => continue,
-            (PolarityRule::Report, Some(true)) => caveats |= VicCaveat::PolarityDiffers.flag(),
-            (_, Some(false)) => {}
-        }
-        if geometry.total_unchecked {
-            caveats |= VicCaveat::VerticalTotalUnchecked.flag();
-        }
-        if bordered {
-            caveats |= VicCaveat::BordersAsBlanking.flag();
-        }
-        if is_stereo(mode) {
-            caveats |= VicCaveat::StereoIgnored.flag();
-        }
-        if by_clock {
-            let matched = if fractional {
-                rates.fractional_rate()
-            } else {
-                Some(rates.integral_rate())
-            };
-            if let (Some(stated), Some(matched)) = (mode.refresh_rate, matched) {
-                if rate_disagrees(stated, matched) {
-                    caveats |= VicCaveat::RateDisagrees.flag();
+        let table_row = (vic.v_front_porch, vic.v_blank);
+        let rows = vertical_rows(n, options.vertical_variants);
+        for row in rows
+            .unwrap_or(&[])
+            .iter()
+            .map(|&(front, blank)| (front, Some(blank)))
+        {
+            let mut candidate = vic.clone();
+            (candidate.v_front_porch, candidate.v_blank) = row;
+            if let Some(mut hit) = ctx.try_vic(n, &candidate) {
+                if row != table_row {
+                    hit.caveats |= VicCaveat::VerticalVariant.flag();
                 }
+                return Ok(hit);
             }
         }
-        return Ok(TimingHit {
-            vic: n,
-            fractional,
-            caveats,
-        });
+        if rows.is_none() {
+            if let Some(hit) = ctx.try_vic(n, &vic) {
+                return Ok(hit);
+            }
+        }
     }
     Err(TimingMiss::NoMatch)
 }
@@ -973,5 +1052,83 @@ mod tests {
         assert!(!hit.caveats.has(VicCaveat::RateDisagrees));
         mode.refresh_rate = Some(RefreshRate::integral(59));
         assert_eq!(find_timing(&mode, &rounded), Err(TimingMiss::NoMatch));
+    }
+
+    use crate::cea861::vic_options::VerticalVariants;
+
+    /// VIC `n`'s mode with its vertical front porch and blanking replaced.
+    fn row(n: u8, front: u16, blank: u16) -> VideoMode {
+        let mut mode = vic(n);
+        mode.v_front_porch = front;
+        mode.v_blank = Some(blank);
+        mode
+    }
+
+    fn with_variants(rule: VerticalVariants) -> VicMatchOptions {
+        VicMatchOptions::new().with_vertical_variants(rule)
+    }
+
+    /// What `find_timing` says of `mode` under `rule`: the VIC and whether the match is
+    /// through a variant row, or `None` for no match.
+    fn via(mode: &VideoMode, rule: VerticalVariants) -> Option<(u8, bool)> {
+        let hit = find_timing(mode, &with_variants(rule)).ok()?;
+        Some((hit.vic, hit.caveats.has(VicCaveat::VerticalVariant)))
+    }
+
+    #[test]
+    fn the_240_line_vics_accept_the_rows_each_rule_names() {
+        use VerticalVariants::{AnyFrontPorch, LongestFrontPorch, NvidiaRows};
+        // Front porch / total lines: 4/262 is the table's, 5/263 a variant (Linux, Xilinx,
+        // fbdev, Amlogic), 4/263 NVIDIA's row for VICs 8 and 9 alone.
+        let (table, variant, nvidia) = (row(8, 4, 22), row(8, 5, 23), row(8, 4, 23));
+        assert_eq!(via(&table, AnyFrontPorch), Some((8, false)));
+        assert_eq!(via(&variant, AnyFrontPorch), Some((8, true)));
+        assert_eq!(via(&nvidia, AnyFrontPorch), None, "NVIDIA's row is its own");
+        assert_eq!(via(&table, LongestFrontPorch), None);
+        assert_eq!(via(&variant, LongestFrontPorch), Some((8, true)));
+        assert_eq!(via(&table, NvidiaRows), None);
+        assert_eq!(via(&nvidia, NvidiaRows), Some((8, true)));
+        assert_eq!(via(&variant, NvidiaRows), None);
+        // VICs 12 and 13 (2880 wide) are NVIDIA's 5/263, the variant row.
+        let wide = row(12, 5, 23);
+        assert_eq!(via(&wide, NvidiaRows), Some((12, true)));
+        assert_eq!(via(&row(12, 4, 23), NvidiaRows), None);
+        assert_eq!(via(&row(13, 4, 22), AnyFrontPorch), Some((12, false)));
+        // A longer front porch with the back porch cut short is no variant of any source.
+        assert_eq!(via(&row(8, 5, 22), AnyFrontPorch), None);
+    }
+
+    #[test]
+    fn the_288_line_vics_accept_the_rows_each_rule_names() {
+        use VerticalVariants::{AnyFrontPorch, LongestFrontPorch, NvidiaRows};
+        // 2/312 is the table's, 3/313 and 4/314 are variants (Linux, Xilinx; fbdev's is 4/314).
+        let (table, middle, longest) = (row(23, 2, 24), row(23, 3, 25), row(23, 4, 26));
+        assert_eq!(via(&table, AnyFrontPorch), Some((23, false)));
+        assert_eq!(via(&middle, AnyFrontPorch), Some((23, true)));
+        assert_eq!(via(&longest, AnyFrontPorch), Some((23, true)));
+        assert_eq!(via(&table, LongestFrontPorch), None);
+        assert_eq!(via(&middle, LongestFrontPorch), None);
+        assert_eq!(via(&longest, LongestFrontPorch), Some((23, true)));
+        // NVIDIA keeps the table's row for these VICs.
+        assert_eq!(via(&table, NvidiaRows), Some((23, false)));
+        assert_eq!(via(&middle, NvidiaRows), None);
+        assert_eq!(via(&longest, NvidiaRows), None);
+        // The 2880-wide VICs 27 and 28 follow the same rows, and the pair gives the lower VIC.
+        assert_eq!(via(&row(28, 4, 26), AnyFrontPorch), Some((27, true)));
+        assert_eq!(via(&row(24, 3, 25), AnyFrontPorch), Some((23, true)));
+        // 5/315 is no row.
+        assert_eq!(via(&row(23, 5, 27), AnyFrontPorch), None);
+    }
+
+    #[test]
+    fn a_vic_with_one_vertical_timing_has_no_variants() {
+        for rule in [
+            VerticalVariants::AnyFrontPorch,
+            VerticalVariants::LongestFrontPorch,
+            VerticalVariants::NvidiaRows,
+        ] {
+            assert_eq!(via(&vic(16), rule), Some((16, false)), "{rule:?}");
+            assert_eq!(via(&row(16, 5, 46), rule), None, "{rule:?}");
+        }
     }
 }
