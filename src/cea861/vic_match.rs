@@ -17,7 +17,8 @@
 
 use crate::cea861::vic_lookup::{VicCaveat, VicCaveats, VicMissing};
 use crate::cea861::vic_options::{
-    BorderRule, InterlaceRule, PolarityRule, VerticalVariants, VicMatchOptions,
+    BorderRule, InterlaceRule, PolarityRule, RepetitionRule, VerticalVariants, Vic1Fallback,
+    VicMatchOptions,
 };
 use crate::cea861::vic_to_mode;
 use crate::cea861::vic_tolerance::ClockTolerance;
@@ -400,6 +401,60 @@ fn vertical_rows(n: u8, rule: VerticalVariants) -> Option<&'static [(u16, u16)]>
     }
 }
 
+/// The width of the unrepeated form of a pixel-repeated VIC: every one of them repeats the
+/// 720-wide standard-definition format, the table's 1440 wide twice and its 2880 wide four
+/// times (Linux's table holds them at 720 wide with a double-clock flag, `drm_edid.c:842`).
+const UNREPEATED_WIDTH: u16 = 720;
+
+/// The unrepeated form of a pixel-repeated VIC, if `width` is the unrepeated width, or `None`.
+///
+/// A VIC the table holds at 1440 or 2880 wide is a pixel-repeated format: the same picture
+/// with each pixel sent two or four times. Its unrepeated form is the VIC's timing with the
+/// width and every horizontal quantity (front porch, sync width, blanking) and the pixel
+/// clock divided by a whole factor `f`, 2 or 4 (VIC 6's 720 at 13.5 MHz), the vertical
+/// timing, scan and rate unchanged. `None` when `width` is not 720, the VIC is not repeated,
+/// or a horizontal quantity does not divide. A form at another width (a 2880-wide VIC halved
+/// to 1440) is not an unrepeated form: it would equal a 1440-wide VIC's own timing.
+fn unrepeated_form(vic: &VideoMode, width: u16) -> Option<VideoMode> {
+    if (vic.width != 1440 && vic.width != 2880) || width != UNREPEATED_WIDTH {
+        return None;
+    }
+    let factor = vic.width / width;
+    let (front, sync, blank) = (vic.h_front_porch, vic.h_sync_width, vic.h_blank?);
+    if front % factor != 0 || sync % factor != 0 || blank % factor != 0 {
+        return None;
+    }
+    let clock = vic.pixel_clock_khz?;
+    let factor32 = u32::from(factor);
+    let mut form = vic.clone();
+    form.width = width;
+    form.h_front_porch = front / factor;
+    form.h_sync_width = sync / factor;
+    form.h_blank = Some(blank / factor);
+    // Rounded to the nearest kHz, halves up.
+    form.pixel_clock_khz = Some((clock + factor32 / 2) / factor32);
+    Some(form)
+}
+
+/// `Vic1Fallback::AnyRoundedRate60`, NVIDIA's behaviour: any 640×480 progressive timing whose
+/// rate rounds to 60 Hz is VIC 1, whatever its porches (open-gpu-kernel-modules
+/// `a4b95f6a2db0`, `src/common/modeset/timing/nvt_edidext_861.c:2348`–`:2355`). The match
+/// carries `Vic1Fallback`.
+fn vic_1_fallback(mode: &VideoMode) -> Option<TimingHit> {
+    if mode.width != 640 || mode.height != 480 || mode.scan != Scan::Progressive {
+        return None;
+    }
+    let stated = mode.refresh_rate?;
+    let rates = VicRates::of(&vic_to_mode(1)?)?;
+    // The rate rounds to 60; which of VIC 1's two rates it is nearer says `fractional`.
+    let fractional = match_rounded_rate(stated, &rates)?;
+    Some(TimingHit {
+        vic: 1,
+        fractional,
+        caveats: VicCaveat::Vic1Fallback.flag(),
+    })
+}
+
 /// What the search holds while it tries each VIC.
 struct Search<'a> {
     mode: &'a VideoMode,
@@ -411,6 +466,24 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
+    /// Whether the mode is VIC `n`'s timing in any vertical row the options accept for it:
+    /// the hit, with `VerticalVariant` when the row is not the table's.
+    fn try_rows(&self, n: u8, vic: &VideoMode) -> Option<TimingHit> {
+        let Some(rows) = vertical_rows(n, self.options.vertical_variants) else {
+            return self.try_vic(n, vic);
+        };
+        let table_row = (vic.v_front_porch, vic.v_blank);
+        rows.iter().find_map(|&(front, blank)| {
+            let mut candidate = vic.clone();
+            (candidate.v_front_porch, candidate.v_blank) = (front, Some(blank));
+            let mut hit = self.try_vic(n, &candidate)?;
+            if (front, Some(blank)) != table_row {
+                hit.caveats |= VicCaveat::VerticalVariant.flag();
+            }
+            Some(hit)
+        })
+    }
+
     /// Whether the mode is VIC `n`'s timing as `vic` states it (the table's row, or a
     /// variant of it): the hit, or `None`.
     fn try_vic(&self, n: u8, vic: &VideoMode) -> Option<TimingHit> {
@@ -515,29 +588,30 @@ pub(crate) fn find_timing(
         bordered,
     };
     for n in 1..=u8::MAX {
-        let Some(vic) = vic_to_mode(n) else {
-            continue;
-        };
-        let table_row = (vic.v_front_porch, vic.v_blank);
-        let rows = vertical_rows(n, options.vertical_variants);
-        for row in rows
-            .unwrap_or(&[])
-            .iter()
-            .map(|&(front, blank)| (front, Some(blank)))
-        {
-            let mut candidate = vic.clone();
-            (candidate.v_front_porch, candidate.v_blank) = row;
-            if let Some(mut hit) = ctx.try_vic(n, &candidate) {
-                if row != table_row {
-                    hit.caveats |= VicCaveat::VerticalVariant.flag();
-                }
+        if let Some(vic) = vic_to_mode(n) {
+            if let Some(hit) = ctx.try_rows(n, &vic) {
                 return Ok(hit);
             }
         }
-        if rows.is_none() {
-            if let Some(hit) = ctx.try_vic(n, &vic) {
+    }
+    // No VIC has the timing at full width: the unrepeated form of a pixel-repeated VIC.
+    if options.repetition == RepetitionRule::Implied {
+        for n in 1..=u8::MAX {
+            let Some(vic) = vic_to_mode(n) else {
+                continue;
+            };
+            let Some(unrepeated) = unrepeated_form(&vic, mode.width) else {
+                continue;
+            };
+            if let Some(mut hit) = ctx.try_rows(n, &unrepeated) {
+                hit.caveats |= VicCaveat::PixelRepetitionImplied.flag();
                 return Ok(hit);
             }
+        }
+    }
+    if options.vic_1_fallback == Vic1Fallback::AnyRoundedRate60 {
+        if let Some(hit) = vic_1_fallback(mode) {
+            return Ok(hit);
         }
     }
     Err(TimingMiss::NoMatch)
@@ -1130,5 +1204,118 @@ mod tests {
             assert_eq!(via(&vic(16), rule), Some((16, false)), "{rule:?}");
             assert_eq!(via(&row(16, 5, 46), rule), None, "{rule:?}");
         }
+    }
+
+    use crate::cea861::vic_options::{RepetitionRule, Vic1Fallback};
+
+    /// `base`'s horizontal timing replaced: width, front porch, sync width, blanking, clock.
+    fn horizontal(base: u8, width: u16, front: u16, sync: u16, blank: u16, khz: u32) -> VideoMode {
+        let mut mode = vic(base);
+        mode.width = width;
+        mode.h_front_porch = front;
+        mode.h_sync_width = sync;
+        mode.h_blank = Some(blank);
+        mode.pixel_clock_khz = Some(khz);
+        mode
+    }
+
+    #[test]
+    fn the_unrepeated_form_of_a_repeated_vic_matches_it_with_a_caveat() {
+        // VIC 6 is 1440×480i with front porch 38, sync 124, blanking 276 at 27 MHz; halved:
+        // 720 wide, 19, 62, 138 at 13.5 MHz.
+        let form = horizontal(6, 720, 19, 62, 138, 13_500);
+        let hit = found(&form);
+        assert_eq!(hit.vic, 6);
+        assert!(hit.caveats.has(VicCaveat::PixelRepetitionImplied));
+        // VIC 21 (1440×576i: 24, 126, 288 at 27 MHz) halved: 12, 63, 144 at 13.5 MHz.
+        let pal = horizontal(21, 720, 12, 63, 144, 13_500);
+        let hit = found(&pal);
+        assert_eq!(hit.vic, 21);
+        assert!(hit.caveats.has(VicCaveat::PixelRepetitionImplied));
+        // VIC 10 (2880 wide) quartered is the same form as VIC 6's: the lower VIC.
+        let quartered = horizontal(10, 720, 19, 62, 138, 13_500);
+        assert_eq!(found(&quartered).vic, 6);
+        // VIC 35 (2880×480p: 64, 248, 552 at 108 MHz) quartered is VIC 2's own timing at
+        // full width: found there, with no caveat.
+        let progressive = horizontal(35, 720, 16, 62, 138, 27_000);
+        let hit = found(&progressive);
+        assert_eq!(hit.vic, 2);
+        assert!(hit.caveats.is_empty());
+    }
+
+    #[test]
+    fn the_unrepeated_form_needs_every_quantity_to_divide_and_the_clock_to_match() {
+        // The width divides but the clock does not.
+        assert_eq!(
+            find_timing(
+                &horizontal(6, 720, 19, 62, 138, 20_000),
+                &VicMatchOptions::new()
+            ),
+            Err(TimingMiss::NoMatch)
+        );
+        // The width and clock divide but a porch is not half of the VIC's.
+        assert_eq!(
+            find_timing(
+                &horizontal(6, 720, 20, 62, 138, 13_500),
+                &VicMatchOptions::new()
+            ),
+            Err(TimingMiss::NoMatch)
+        );
+        // A VIC that is not repeated has no unrepeated form; nor has a width other than 720:
+        // a quarter of 1440, a width that divides it, or a 2880-wide VIC halved (which is a
+        // 1440-wide VIC's own timing).
+        assert!(unrepeated_form(&vic(16), 720).is_none());
+        assert!(unrepeated_form(&vic(6), 360).is_none());
+        assert!(unrepeated_form(&vic(6), 480).is_none());
+        assert!(unrepeated_form(&vic(6), 0).is_none());
+        assert!(unrepeated_form(&vic(6), 1440).is_none());
+        assert!(unrepeated_form(&vic(10), 1440).is_none());
+        // 720 is the form, for a VIC whose horizontal quantities all divide.
+        assert!(unrepeated_form(&vic(6), 720).is_some());
+        assert!(unrepeated_form(&vic(10), 720).is_some());
+    }
+
+    #[test]
+    fn rejecting_repetition_matches_at_full_width_only() {
+        let reject = VicMatchOptions::new().with_repetition(RepetitionRule::Reject);
+        let form = horizontal(6, 720, 19, 62, 138, 13_500);
+        assert_eq!(find_timing(&form, &reject), Err(TimingMiss::NoMatch));
+        let full = find_timing(&vic(6), &reject).unwrap();
+        assert_eq!(full.vic, 6);
+        assert!(full.caveats.is_empty());
+    }
+
+    #[test]
+    fn the_vic_1_fallback_takes_any_640x480_progressive_timing_at_a_rounded_60() {
+        let mut odd = vic(1);
+        odd.h_front_porch = 8;
+        odd.pixel_clock_khz = Some(25_200);
+        // The timing is nobody's by default.
+        assert_eq!(
+            find_timing(&odd, &VicMatchOptions::new()),
+            Err(TimingMiss::NoMatch)
+        );
+        let any = VicMatchOptions::new().with_vic_1_fallback(Vic1Fallback::AnyRoundedRate60);
+        let hit = find_timing(&odd, &any).unwrap();
+        assert_eq!(hit.vic, 1);
+        assert!(hit.caveats.has(VicCaveat::Vic1Fallback));
+        assert!(!hit.fractional);
+        // 59.94 Hz rounds to 60 and is nearer VIC 1's fractional rate.
+        odd.refresh_rate = Some(RefreshRate::fractional(60_000, 1001));
+        assert!(find_timing(&odd, &any).unwrap().fractional);
+        // 59 Hz, interlaced and another height are not VIC 1.
+        let mut slow = odd.clone();
+        slow.refresh_rate = Some(RefreshRate::integral(59));
+        assert_eq!(find_timing(&slow, &any), Err(TimingMiss::NoMatch));
+        let mut interlaced = odd.clone();
+        interlaced.scan = Scan::Interlaced(crate::FieldRule::SecondFieldLonger);
+        assert_eq!(find_timing(&interlaced, &any), Err(TimingMiss::NoMatch));
+        let mut tall = odd.clone();
+        tall.height = 481;
+        assert_eq!(find_timing(&tall, &any), Err(TimingMiss::NoMatch));
+        // VIC 1's own timing is a match with no caveat under either setting.
+        let own = find_timing(&vic(1), &any).unwrap();
+        assert_eq!(own.vic, 1);
+        assert!(own.caveats.is_empty());
     }
 }

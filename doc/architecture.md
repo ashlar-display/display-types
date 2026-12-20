@@ -505,17 +505,20 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
   VIC's timing with the width and every horizontal quantity (porches, sync, blanking) and the
   pixel clock divided by a whole factor `f` (2 for VIC 6's 720 at 13.5 MHz, 4 for a 2880-wide
   VIC's 720), the vertical timing, scan and rate unchanged. A mode that matches no VIC at
-  full width, and whose width divides a repeated VIC's by a whole `f` with every one of those
-  quantities equal to the VIC's divided by `f` (the clock under `clock_tolerance`), is that
-  VIC, with the caveat `PixelRepetitionImplied`. The match says the format, not what is sent:
-  the factor is the VIC's width over the mode's, and the repetition the link needs is the
-  InfoFrame builder's (above). No source matches the unrepeated form from a descriptor:
+  full width, and is 720 wide (the width every repeated VIC repeats, so `f` is 2 for a
+  1440-wide VIC and 4 for a 2880-wide one) with every one of those quantities equal to the
+  VIC's divided by `f` (the clock under `clock_tolerance`), is that VIC, with the caveat
+  `PixelRepetitionImplied`. Another width is not an unrepeated form: a 2880-wide VIC halved to
+  1440 would equal a 1440-wide VIC's own timing, and claim it when a setting had refused it.
+  The match says the format, not what is sent: the factor is the VIC's width over 720, and
+  the repetition the link needs is the InfoFrame builder's (above). No source matches the unrepeated form from a descriptor:
   NVIDIA, Tegra and Qualcomm hold these VICs at full width [2][3][4], and Linux holds them at
   720 with `DBLCLK`, a flag no descriptor sets [1]. So the behaviour is chosen, recorded as
   chosen, with every source's as the setting: `repetition` is `Implied` (the default) or
   `Reject`, the match at full width only. Tests: VIC 6's timing at 720 wide and 13.5 MHz gives
-  VIC 6 with the caveat; a 2880-wide VIC's form at 720 wide gives that VIC; a width that
-  divides but a clock that does not gives `NotACtaTiming` with a `NearMiss`; under `Reject`
+  VIC 6 with the caveat; a 2880-wide VIC's form at 720 wide gives the lowest VIC with that
+  form (VIC 10's gives VIC 6's); a 720-wide mode whose clock does not match gives
+  `NotACtaTiming` with a `NearMiss`; under `Reject`
   the first gives `NotACtaTiming` with VIC 6 nearest, differing in `WIDTH` and `PIXEL_CLOCK`.
 - **Stereo.** A mode is a stereo timing when `stereo` is not `StereoMode::None` or
   `type_ix_stereo` is `Stereo` (`MonoOrStereoByUser` can be used as mono, `Mono` and
