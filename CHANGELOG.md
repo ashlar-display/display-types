@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   found to differ (thirteen so far), and the `Copy` set that carries them, with
   `iter_caveats`. Gate on a caveat by name, never on the set being empty: a later version
   may raise a new one.
+- `cea861::{VerticalVariants, BorderRule, InterlaceRule, PolarityRule, SourceVicRule,
+  HdmiVic4Rates, HdmiVic2Rates, Vic1Fallback, RepetitionRule, AspectRule}`: the settings of
+  the mode-to-VIC lookup, each a place where the public implementations differ, with the
+  default most of them share (or a chosen one) and every other behaviour as a value.
 
 ### Internal
 
