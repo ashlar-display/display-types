@@ -419,6 +419,34 @@ impl TimingFields {
     }
 }
 
+impl core::fmt::Display for TimingFields {
+    /// The names of the fields in the set, lower case with spaces, in flag order and
+    /// separated by commas (`width, height, h front porch`); `none` for the empty set.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        if self.is_empty() {
+            return f.write_str("none");
+        }
+        let mut first = true;
+        for (name, _) in self.iter_names() {
+            if !first {
+                f.write_str(", ")?;
+            }
+            first = false;
+            for c in name.chars() {
+                core::fmt::Write::write_char(
+                    f,
+                    if c == '_' {
+                        ' '
+                    } else {
+                        c.to_ascii_lowercase()
+                    },
+                )?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// One mode when the timings are the same: the default rule, chosen as the least judgement.
 ///
 /// **Two declarations with a timing** (a pixel clock) are one mode when every field that

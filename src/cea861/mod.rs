@@ -76,7 +76,7 @@ pub use vesa_dddb::VesaDisplayDeviceBlock;
 pub use vesa_transfer::DtcPointEncoding;
 #[cfg(any(feature = "alloc", feature = "std"))]
 pub use vesa_transfer::VesaTransferCharacteristic;
-pub use vic_lookup::{VicCaveat, VicCaveats};
+pub use vic_lookup::{NearMiss, NoVic, VicCaveat, VicCaveats, VicMissing};
 pub use vic_options::{
     AspectRule, BorderRule, HdmiVic2Rates, HdmiVic4Rates, InterlaceRule, PolarityRule,
     RepetitionRule, SourceVicRule, VerticalVariants, Vic1Fallback, VicMatchOptions,

@@ -33,6 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cea861::VicMatchOptions`: all the lookup's settings in one `Copy` struct. `new()` gives
   the defaults and `with_*` changes one setting; both are `const fn`, so a caller can keep its
   settings in a `static`.
+- `cea861::NoVic`, `NearMiss` and `VicMissing`: why a mode has no VIC (its timing is no
+  VIC's, with the nearest VIC and the fields that differ; it lacks what a match needs; it
+  carries a VIC its timing disagrees with; or its aspect fits neither member under
+  `AspectRule::Strict`). `NoVic` implements `Display` and `core::error::Error`, and
+  `TimingFields` gains a `Display` that names its fields.
 
 ### Internal
 

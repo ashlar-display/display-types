@@ -1,9 +1,11 @@
 //! The lookup from a mode to the VIC that carries its timing: the types of its answer.
 //!
-//! This holds the caveats a match carries; the match, the miss and the lookup itself are
-//! beside it as they are written.
+//! This holds the caveats a match carries and the ways a lookup can fail; the match and the
+//! lookup itself are beside it as they are written.
 
 use core::fmt;
+
+use crate::TimingFields;
 
 /// One thing a match could not check, or found to differ, that its caller may want to know.
 ///
@@ -112,6 +114,116 @@ impl fmt::Display for VicCaveat {
     }
 }
 
+/// What a mode lacked that a match needs. See [`NoVic::Undetermined`].
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum VicMissing {
+    /// No blanking and no carried VIC.
+    DetailedTiming,
+    /// Blanking or sync without all the porches and sync widths, and no carried VIC.
+    Porches,
+    /// No pixel clock and no refresh rate.
+    ClockAndRate,
+    /// A check that reads the rate has none: `ClockTolerance::RoundedRate`, or the reduced
+    /// check of a carried VIC.
+    RefreshRate,
+    /// An interlace reading its decoder assumed, so the frame total is not known.
+    InterlaceReading,
+}
+
+impl fmt::Display for VicMissing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::DetailedTiming => "a detailed timing (blanking) or a carried VIC",
+            Self::Porches => "every porch and sync width",
+            Self::ClockAndRate => "a pixel clock or a refresh rate",
+            Self::RefreshRate => "a refresh rate",
+            Self::InterlaceReading => "a settled interlace reading",
+        })
+    }
+}
+
+/// The VIC a mode came nearest to, and the compared fields in which it differs.
+///
+/// The nearest VIC is the one with the fewest differing fields, the lowest VIC on a tie
+/// (a pair shares its timing, so the lower member).
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct NearMiss {
+    /// The nearest VIC.
+    pub vic: u8,
+    /// The compared fields in which the mode differs from it.
+    pub differs: TimingFields,
+}
+
+impl NearMiss {
+    /// A near miss at `vic`, differing in `differs`.
+    pub const fn new(vic: u8, differs: TimingFields) -> Self {
+        Self { vic, differs }
+    }
+}
+
+/// Why a mode has no VIC.
+///
+/// Distinct variants because the caller does different things: an unusable mode is repaired
+/// or dropped, a timing that is nobody's is sent as VIC 0, a carried VIC that disagrees with
+/// the timing is a sink or decoder fault to report.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NoVic {
+    /// The timing is no VIC's. `nearest` says how near it came.
+    NotACtaTiming {
+        /// The VIC that differs in the fewest compared fields, and those fields.
+        nearest: NearMiss,
+    },
+    /// The mode lacks what a match needs.
+    Undetermined {
+        /// What is lacking.
+        missing: VicMissing,
+    },
+    /// The mode says it is VIC `vic` (or that VIC's HDMI_VIC), and its timing is no VIC's;
+    /// without a detailed timing, its width, height, scan or rate differ from `vic`'s.
+    SourceVicMismatch {
+        /// The VIC the mode carries.
+        vic: u8,
+        /// The fields in which the mode differs from that VIC.
+        differs: TimingFields,
+    },
+    /// The timing is VIC `vic`'s, and the mode's `picture_aspect` is neither its nor its
+    /// pair's, under `AspectRule::Strict`.
+    AspectMismatch {
+        /// The VIC whose timing the mode has.
+        vic: u8,
+    },
+}
+
+impl fmt::Display for NoVic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotACtaTiming { nearest } => write!(
+                f,
+                "the timing is no VIC's (nearest: VIC {}, differing in {})",
+                nearest.vic, nearest.differs
+            ),
+            Self::Undetermined { missing } => {
+                write!(f, "the mode lacks what a VIC match needs: {missing}")
+            }
+            Self::SourceVicMismatch { vic, differs } => {
+                write!(f, "the mode says it is VIC {vic}, but differs in {differs}")
+            }
+            Self::AspectMismatch { vic } => write!(
+                f,
+                "the timing is VIC {vic}'s, but the stated aspect is neither its nor its pair's"
+            ),
+        }
+    }
+}
+
+impl core::error::Error for NoVic {}
+
 bitflags::bitflags! {
     /// The caveats a match carries: a set of [`VicCaveat`]s, `Copy` and without allocation.
     ///
@@ -203,5 +315,48 @@ mod tests {
         );
         assert_eq!(VicCaveats::empty().iter_caveats().count(), 0);
         assert_eq!(VicCaveats::default(), VicCaveats::empty());
+    }
+
+    #[test]
+    fn timing_fields_display_lists_the_names_in_flag_order() {
+        assert_eq!(std::format!("{}", TimingFields::empty()), "none");
+        assert_eq!(std::format!("{}", TimingFields::WIDTH), "width");
+        let set = TimingFields::V_FRONT_PORCH | TimingFields::WIDTH | TimingFields::H_BLANK;
+        assert_eq!(std::format!("{set}"), "width, v front porch, h blank");
+    }
+
+    #[test]
+    fn a_miss_says_its_nearest_vic_and_the_fields() {
+        let miss = NoVic::NotACtaTiming {
+            nearest: NearMiss::new(16, TimingFields::V_FRONT_PORCH | TimingFields::V_BLANK),
+        };
+        assert_eq!(
+            std::format!("{miss}"),
+            "the timing is no VIC's (nearest: VIC 16, differing in v front porch, v blank)"
+        );
+    }
+
+    #[test]
+    fn each_no_vic_has_its_own_message() {
+        let all = [
+            NoVic::Undetermined {
+                missing: VicMissing::ClockAndRate,
+            },
+            NoVic::SourceVicMismatch {
+                vic: 4,
+                differs: TimingFields::WIDTH | TimingFields::HEIGHT,
+            },
+            NoVic::AspectMismatch { vic: 16 },
+        ];
+        let messages: std::vec::Vec<_> = all.iter().map(|e| std::format!("{e}")).collect();
+        assert_eq!(
+            messages,
+            [
+                "the mode lacks what a VIC match needs: a pixel clock or a refresh rate",
+                "the mode says it is VIC 4, but differs in width, height",
+                "the timing is VIC 16's, but the stated aspect is neither its nor its pair's",
+            ]
+        );
+        let _: &dyn core::error::Error = &all[0];
     }
 }
