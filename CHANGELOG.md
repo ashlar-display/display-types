@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `PictureAspect` (the eight ratios a DisplayID timing can declare) and
+  `VideoMode::picture_aspect`, with `with_picture_aspect`: the picture aspect a source
+  declares for a format, which tells VIC 2 from VIC 3. `vic_to_mode` fills it for every VIC
+  (the aspect Linux's, libdisplay-info's and NVIDIA's tables all state); `None` in a mode
+  nothing declared one for. `ExactTiming` does not compare it.
+
 ### Internal
 
 - Release Tag and Publish use the shared workflows: publish runs `ci.yml` itself on the
