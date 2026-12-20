@@ -402,6 +402,7 @@ follows `aspect_rule`.
 | `AspectDiffers` | the returned VIC's own aspect is not the one stated (the chosen aspect, else `picture_aspect`), or the carried VIC's aspect contradicts it |
 | `Vic1Fallback` | VIC 1 returned by `Vic1Fallback::AnyRoundedRate60` for a timing that is not VIC 1's |
 | `StereoIgnored` | the mode is a stereo timing (`stereo` set, or `type_ix_stereo` `Stereo`) and was matched as a 2D timing |
+| `RateDisagrees` | the match is by the clock and the mode's stated `refresh_rate` is more than 0.5% from the rate matched; the clock decided |
 | `PixelRepetitionImplied` | the mode is the unrepeated form of a pixel-repeated VIC, under `RepetitionRule::Implied` |
 | `VerticalTotalUnchecked` | the frame total could not be compared (no `v_blank`, or `FieldRule::Unknown`) |
 | `TimingUnchecked` | only width, height, interlace and rate were compared: a carried VIC with no detailed timing, or `SourceVicRule::Trust`, which compares nothing; `PolarityUnchecked` is not raised with it |
@@ -409,7 +410,7 @@ follows `aspect_rule`.
 | `NoVic` | Meaning |
 |---|---|
 | `NotACtaTiming { nearest }` | The timing is no VIC's; `nearest` is a `NearMiss`, the VIC that differs in the fewest compared fields and those fields (see below) |
-| `Undetermined { missing }` | The mode lacks what a match needs; `missing` is a `VicMissing`: `DetailedTiming` (no blanking and no carried VIC), `Porches` (blanking without porches and no carried VIC), `ClockAndRate` (no clock and no rate), `RefreshRate` (a check that reads the rate has none: `RoundedRate`, or the reduced check of a carried VIC), `InterlaceReading` (a reading its decoder assumed) |
+| `Undetermined { missing }` | The mode lacks what a match needs; `missing` is a `VicMissing`: `DetailedTiming` (no blanking and no carried VIC), `Porches` (blanking or sync without all the porches and sync widths, and no carried VIC), `ClockAndRate` (no clock and no rate), `RefreshRate` (a check that reads the rate has none: `RoundedRate`, or the reduced check of a carried VIC), `InterlaceReading` (a reading its decoder assumed) |
 | `SourceVicMismatch { vic, differs }` | The mode says it is VIC `vic` (or that VIC's HDMI_VIC), and its timing is no VIC's; without detailed timing, its width, height, scan or rate differ from `vic`'s; `differs` is the `TimingFields` set in which it differs |
 | `AspectMismatch { vic }` | The timing is VIC `vic`'s, and the mode's `picture_aspect` is neither its nor its pair's, under `AspectRule::Strict` |
 
@@ -452,7 +453,7 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
    returns the VIC with `TimingUnchecked`; disagreement returns
    `SourceVicMismatch { vic, differs }`
    (chosen: with no timing there is no other VIC's to find). A mode that carries no VIC is
-   `Undetermined`: `Porches` if it has blanking, `DetailedTiming` if not.
+   `Undetermined`: `Porches` if it has any blanking or sync, `DetailedTiming` if not.
 4. **Detailed timing.** The rate is compared by the clock when the mode has a
    `pixel_clock_khz` (the `clock_tolerance` setting), otherwise by `refresh_rate`; with
    neither, `Undetermined { missing: ClockAndRate }`. Then the timing is compared and the
@@ -479,10 +480,15 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
   have no such mode, and NVIDIA compares nothing). The source
   identifies the VIC, not the sink's list: a parser may have dropped the other member of a
   pair as a duplicate, so the InfoFrame builder checks the sink's list.
-- **Detailed timing** means the porches were decoded (`h_blank` with a non-zero horizontal
-  front porch and sync width). A mode without it and without a carried VIC is
-  `Undetermined`, with blanking but no porches too; a carried VIC takes the reduced check
-  (step 3).
+- **Detailed timing** means the porches and sync were decoded: `h_blank` and `v_blank` give
+  the blanking, and `h_sync_width` and `v_sync_width` are both non-zero (the porches are
+  compared as they stand, so a front porch of 0, which no VIC has, is a timing that matches
+  none). `VideoMode` reads 0 for a field it did not decode, and a signal has no zero-width
+  sync pulse, so a zero sync width marks a mode built without its timing; one built with the
+  horizontal half only, or the vertical half only, is not detailed. A mode without it and
+  without a carried VIC is `Undetermined { missing: Porches }`, and a carried VIC takes the
+  reduced check (step 3). `v_blank` being `None` is not "not detailed": the frame total is
+  then unchecked (`VerticalTotalUnchecked`).
 - **Pixel repetition.** A VIC the table holds at 1440 or 2880 wide is a pixel-repeated
   format: the same picture with each pixel sent two or four times. Its unrepeated form is the
   VIC's timing with the width and every horizontal quantity (porches, sync, blanking) and the
@@ -597,7 +603,13 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
   correction of a DTD's clock while parsing the EDID [1]; NVIDIA compares the rate rounded to
   whole hertz [2]). Without a clock, `refresh_rate` must equal the VIC's integral rate or its
   ×1000/1001 rate exactly, for every VIC whichever clock the table holds; `fractional` says
-  which.
+  which. When the match is by the clock and the mode also states a `refresh_rate`, the clock
+  decides and the stated rate is checked against the rate matched (the integral or the
+  fractional one): if it is more than 0.5% from it, the match carries `RateDisagrees`. The
+  0.5% is a named constant of its own (chosen), not the `clock_tolerance`, so a caller who
+  asks for an exact clock is not warned about a rounded rate (60 stated for a 59.94 Hz
+  clock). Tests: a 1080p60 timing with `refresh_rate` 50 gives VIC 16 with `RateDisagrees`;
+  one with 60 for the fractional clock gives none.
 - **640×480p60 is VIC 1** by the timing match like any VIC, with no special case [1][8]
   (Xilinx's table has VIC 1 for its one 640×480p60 timing). NVIDIA's AVI builder is broader:
   it gives VIC 1 to any 640×480 progressive timing whose rounded rate is 60, whatever its
