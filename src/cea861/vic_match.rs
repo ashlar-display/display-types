@@ -1358,6 +1358,43 @@ mod tests {
     }
 
     #[test]
+    fn the_rate_bound_is_exactly_five_thousand_ppm() {
+        // 0.5% of 60 Hz is 59.7: a hair either side separates 5000 ppm from 4999 and 5001.
+        let sixty = rate(60, 1);
+        assert!(
+            !rate_disagrees(rate(5_970_003, 100_000), sixty),
+            "above the bound"
+        );
+        assert!(
+            rate_disagrees(rate(5_969_999, 100_000), sixty),
+            "below the bound"
+        );
+        assert!(
+            !rate_disagrees(rate(5_970_000, 100_000), sixty),
+            "on the bound"
+        );
+    }
+
+    #[test]
+    fn a_relative_window_includes_its_bound_and_nothing_beyond() {
+        // 1000 ppm of 100 000 kHz is exactly 100 kHz.
+        let tolerance = ClockTolerance::RelativePpm(TolerancePpm::new(1_000).unwrap());
+        assert!(
+            clock_within(100_100, 100_000, tolerance),
+            "on the bound, above"
+        );
+        assert!(
+            clock_within(99_900, 100_000, tolerance),
+            "on the bound, below"
+        );
+        assert!(
+            !clock_within(100_101, 100_000, tolerance),
+            "one past, above"
+        );
+        assert!(!clock_within(99_899, 100_000, tolerance), "one past, below");
+    }
+
+    #[test]
     fn a_stated_rate_disagrees_when_more_than_half_a_percent_from_the_matched_one() {
         let sixty = rate(60, 1);
         let ntsc = rate(60_000, 1001);
