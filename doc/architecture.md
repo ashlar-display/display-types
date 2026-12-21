@@ -340,7 +340,13 @@ sets a picture aspect from them, though libdisplay-info keeps the raw field on t
 both (`from_standard_timing_bits`, where `00` is 16:10 or, before EDID 1.3, 1:1, and
 `from_cvt_code_bits`) and a parser fills `picture_aspect` from them. A standard timing that is
 a DMT entry takes the aspect the bits state as EDID 1.3 and later read them, since the mode is
-the entry's whatever the version. None of this reaches the lookup's pairs: a standard
+the entry's whatever the version. A DisplayID 1.3 Type VI timing's byte 14 is a ratio in
+steps of 3/256 (Table 4-28), which no aspect but 1:1 fills exactly, so
+`from_aspect_multiplier` names an aspect for the floor and the ceiling of its value in steps
+(the eight are at least five steps apart). The tolerance is chosen: only edid-decode reads
+the field, as a ratio for the width of the image's size and not as an aspect, libdisplay-info
+lists Type VI as supported and does not parse it, and the standard does not say how a
+ratio is rounded. None of this reaches the lookup's pairs: a standard
 timing's rate is 60 Hz or more and its height follows from the aspect, and a CVT code's width
 does too, so no member of a repeated-timing pair is one.
 

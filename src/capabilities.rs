@@ -200,6 +200,32 @@ impl PictureAspect {
         }
     }
 
+    /// The aspect a DisplayID Type VI timing's aspect multiplier states, when it is one of
+    /// the eight. The multiplier (byte 14) is a ratio in steps of 3/256, from 0 to 2.99
+    /// (DisplayID 1.3, Table 4-28), so no ratio but 1:1 is exact: a multiplier names an
+    /// aspect when it is the floor or the ceiling of that ratio's value in steps. The eight
+    /// ratios are at least five steps apart, so no multiplier names two. Any other
+    /// multiplier, 0 included, names none.
+    ///
+    /// The tolerance is this crate's: the standard defines the field and says nothing of
+    /// how a ratio is rounded into it, and the survey found no implementation that reads it
+    /// as an aspect.
+    pub const fn from_aspect_multiplier(multiplier: u8) -> Option<Self> {
+        let mut i = 0;
+        while i < Self::ALL.len() {
+            let (w, h) = Self::ALL[i].ratio();
+            // The ratio w/h in steps of 3/256 is w * 256 / (h * 3).
+            let (num, den) = (w as u32 * 256, h as u32 * 3);
+            let (floor, ceil) = (num / den, num.div_ceil(den));
+            let m = multiplier as u32;
+            if m >= floor && m <= ceil {
+                return Some(Self::ALL[i]);
+            }
+            i += 1;
+        }
+        None
+    }
+
     /// The eight aspects, in the order of their DisplayID codes 0 to 7.
     const ALL: [Self; 8] = [
         Self::R1_1,
@@ -1745,6 +1771,44 @@ mod aspect_tests {
             assert_eq!(aspect.ratio(), ratio);
             // A picture of exactly that size reduces back to it.
             assert_eq!(PictureAspect::from_size(ratio.0, ratio.1), Some(aspect));
+        }
+    }
+
+    #[test]
+    fn a_type_vi_aspect_multiplier_names_the_ratio_it_rounds_from() {
+        // Each ratio in steps of 3/256, worked by hand: 1:1 is 85.3, 5:4 is 106.7, 4:3 is
+        // 113.8, 16:10 is 136.5, 15:9 is 142.2, 16:9 is 151.7, 256:135 is 161.8 and 64:27
+        // is 202.3. Both neighbours of each are named, truncated or rounded.
+        let named = [
+            (85, R1_1),
+            (86, R1_1),
+            (106, R5_4),
+            (107, R5_4),
+            (113, R4_3),
+            (114, R4_3),
+            (136, R16_10),
+            (137, R16_10),
+            (142, R15_9),
+            (143, R15_9),
+            (151, R16_9),
+            (152, R16_9),
+            (161, R256_135),
+            (162, R256_135),
+            (202, R64_27),
+            (203, R64_27),
+        ];
+        for (m, aspect) in named {
+            assert_eq!(
+                PictureAspect::from_aspect_multiplier(m),
+                Some(aspect),
+                "{m}"
+            );
+        }
+        // Between ratios, beyond them, and zero.
+        for m in [
+            0, 1, 84, 87, 105, 108, 112, 115, 135, 138, 141, 144, 150, 153, 160, 163, 201, 204, 255,
+        ] {
+            assert_eq!(PictureAspect::from_aspect_multiplier(m), None, "{m}");
         }
     }
 
