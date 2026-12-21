@@ -65,6 +65,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   how near it came. Every place where the public implementations differ is a setting in
   `VicMatchOptions`. The lookup does no I/O and no allocation.
 
+### Changed
+
+- `vic_to_mode` and `hdmi_vic_to_mode` now return a mode with `picture_aspect` set (it was
+  `None` before), so a mode a caller built by hand to compare with `vic_to_mode(n)` through
+  `==` differs; `ExactTiming` does not compare the aspect and is unaffected. `VideoMode`
+  derives `PartialEq` over every field, so compare timing with `ExactTiming` or set the aspect.
+
 ### Internal
 
 - Release Tag and Publish use the shared workflows: publish runs `ci.yml` itself on the
