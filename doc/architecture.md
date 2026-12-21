@@ -260,7 +260,7 @@ with and without `alloc`.
 ## Mode → VIC lookup
 
 `vic_to_mode` turns a VIC into its mode; `mode_to_vic` goes the other way, for code that
-builds InfoFrames from a `ResolvedDisplayConfig`: which VIC, and which HDMI 1.4 HDMI_VIC,
+builds InfoFrames from a `ResolvedDisplayConfig`: which VIC, and which HDMI_VIC,
 carry a given mode. How a mode is taken to be a VIC is behaviour of HDMI sources, so the
 rules come from public source implementations, read at the commits under [Lookup
 sources](#lookup-sources). Where all agree the behaviour is fixed; where a majority agrees it
@@ -282,12 +282,13 @@ table with its own survey. Until it does, this crate's `vic_to_mode` gives the f
 full-clock mode and says nothing about repetition.
 
 **What the move changes in piaf.** `hdmi_vic_to_mode` moves here and gives
-`source: Some(ModeSource::Table(TimingCode::HdmiVic(n)))`. piaf's own function leaves `source`
-`None` and its test pins that, so a DisplayID Type IV or VIII HDMI VIC code now produces a
-mode that compares unequal to the one before (`VideoMode` derives `PartialEq` over every
-field): a change of piaf's output, released in piaf as a minor release with the
-`picture_aspect` it fills, and noted in its CHANGELOG. The sink's own HDMI_VIC list, the
-origin that source exists for, has no producer yet: piaf's HDMI 1.4 VSDB decoder does not
+`source: Some(ModeSource::Table(TimingCode::HdmiVic(n)))`. piaf's own function left `source`
+`None`; piaf's caller, `decode_code`, sets the mode's source to the DisplayID section's
+(which carries the position and the code, from which `ModeSource::hdmi_vic()` reads the
+HDMI_VIC), and still does, so the move changes no output of piaf's `source`; only the
+`picture_aspect` the table gives each HDMI_VIC differs, and piaf's CHANGELOG says so. The
+sink's own HDMI_VIC list, the
+origin that source exists for, has no producer yet: piaf's HDMI VSDB decoder does not
 read it, and until it does, no EDID gives a mode that origin. A setting that depends on the
 list, such as `hdmi_vic_2`'s reading of an HDMI_VIC 2 mode, therefore has no input in a real
 EDID until it does.
