@@ -419,6 +419,34 @@ impl TimingFields {
     }
 }
 
+impl core::fmt::Display for TimingFields {
+    /// The names of the fields in the set, lower case with spaces, in flag order and
+    /// separated by commas (`width, height, h front porch`); `none` for the empty set.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        if self.is_empty() {
+            return f.write_str("none");
+        }
+        let mut first = true;
+        for (name, _) in self.iter_names() {
+            if !first {
+                f.write_str(", ")?;
+            }
+            first = false;
+            for c in name.chars() {
+                core::fmt::Write::write_char(
+                    f,
+                    if c == '_' {
+                        ' '
+                    } else {
+                        c.to_ascii_lowercase()
+                    },
+                )?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// One mode when the timings are the same: the default rule, chosen as the least judgement.
 ///
 /// **Two declarations with a timing** (a pixel clock) are one mode when every field that
@@ -501,6 +529,8 @@ impl ModeMatch for ExactTiming {
             y420: _,
             ntsc_fractional_refresh: _,
             type_ix_stereo,
+            // Not compared: VICs 2 and 3 are one mode, told apart by this field alone.
+            picture_aspect: _,
         } = a;
 
         let mut apart = TimingFields::empty();
@@ -1058,6 +1088,7 @@ mod tests {
         other.ntsc_fractional_refresh = true;
         other.cvt_algorithm = Some(crate::CvtAlgorithm::CvtRb);
         other.source = None;
+        other.picture_aspect = Some(crate::PictureAspect::R64_27);
         assert!(ExactTiming.same(&vic(16), &other));
         // A field one side does not carry is not compared.
         let mut no_blank = vic16_dtd();

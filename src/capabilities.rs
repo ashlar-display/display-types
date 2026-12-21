@@ -96,6 +96,191 @@ pub enum FieldRule {
     Unknown,
 }
 
+/// The picture aspect ratio a source declares for a format: the shape of the picture, not of
+/// the pixel grid. 720×480 is 4:3 as VIC 2 and 16:9 as VIC 3.
+///
+/// The eight ratios a DisplayID timing can declare (DisplayID 2.1a, Table 4-18).
+/// `#[non_exhaustive]`: a later standard may add one.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PictureAspect {
+    /// 1:1.
+    R1_1,
+    /// 5:4.
+    R5_4,
+    /// 4:3.
+    R4_3,
+    /// 15:9.
+    R15_9,
+    /// 16:9.
+    R16_9,
+    /// 16:10.
+    R16_10,
+    /// 64:27.
+    R64_27,
+    /// 256:135.
+    R256_135,
+}
+
+/// The DTD image size codes that state an aspect instead of a size, `(width, height)` in
+/// the descriptor's millimetre fields: 16 and 9 for 16:9, 4 and 3 for 4:3 (VESA E-EDID,
+/// the detailed timing's image size fields).
+const DTD_SIZE_CODE_16_9: (u16, u16) = (16, 9);
+const DTD_SIZE_CODE_4_3: (u16, u16) = (4, 3);
+
+impl PictureAspect {
+    /// The ratio as its name states it: `(width, height)`, so `R16_9` is `(16, 9)`.
+    pub const fn ratio(self) -> (u16, u16) {
+        match self {
+            Self::R1_1 => (1, 1),
+            Self::R5_4 => (5, 4),
+            Self::R4_3 => (4, 3),
+            Self::R15_9 => (15, 9),
+            Self::R16_9 => (16, 9),
+            Self::R16_10 => (16, 10),
+            Self::R64_27 => (64, 27),
+            Self::R256_135 => (256, 135),
+        }
+    }
+
+    /// The aspect a `width` by `height` picture reduces to, if it is one of the eight, or
+    /// `None` for any other shape (720×480 is 3:2) and for a zero side.
+    ///
+    /// This is arithmetic on the sizes, not a declaration: a mode that states no aspect has
+    /// none, whatever its size. A parser calls it where the data says the aspect is calculated
+    /// from the active size.
+    pub const fn from_size(width: u16, height: u16) -> Option<Self> {
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let mut i = 0;
+        while i < Self::ALL.len() {
+            let (w, h) = Self::ALL[i].ratio();
+            // width / height == w / h, without division.
+            if width as u32 * h as u32 == height as u32 * w as u32 {
+                return Some(Self::ALL[i]);
+            }
+            i += 1;
+        }
+        None
+    }
+
+    /// The aspect a Detailed Timing Descriptor declares by its image size, in millimetres:
+    /// 16 × 9 is 16:9 and 4 × 3 is 4:3 (VESA E-EDID, Table 3.21, note 18.2: a display lists
+    /// these for a DTV timing in place of a size), and any other size, including 0 × 0, is
+    /// a size and declares nothing.
+    ///
+    /// A parser applies it to the size bytes of a descriptor; a real 16 mm × 9 mm panel
+    /// reads as 16:9, which is why a parser keeps the millimetre reading a setting.
+    pub const fn from_dtd_image_size(width_mm: u16, height_mm: u16) -> Option<Self> {
+        match (width_mm, height_mm) {
+            DTD_SIZE_CODE_16_9 => Some(Self::R16_9),
+            DTD_SIZE_CODE_4_3 => Some(Self::R4_3),
+            _ => None,
+        }
+    }
+
+    /// The aspect a standard timing's two aspect bits state (bits 7:6 of its second byte):
+    /// `00` is 16:10, or 1:1 when `one_to_one` (EDID before 1.3), `01` is 4:3, `10` is 5:4
+    /// and `11` is 16:9. Only the low two bits of `bits` are read.
+    pub const fn from_standard_timing_bits(bits: u8, one_to_one: bool) -> Self {
+        match bits & 0b11 {
+            0b00 if one_to_one => Self::R1_1,
+            0b00 => Self::R16_10,
+            0b01 => Self::R4_3,
+            0b10 => Self::R5_4,
+            _ => Self::R16_9,
+        }
+    }
+
+    /// The aspect a CVT 3-byte code's two aspect bits state (bits 3:2 of its second byte):
+    /// `00` is 4:3, `01` is 16:9, `10` is 16:10 and `11` is 15:9. Only the low two bits of
+    /// `bits` are read.
+    pub const fn from_cvt_code_bits(bits: u8) -> Self {
+        match bits & 0b11 {
+            0b00 => Self::R4_3,
+            0b01 => Self::R16_9,
+            0b10 => Self::R16_10,
+            _ => Self::R15_9,
+        }
+    }
+
+    /// The aspect a DisplayID Type VI timing's aspect multiplier states, when it is one of
+    /// the eight. The multiplier (byte 14) is a ratio in steps of 3/256, from 0 to 2.99
+    /// (DisplayID 1.3, Table 4-28), so no ratio but 1:1 is exact: a multiplier names an
+    /// aspect when it is the floor or the ceiling of that ratio's value in steps. The eight
+    /// ratios are at least five steps apart, so no multiplier names two. Any other
+    /// multiplier, 0 included, names none.
+    ///
+    /// The tolerance is this crate's: the standard defines the field and says nothing of
+    /// how a ratio is rounded into it, and the survey found no implementation that reads it
+    /// as an aspect.
+    pub const fn from_aspect_multiplier(multiplier: u8) -> Option<Self> {
+        let mut i = 0;
+        while i < Self::ALL.len() {
+            let (w, h) = Self::ALL[i].ratio();
+            // The ratio w/h in steps of 3/256 is w * 256 / (h * 3).
+            let (num, den) = (w as u32 * 256, h as u32 * 3);
+            let (floor, ceil) = (num / den, num.div_ceil(den));
+            let m = multiplier as u32;
+            if m >= floor && m <= ceil {
+                return Some(Self::ALL[i]);
+            }
+            i += 1;
+        }
+        None
+    }
+
+    /// The eight aspects, in the order of their DisplayID codes 0 to 7.
+    const ALL: [Self; 8] = [
+        Self::R1_1,
+        Self::R5_4,
+        Self::R4_3,
+        Self::R15_9,
+        Self::R16_9,
+        Self::R16_10,
+        Self::R64_27,
+        Self::R256_135,
+    ];
+}
+
+/// The 4-bit aspect code of a DisplayID timing: bits 3:0 of a Type I, Type III or Type VII
+/// timing's byte, and of the CTA video timing block's.
+///
+/// Values 0 to 7 are the eight ratios of [`PictureAspect`]; 8 and 9 to 15 are not. What 8
+/// means depends on the generation, which the block type tells: DisplayID 1.x calls it not
+/// defined, 2.x calls it calculated from the active size ([`PictureAspect::from_size`]). The
+/// parser, which knows the block type, applies it.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AspectCode {
+    /// Values 0 to 7: one of the eight ratios.
+    Ratio(PictureAspect),
+    /// Value 8: undefined in DisplayID 1.x, calculated from the active size in 2.x.
+    Undefined,
+    /// Values 9 to 15: reserved. Holds the value.
+    Reserved(u8),
+}
+
+impl AspectCode {
+    /// The value that is [`Undefined`][Self::Undefined]: 8.
+    pub const UNDEFINED_VALUE: u8 = 8;
+
+    /// The code in bits 3:0 of `byte`; the upper bits are not part of it.
+    pub const fn from_byte(byte: u8) -> Self {
+        let code = byte & 0x0F;
+        if (code as usize) < PictureAspect::ALL.len() {
+            Self::Ratio(PictureAspect::ALL[code as usize])
+        } else if code == Self::UNDEFINED_VALUE {
+            Self::Undefined
+        } else {
+            Self::Reserved(code)
+        }
+    }
+}
+
 /// How the decoder of an interlaced descriptor settled its reading.
 ///
 /// Exhaustive: a reading is chosen by the caller, assumed, or not in question.
@@ -598,6 +783,12 @@ pub struct VideoMode {
     /// Per-mode stereo indicator from Type V (`0x11`) and Type IX (`0x24`) descriptor byte 0
     /// bits 6:5. `None` for all other timing sources.
     pub type_ix_stereo: Option<TypeIxStereoMode>,
+    /// The picture aspect the source declares for this format (`None` when it declares
+    /// none). It is not the shape of the pixel grid: VICs 2 and 3 share 720×480 and differ
+    /// only here. [`vic_to_mode`][crate::cea861::vic_to_mode] fills it from the table; a
+    /// parser fills it where the data declares one of the eight ratios.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub picture_aspect: Option<PictureAspect>,
 }
 
 impl VideoMode {
@@ -789,6 +980,12 @@ impl VideoMode {
     /// updated mode.
     pub fn with_type_ix_stereo(mut self, stereo: TypeIxStereoMode) -> Self {
         self.type_ix_stereo = Some(stereo);
+        self
+    }
+
+    /// Sets the picture aspect the source declares, returning the updated mode.
+    pub fn with_picture_aspect(mut self, aspect: PictureAspect) -> Self {
+        self.picture_aspect = Some(aspect);
         self
     }
 
@@ -1007,6 +1204,9 @@ pub struct DisplayCapabilities {
     ///
     /// More precise than [`screen_size`][Self::screen_size] (which is in cm). `None` when
     /// the EDID has no preferred timing or that descriptor gives no size (either axis 0).
+    /// A descriptor's size of 16 × 9 or 4 × 3 mm declares an aspect
+    /// ([`PictureAspect::from_dtd_image_size`]) and is no size: a parser that reads it so
+    /// reports `None` here and sets the mode's `picture_aspect`.
     /// It can be `Some` while `preferred_timing` is `None`: the descriptor gives a size but
     /// its geometry does not decode (which the decoder reports as a warning). Other
     /// descriptors' sizes do not fill it, and neither does DisplayID's image size (in
@@ -1358,6 +1558,14 @@ mod serde_tests {
     }
 
     #[test]
+    fn picture_aspect_is_none_until_set() {
+        let mode = VideoMode::new(720, 480, 60_u16, false);
+        assert_eq!(mode.picture_aspect, None);
+        let wide = mode.with_picture_aspect(PictureAspect::R16_9);
+        assert_eq!(wide.picture_aspect, Some(PictureAspect::R16_9));
+    }
+
+    #[test]
     fn preferred_timing_round_trips() {
         let caps = DisplayCapabilities {
             preferred_timing: Some(preferred_1080p60()),
@@ -1514,5 +1722,169 @@ mod video_mode_tests {
             mode(1080, None, Scan::Progressive, 0).frame_total_lines(),
             None
         );
+    }
+}
+
+#[cfg(test)]
+mod aspect_tests {
+    use super::{AspectCode, PictureAspect};
+    use PictureAspect::{R1_1, R4_3, R5_4, R15_9, R16_9, R16_10, R64_27, R256_135};
+
+    #[test]
+    fn the_code_is_the_ratio_for_0_to_7_and_the_upper_bits_are_ignored() {
+        let expected = [R1_1, R5_4, R4_3, R15_9, R16_9, R16_10, R64_27, R256_135];
+        for (code, aspect) in expected.into_iter().enumerate() {
+            let code = u8::try_from(code).unwrap();
+            assert_eq!(AspectCode::from_byte(code), AspectCode::Ratio(aspect));
+            // A byte's upper bits are other fields: interlace, stereo, preferred.
+            assert_eq!(
+                AspectCode::from_byte(code | 0xF0),
+                AspectCode::Ratio(aspect)
+            );
+        }
+    }
+
+    #[test]
+    fn eight_is_undefined_and_9_to_15_are_reserved() {
+        assert_eq!(AspectCode::from_byte(8), AspectCode::Undefined);
+        assert_eq!(AspectCode::from_byte(0x58), AspectCode::Undefined);
+        for code in 9..=15 {
+            assert_eq!(
+                AspectCode::from_byte(code),
+                AspectCode::Reserved(code),
+                "{code}"
+            );
+            assert_eq!(
+                AspectCode::from_byte(code | 0x40),
+                AspectCode::Reserved(code)
+            );
+        }
+    }
+
+    #[test]
+    fn the_ratio_is_the_name() {
+        let named = [
+            (R1_1, (1, 1)),
+            (R5_4, (5, 4)),
+            (R4_3, (4, 3)),
+            (R15_9, (15, 9)),
+            (R16_9, (16, 9)),
+            (R16_10, (16, 10)),
+            (R64_27, (64, 27)),
+            (R256_135, (256, 135)),
+        ];
+        for (aspect, ratio) in named {
+            assert_eq!(aspect.ratio(), ratio);
+            // A picture of exactly that size reduces back to it.
+            assert_eq!(PictureAspect::from_size(ratio.0, ratio.1), Some(aspect));
+        }
+    }
+
+    #[test]
+    fn a_type_vi_aspect_multiplier_names_the_ratio_it_rounds_from() {
+        // Each ratio in steps of 3/256, worked by hand: 1:1 is 85.3, 5:4 is 106.7, 4:3 is
+        // 113.8, 16:10 is 136.5, 15:9 is 142.2, 16:9 is 151.7, 256:135 is 161.8 and 64:27
+        // is 202.3. Both neighbours of each are named, truncated or rounded.
+        let named = [
+            (85, R1_1),
+            (86, R1_1),
+            (106, R5_4),
+            (107, R5_4),
+            (113, R4_3),
+            (114, R4_3),
+            (136, R16_10),
+            (137, R16_10),
+            (142, R15_9),
+            (143, R15_9),
+            (151, R16_9),
+            (152, R16_9),
+            (161, R256_135),
+            (162, R256_135),
+            (202, R64_27),
+            (203, R64_27),
+        ];
+        for (m, aspect) in named {
+            assert_eq!(
+                PictureAspect::from_aspect_multiplier(m),
+                Some(aspect),
+                "{m}"
+            );
+        }
+        // Between ratios, beyond them, and zero.
+        for m in [
+            0, 1, 84, 87, 105, 108, 112, 115, 135, 138, 141, 144, 150, 153, 160, 163, 201, 204, 255,
+        ] {
+            assert_eq!(PictureAspect::from_aspect_multiplier(m), None, "{m}");
+        }
+    }
+
+    #[test]
+    fn aspect_bits_of_a_standard_timing_and_a_cvt_code() {
+        let std = |b, one| PictureAspect::from_standard_timing_bits(b, one);
+        assert_eq!(std(0b00, false), R16_10);
+        assert_eq!(std(0b00, true), R1_1);
+        assert_eq!(std(0b01, false), R4_3);
+        assert_eq!(std(0b10, true), R5_4);
+        assert_eq!(std(0b11, false), R16_9);
+        // Only two bits are read, and 1:1 belongs to `00` alone.
+        assert_eq!(std(0b1101, true), R4_3);
+        let cvt = PictureAspect::from_cvt_code_bits;
+        assert_eq!(
+            [cvt(0), cvt(1), cvt(2), cvt(3)],
+            [R4_3, R16_9, R16_10, R15_9]
+        );
+        assert_eq!(cvt(0b0110), R16_10);
+    }
+
+    #[test]
+    fn a_dtd_image_size_of_16_by_9_or_4_by_3_millimetres_declares_an_aspect() {
+        assert_eq!(PictureAspect::from_dtd_image_size(16, 9), Some(R16_9));
+        assert_eq!(PictureAspect::from_dtd_image_size(4, 3), Some(R4_3));
+        // Any other size is a size, even one of the same shape (160 × 90 is a real panel),
+        // and so is the swapped pair or no size.
+        for (w, h) in [
+            (160, 90),
+            (9, 16),
+            (3, 4),
+            (16, 10),
+            (0, 0),
+            (16, 0),
+            (0, 9),
+            (400, 300),
+        ] {
+            assert_eq!(PictureAspect::from_dtd_image_size(w, h), None, "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn a_size_reduces_to_one_of_the_eight_or_to_none() {
+        // Sizes worked out by hand: width = height × ratio.
+        for (width, height, aspect) in [
+            (1920, 1080, R16_9),
+            (640, 480, R4_3),
+            (1280, 1024, R5_4),
+            (1920, 1200, R16_10),
+            (1920, 1152, R15_9),
+            (2560, 1080, R64_27),
+            (4096, 2160, R256_135),
+            (480, 480, R1_1),
+            (u16::MAX, u16::MAX, R1_1),
+        ] {
+            assert_eq!(
+                PictureAspect::from_size(width, height),
+                Some(aspect),
+                "{width}x{height}"
+            );
+        }
+        // 720x480 is 3:2, 1366x768 is 683:384, 1x2 is 1:2: none of the eight.
+        for (width, height) in [(720, 480), (1366, 768), (1, 2), (u16::MAX, u16::MAX - 1)] {
+            assert_eq!(
+                PictureAspect::from_size(width, height),
+                None,
+                "{width}x{height}"
+            );
+        }
+        assert_eq!(PictureAspect::from_size(0, 1080), None);
+        assert_eq!(PictureAspect::from_size(1920, 0), None);
     }
 }

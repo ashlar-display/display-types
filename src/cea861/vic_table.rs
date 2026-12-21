@@ -1,11 +1,97 @@
-use crate::mode_source::{TimingCode, Vic};
-use crate::{FieldRule, ModeSource, Scan, StereoMode, SyncDefinition, VideoMode};
+use crate::mode_source::{HdmiVic, TimingCode, Vic};
+use crate::{FieldRule, ModeSource, PictureAspect, Scan, StereoMode, SyncDefinition, VideoMode};
+
+/// The picture aspect of each VIC in the table, `None` for a VIC the table does not hold.
+///
+/// Linux's CEA mode table, libdisplay-info's table (generated from the standard) and NVIDIA's
+/// table state the same aspect for every one of the 154 VICs; two VICs that share a pixel grid
+/// (2 and 3: 720×480) differ only here.
+fn vic_picture_aspect(vic: u8) -> Option<PictureAspect> {
+    Some(match vic {
+        1 | 2 | 6 | 8 | 10 | 12 | 14 | 17 | 21 | 23 | 25 | 27 | 29 | 35 | 37 | 42 | 44 | 48
+        | 50 | 52 | 54 | 56 | 58 => PictureAspect::R4_3,
+        3..=5
+        | 7
+        | 9
+        | 11
+        | 13
+        | 15
+        | 16
+        | 18..=20
+        | 22
+        | 24
+        | 26
+        | 28
+        | 30..=34
+        | 36
+        | 38..=41
+        | 43
+        | 45..=47
+        | 49
+        | 51
+        | 53
+        | 55
+        | 57
+        | 59..=64
+        | 93..=97
+        | 108
+        | 111
+        | 114
+        | 117
+        | 118
+        | 194..=201 => PictureAspect::R16_9,
+        65..=92 | 103..=107 | 109 | 110 | 112 | 113 | 116 | 119..=127 | 193 | 202..=217 => {
+            PictureAspect::R64_27
+        }
+        98..=102 | 115 | 218 | 219 => PictureAspect::R256_135,
+        _ => return None,
+    })
+}
+
+/// The VIC whose timing an HDMI Video Identification Code (HDMI_VIC) stands for, or `None`
+/// for a code outside 1 to 4.
+///
+/// HDMI_VIC 1 to 4 are four 4K timings, each the timing of a CTA VIC: edid-decode maps them
+/// to VICs 95, 94, 93 and 98 (`parse-cta-block.cpp:269`), Linux's table repeats those VICs'
+/// timings (`drm_edid.c:1624`), and NVIDIA's has the same totals (`nvt_edidext_861.c:426`).
+///
+/// - 1: 3840×2160 at 30 Hz, VIC 95
+/// - 2: 3840×2160 at 25 Hz, VIC 94
+/// - 3: 3840×2160 at 24 Hz, VIC 93
+/// - 4: 4096×2160 at 24 Hz, VIC 98
+pub const fn hdmi_vic_to_vic(hdmi_vic: u8) -> Option<u8> {
+    match hdmi_vic {
+        1 => Some(95),
+        2 => Some(94),
+        3 => Some(93),
+        4 => Some(98),
+        _ => None,
+    }
+}
+
+/// Returns the [`VideoMode`] for an HDMI Video Identification Code (HDMI_VIC), or `None` for
+/// a code outside 1 to 4.
+///
+/// The full timing (pixel clock, porches, sync, blanking) and the picture aspect are those of
+/// the VIC the code stands for ([`hdmi_vic_to_vic`]), at the integral rate. The mode's
+/// `source` is the HDMI_VIC, `Table(HdmiVic(n))`, not the VIC it borrows the timing from: a
+/// mode taken from a sink's HDMI_VIC list keeps that origin, as [`vic_to_mode`]'s modes keep
+/// theirs.
+pub fn hdmi_vic_to_mode(hdmi_vic: u8) -> Option<VideoMode> {
+    let mode = vic_to_mode(hdmi_vic_to_vic(hdmi_vic)?)?;
+    Some(
+        mode.with_source(ModeSource::Table(TimingCode::HdmiVic(HdmiVic::new(
+            u16::from(hdmi_vic),
+        )))),
+    )
+}
 
 /// Returns the [`VideoMode`] for the given CTA-861 Video Identification Code (VIC),
 /// or `None` if the VIC is not in the table (VICs 1–127 and 193–219; 0 and 128–192 are not
 /// defined).
 ///
-/// The timings are the standard's VIC table. The horizontal blanking
+/// The timings are the standard's VIC table, and `picture_aspect` is each VIC's own (4:3 for
+/// VIC 2, 16:9 for VIC 3). The horizontal blanking
 /// (`h_front + h_sync + h_back`) is from libdisplay-info's `cta-vic-table.c`, which is
 /// generated from the standard, and agrees with the Linux kernel's `drm_edid.c` CTA mode
 /// table for every VIC (the kernel stores pixel-repeated modes at half width and clock).
@@ -519,7 +605,8 @@ pub fn vic_to_mode(vic: u8) -> Option<VideoMode> {
             )
             .with_h_blank(hblank)
             .with_v_blank(vblank)
-            .with_source(ModeSource::Table(TimingCode::Vic(Vic::new(u16::from(vic))))),
+            .with_source(ModeSource::Table(TimingCode::Vic(Vic::new(u16::from(vic)))))
+            .with_picture_aspect(vic_picture_aspect(vic)?),
     )
 }
 
@@ -527,6 +614,245 @@ pub fn vic_to_mode(vic: u8) -> Option<VideoMode> {
 mod tests {
     use super::*;
     use crate::RefreshRate;
+
+    /// The picture aspect of every VIC, written out by hand from Linux's CEA mode table
+    /// (`drm_edid.c`, each entry's `.picture_aspect_ratio`), which libdisplay-info's and
+    /// NVIDIA's tables agree with; not read from the code under test.
+    const ASPECTS: [(u8, PictureAspect); 154] = [
+        (1, PictureAspect::R4_3),
+        (2, PictureAspect::R4_3),
+        (3, PictureAspect::R16_9),
+        (4, PictureAspect::R16_9),
+        (5, PictureAspect::R16_9),
+        (6, PictureAspect::R4_3),
+        (7, PictureAspect::R16_9),
+        (8, PictureAspect::R4_3),
+        (9, PictureAspect::R16_9),
+        (10, PictureAspect::R4_3),
+        (11, PictureAspect::R16_9),
+        (12, PictureAspect::R4_3),
+        (13, PictureAspect::R16_9),
+        (14, PictureAspect::R4_3),
+        (15, PictureAspect::R16_9),
+        (16, PictureAspect::R16_9),
+        (17, PictureAspect::R4_3),
+        (18, PictureAspect::R16_9),
+        (19, PictureAspect::R16_9),
+        (20, PictureAspect::R16_9),
+        (21, PictureAspect::R4_3),
+        (22, PictureAspect::R16_9),
+        (23, PictureAspect::R4_3),
+        (24, PictureAspect::R16_9),
+        (25, PictureAspect::R4_3),
+        (26, PictureAspect::R16_9),
+        (27, PictureAspect::R4_3),
+        (28, PictureAspect::R16_9),
+        (29, PictureAspect::R4_3),
+        (30, PictureAspect::R16_9),
+        (31, PictureAspect::R16_9),
+        (32, PictureAspect::R16_9),
+        (33, PictureAspect::R16_9),
+        (34, PictureAspect::R16_9),
+        (35, PictureAspect::R4_3),
+        (36, PictureAspect::R16_9),
+        (37, PictureAspect::R4_3),
+        (38, PictureAspect::R16_9),
+        (39, PictureAspect::R16_9),
+        (40, PictureAspect::R16_9),
+        (41, PictureAspect::R16_9),
+        (42, PictureAspect::R4_3),
+        (43, PictureAspect::R16_9),
+        (44, PictureAspect::R4_3),
+        (45, PictureAspect::R16_9),
+        (46, PictureAspect::R16_9),
+        (47, PictureAspect::R16_9),
+        (48, PictureAspect::R4_3),
+        (49, PictureAspect::R16_9),
+        (50, PictureAspect::R4_3),
+        (51, PictureAspect::R16_9),
+        (52, PictureAspect::R4_3),
+        (53, PictureAspect::R16_9),
+        (54, PictureAspect::R4_3),
+        (55, PictureAspect::R16_9),
+        (56, PictureAspect::R4_3),
+        (57, PictureAspect::R16_9),
+        (58, PictureAspect::R4_3),
+        (59, PictureAspect::R16_9),
+        (60, PictureAspect::R16_9),
+        (61, PictureAspect::R16_9),
+        (62, PictureAspect::R16_9),
+        (63, PictureAspect::R16_9),
+        (64, PictureAspect::R16_9),
+        (65, PictureAspect::R64_27),
+        (66, PictureAspect::R64_27),
+        (67, PictureAspect::R64_27),
+        (68, PictureAspect::R64_27),
+        (69, PictureAspect::R64_27),
+        (70, PictureAspect::R64_27),
+        (71, PictureAspect::R64_27),
+        (72, PictureAspect::R64_27),
+        (73, PictureAspect::R64_27),
+        (74, PictureAspect::R64_27),
+        (75, PictureAspect::R64_27),
+        (76, PictureAspect::R64_27),
+        (77, PictureAspect::R64_27),
+        (78, PictureAspect::R64_27),
+        (79, PictureAspect::R64_27),
+        (80, PictureAspect::R64_27),
+        (81, PictureAspect::R64_27),
+        (82, PictureAspect::R64_27),
+        (83, PictureAspect::R64_27),
+        (84, PictureAspect::R64_27),
+        (85, PictureAspect::R64_27),
+        (86, PictureAspect::R64_27),
+        (87, PictureAspect::R64_27),
+        (88, PictureAspect::R64_27),
+        (89, PictureAspect::R64_27),
+        (90, PictureAspect::R64_27),
+        (91, PictureAspect::R64_27),
+        (92, PictureAspect::R64_27),
+        (93, PictureAspect::R16_9),
+        (94, PictureAspect::R16_9),
+        (95, PictureAspect::R16_9),
+        (96, PictureAspect::R16_9),
+        (97, PictureAspect::R16_9),
+        (98, PictureAspect::R256_135),
+        (99, PictureAspect::R256_135),
+        (100, PictureAspect::R256_135),
+        (101, PictureAspect::R256_135),
+        (102, PictureAspect::R256_135),
+        (103, PictureAspect::R64_27),
+        (104, PictureAspect::R64_27),
+        (105, PictureAspect::R64_27),
+        (106, PictureAspect::R64_27),
+        (107, PictureAspect::R64_27),
+        (108, PictureAspect::R16_9),
+        (109, PictureAspect::R64_27),
+        (110, PictureAspect::R64_27),
+        (111, PictureAspect::R16_9),
+        (112, PictureAspect::R64_27),
+        (113, PictureAspect::R64_27),
+        (114, PictureAspect::R16_9),
+        (115, PictureAspect::R256_135),
+        (116, PictureAspect::R64_27),
+        (117, PictureAspect::R16_9),
+        (118, PictureAspect::R16_9),
+        (119, PictureAspect::R64_27),
+        (120, PictureAspect::R64_27),
+        (121, PictureAspect::R64_27),
+        (122, PictureAspect::R64_27),
+        (123, PictureAspect::R64_27),
+        (124, PictureAspect::R64_27),
+        (125, PictureAspect::R64_27),
+        (126, PictureAspect::R64_27),
+        (127, PictureAspect::R64_27),
+        (193, PictureAspect::R64_27),
+        (194, PictureAspect::R16_9),
+        (195, PictureAspect::R16_9),
+        (196, PictureAspect::R16_9),
+        (197, PictureAspect::R16_9),
+        (198, PictureAspect::R16_9),
+        (199, PictureAspect::R16_9),
+        (200, PictureAspect::R16_9),
+        (201, PictureAspect::R16_9),
+        (202, PictureAspect::R64_27),
+        (203, PictureAspect::R64_27),
+        (204, PictureAspect::R64_27),
+        (205, PictureAspect::R64_27),
+        (206, PictureAspect::R64_27),
+        (207, PictureAspect::R64_27),
+        (208, PictureAspect::R64_27),
+        (209, PictureAspect::R64_27),
+        (210, PictureAspect::R64_27),
+        (211, PictureAspect::R64_27),
+        (212, PictureAspect::R64_27),
+        (213, PictureAspect::R64_27),
+        (214, PictureAspect::R64_27),
+        (215, PictureAspect::R64_27),
+        (216, PictureAspect::R64_27),
+        (217, PictureAspect::R64_27),
+        (218, PictureAspect::R256_135),
+        (219, PictureAspect::R256_135),
+    ];
+
+    #[test]
+    fn every_vic_has_the_aspect_the_public_tables_state() {
+        for (vic, aspect) in ASPECTS {
+            let mode = vic_to_mode(vic).unwrap_or_else(|| panic!("VIC {vic} is not in the table"));
+            assert_eq!(mode.picture_aspect, Some(aspect), "VIC {vic}");
+        }
+    }
+
+    #[test]
+    fn the_aspect_list_covers_exactly_the_tables_vics() {
+        let held = (0..=u8::MAX).filter(|&v| vic_to_mode(v).is_some());
+        assert!(
+            ASPECTS.iter().map(|&(vic, _)| vic).eq(held),
+            "the list and the table hold different VICs"
+        );
+    }
+
+    #[test]
+    fn two_vics_on_one_pixel_grid_differ_in_aspect_alone() {
+        let (four_three, wide) = (vic_to_mode(2).unwrap(), vic_to_mode(3).unwrap());
+        assert_eq!(
+            (four_three.width, four_three.height),
+            (wide.width, wide.height)
+        );
+        assert_eq!(four_three.picture_aspect, Some(PictureAspect::R4_3));
+        assert_eq!(wide.picture_aspect, Some(PictureAspect::R16_9));
+    }
+
+    #[test]
+    fn hdmi_vic_1_to_4_are_the_4k_timings_of_vics_95_94_93_and_98() {
+        // (HDMI_VIC, VIC, width, height, whole hertz, aspect)
+        let table = [
+            (
+                1_u8,
+                95_u8,
+                3840_u16,
+                2160_u16,
+                30_u16,
+                PictureAspect::R16_9,
+            ),
+            (2, 94, 3840, 2160, 25, PictureAspect::R16_9),
+            (3, 93, 3840, 2160, 24, PictureAspect::R16_9),
+            (4, 98, 4096, 2160, 24, PictureAspect::R256_135),
+        ];
+        for (hdmi_vic, vic, width, height, hertz, aspect) in table {
+            assert_eq!(hdmi_vic_to_vic(hdmi_vic), Some(vic));
+            let mode = hdmi_vic_to_mode(hdmi_vic).unwrap();
+            assert_eq!(
+                (mode.width, mode.height),
+                (width, height),
+                "HDMI_VIC {hdmi_vic}"
+            );
+            assert_eq!(
+                mode.refresh_rate,
+                Some(RefreshRate::from(hertz)),
+                "HDMI_VIC {hdmi_vic}"
+            );
+            assert_eq!(mode.picture_aspect, Some(aspect), "HDMI_VIC {hdmi_vic}");
+            assert_eq!(
+                mode.source,
+                Some(ModeSource::Table(TimingCode::HdmiVic(HdmiVic::new(
+                    u16::from(hdmi_vic)
+                )))),
+            );
+            // The VIC's mode in every field but the origin.
+            let mut vic_mode = vic_to_mode(vic).unwrap();
+            vic_mode.source = mode.source;
+            assert_eq!(mode, vic_mode, "HDMI_VIC {hdmi_vic}");
+        }
+    }
+
+    #[test]
+    fn hdmi_vic_outside_1_to_4_is_none() {
+        for code in [0_u8, 5, 6, 95, 255] {
+            assert_eq!(hdmi_vic_to_vic(code), None, "{code}");
+            assert!(hdmi_vic_to_mode(code).is_none(), "{code}");
+        }
+    }
 
     #[test]
     fn every_vic_lookup_names_its_vic_as_its_source() {
