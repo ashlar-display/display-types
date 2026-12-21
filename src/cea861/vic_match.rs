@@ -1354,6 +1354,33 @@ mod tests {
     }
 
     #[test]
+    fn max_tolerance_khz_is_one_below_the_smallest_clock_the_lookup_compares() {
+        // The clocks a window is put around: each VIC's two (`VicRates`), and the same two
+        // for the unrepeated form of each pixel-repeated VIC.
+        let mut smallest = (u32::MAX, 0_u8, false);
+        for n in 0..=u8::MAX {
+            let Some(vic) = vic_to_mode(n) else { continue };
+            let form = unrepeated_form(&vic, UNREPEATED_WIDTH);
+            for (mode, repeated) in core::iter::once((Some(vic), false)).chain([(form, true)]) {
+                let Some(rates) = mode.as_ref().and_then(VicRates::of) else {
+                    continue;
+                };
+                for khz in [Some(rates.integral_khz), rates.fractional_khz]
+                    .into_iter()
+                    .flatten()
+                {
+                    if khz < smallest.0 {
+                        smallest = (khz, n, repeated);
+                    }
+                }
+            }
+        }
+        // Written by hand: VIC 6 (1440 x 480i, 27 000 kHz) halved to its 720-wide form.
+        assert_eq!(smallest.0, 13_500, "{smallest:?}");
+        assert_eq!(crate::cea861::MAX_TOLERANCE_KHZ, smallest.0 - 1);
+    }
+
+    #[test]
     fn the_window_arithmetic_cannot_overflow() {
         let widest = ClockTolerance::Either {
             khz: ToleranceKhz::new(crate::cea861::vic_tolerance::MAX_TOLERANCE_KHZ).unwrap(),

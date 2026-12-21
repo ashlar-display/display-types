@@ -715,10 +715,12 @@ so a caller without `alloc` can keep its settings in a `static`.
 **Tolerance values are validated.** `RelativePpm` holds a `TolerancePpm` and `AbsoluteKhz` a
 `ToleranceKhz` (both inside `Either`), newtypes whose `const fn new` returns
 `Result<_, ToleranceOutOfRange>`: a `TolerancePpm` is at most 999 999 (a window of the whole
-clock or more reaches zero), a `ToleranceKhz` is at most `MAX_TOLERANCE_KHZ`, 25 174, one
-below the smallest clock in the table (VIC 1's 25 175 kHz), so no window reaches zero either.
-`MAX_TOLERANCE_KHZ` is a named constant, and a test checks it against every clock of the
-table, so a VIC added below VIC 1's clock fails the test and not a caller. An out-of-range
+clock or more reaches zero), a `ToleranceKhz` is at most `MAX_TOLERANCE_KHZ`, 13 499, one
+below the smallest clock the lookup compares, so no window reaches zero either. That clock is
+13 500 kHz, the unrepeated form of VIC 6 (the table's 27 000 over its factor 2), not the
+table's smallest (VIC 1's 25 175 kHz). `MAX_TOLERANCE_KHZ` is a named constant, and a test
+checks it against every clock the lookup compares (each VIC's two, and its unrepeated form's),
+so a VIC added below that clock fails the test and not a caller. An out-of-range
 value is an error and is never clamped (a clamp is a silent change of what the caller asked
 for); `ToleranceOutOfRange` implements `Display` and `core::error::Error`, and both newtypes
 deserialize through `new` (`#[serde(try_from = "u32")]`, the crate standards' rule), so a

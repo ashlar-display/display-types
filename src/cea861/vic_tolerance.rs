@@ -11,10 +11,13 @@ use core::fmt;
 /// more reaches zero.
 pub const MAX_TOLERANCE_PPM: u32 = 999_999;
 
-/// The largest [`ToleranceKhz`]: one below the smallest pixel clock in the VIC table (VIC 1's
-/// 25 175 kHz), so no window reaches zero. A test checks it against every clock of the table,
-/// so a VIC added with a smaller clock fails that test and not a caller.
-pub const MAX_TOLERANCE_KHZ: u32 = 25_174;
+/// The largest [`ToleranceKhz`]: one below the smallest pixel clock the lookup compares, so
+/// no window reaches zero. That clock is not the table's smallest (VIC 1's 25 175 kHz): the
+/// unrepeated form of a pixel-repeated VIC, such as VIC 6's 720-wide form, is compared at the
+/// table's clock over its repetition factor, 13 500 kHz. A test checks it against every
+/// clock the lookup compares, so a VIC added with a smaller clock fails that test and not a
+/// caller.
+pub const MAX_TOLERANCE_KHZ: u32 = 13_499;
 
 /// A tolerance outside its type's range.
 ///
@@ -145,7 +148,6 @@ impl Default for ClockTolerance {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cea861::vic_to_mode;
 
     #[test]
     fn the_largest_accepted_value_is_accepted_and_one_past_it_is_an_error() {
@@ -157,29 +159,18 @@ mod tests {
                 max: 999_999
             })
         );
-        assert_eq!(ToleranceKhz::new(MAX_TOLERANCE_KHZ).unwrap().get(), 25_174);
+        assert_eq!(ToleranceKhz::new(MAX_TOLERANCE_KHZ).unwrap().get(), 13_499);
         assert_eq!(
-            ToleranceKhz::new(25_175),
+            ToleranceKhz::new(13_500),
             Err(ToleranceOutOfRange {
-                value: 25_175,
-                max: 25_174
+                value: 13_500,
+                max: 13_499
             })
         );
         assert!(TolerancePpm::new(u32::MAX).is_err());
         assert!(ToleranceKhz::new(u32::MAX).is_err());
         assert_eq!(TolerancePpm::new(0).unwrap().get(), 0);
         assert_eq!(ToleranceKhz::new(0).unwrap().get(), 0);
-    }
-
-    #[test]
-    fn max_tolerance_khz_is_one_below_the_smallest_clock_in_the_table() {
-        let smallest = (0..=u8::MAX)
-            .filter_map(vic_to_mode)
-            .filter_map(|mode| mode.pixel_clock_khz)
-            .min()
-            .unwrap();
-        assert_eq!(smallest, 25_175, "VIC 1's clock");
-        assert_eq!(MAX_TOLERANCE_KHZ, smallest - 1);
     }
 
     #[test]
@@ -197,7 +188,7 @@ mod tests {
         let error = ToleranceKhz::new(30_000).unwrap_err();
         assert_eq!(
             std::format!("{error}"),
-            "tolerance 30000 is out of range (at most 25174)"
+            "tolerance 30000 is out of range (at most 13499)"
         );
         let _: &dyn core::error::Error = &error;
     }
@@ -208,7 +199,7 @@ mod tests {
         let ok: TolerancePpm = serde_json::from_str("999999").unwrap();
         assert_eq!(ok.get(), 999_999);
         assert!(serde_json::from_str::<TolerancePpm>("1000000").is_err());
-        assert!(serde_json::from_str::<ToleranceKhz>("25175").is_err());
+        assert!(serde_json::from_str::<ToleranceKhz>("13500").is_err());
         let tolerance = ClockTolerance::Either {
             khz: ToleranceKhz::new(5).unwrap(),
             ppm: TolerancePpm::new(100).unwrap(),
