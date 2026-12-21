@@ -175,6 +175,31 @@ impl PictureAspect {
         }
     }
 
+    /// The aspect a standard timing's two aspect bits state (bits 7:6 of its second byte):
+    /// `00` is 16:10, or 1:1 when `one_to_one` (EDID before 1.3), `01` is 4:3, `10` is 5:4
+    /// and `11` is 16:9. Only the low two bits of `bits` are read.
+    pub const fn from_standard_timing_bits(bits: u8, one_to_one: bool) -> Self {
+        match bits & 0b11 {
+            0b00 if one_to_one => Self::R1_1,
+            0b00 => Self::R16_10,
+            0b01 => Self::R4_3,
+            0b10 => Self::R5_4,
+            _ => Self::R16_9,
+        }
+    }
+
+    /// The aspect a CVT 3-byte code's two aspect bits state (bits 3:2 of its second byte):
+    /// `00` is 4:3, `01` is 16:9, `10` is 16:10 and `11` is 15:9. Only the low two bits of
+    /// `bits` are read.
+    pub const fn from_cvt_code_bits(bits: u8) -> Self {
+        match bits & 0b11 {
+            0b00 => Self::R4_3,
+            0b01 => Self::R16_9,
+            0b10 => Self::R16_10,
+            _ => Self::R15_9,
+        }
+    }
+
     /// The eight aspects, in the order of their DisplayID codes 0 to 7.
     const ALL: [Self; 8] = [
         Self::R1_1,
@@ -1721,6 +1746,24 @@ mod aspect_tests {
             // A picture of exactly that size reduces back to it.
             assert_eq!(PictureAspect::from_size(ratio.0, ratio.1), Some(aspect));
         }
+    }
+
+    #[test]
+    fn aspect_bits_of_a_standard_timing_and_a_cvt_code() {
+        let std = |b, one| PictureAspect::from_standard_timing_bits(b, one);
+        assert_eq!(std(0b00, false), R16_10);
+        assert_eq!(std(0b00, true), R1_1);
+        assert_eq!(std(0b01, false), R4_3);
+        assert_eq!(std(0b10, true), R5_4);
+        assert_eq!(std(0b11, false), R16_9);
+        // Only two bits are read, and 1:1 belongs to `00` alone.
+        assert_eq!(std(0b1101, true), R4_3);
+        let cvt = PictureAspect::from_cvt_code_bits;
+        assert_eq!(
+            [cvt(0), cvt(1), cvt(2), cvt(3)],
+            [R4_3, R16_9, R16_10, R15_9]
+        );
+        assert_eq!(cvt(0b0110), R16_10);
     }
 
     #[test]

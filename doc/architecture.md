@@ -333,6 +333,17 @@ not the lookup's: the lookup takes the `picture_aspect` it is given and makes no
 about where it came from. piaf is to fill it from the 16 × 9 and 4 × 3 mm codes only, until
 its card Per-DTD image size decides how a DTD's size is kept.
 
+A standard timing and a CVT 3-byte code each carry two aspect bits (bits 7:6 and 3:2 of the
+second byte), which every surveyed source reads to compute the other axis of the mode; none
+sets a picture aspect from them, though libdisplay-info keeps the raw field on the timing
+[1][2][6][10]. They are declarations of an aspect all the same, so `PictureAspect` decodes
+both (`from_standard_timing_bits`, where `00` is 16:10 or, before EDID 1.3, 1:1, and
+`from_cvt_code_bits`) and a parser fills `picture_aspect` from them. A standard timing that is
+a DMT entry takes the aspect the bits state as EDID 1.3 and later read them, since the mode is
+the entry's whatever the version. None of this reaches the lookup's pairs: a standard
+timing's rate is 60 Hz or more and its height follows from the aspect, and a CVT code's width
+does too, so no member of a repeated-timing pair is one.
+
 Callers pass pixel-repeated modes at full width and full clock (VIC 6 is 1440 wide at
 27 MHz), the convention of `vic_to_mode`, not KMS's 720 wide with a doubled clock.
 

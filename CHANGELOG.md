@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Undefined`, 9 to 15 are `Reserved` holding the value), a ratio's width and height, and the
   aspect a picture size reduces to when it is one of the eight. A parser decides what 8 means
   from the block type; these hold the decoding once.
+- `PictureAspect::from_standard_timing_bits` and `from_cvt_code_bits`: the aspect the two
+  aspect bits of a standard timing (1:1 before EDID 1.3 for `00`) or of a CVT 3-byte code state.
 - `PictureAspect::from_dtd_image_size`: the aspect a Detailed Timing Descriptor declares by
   an image size of 16 × 9 mm (16:9) or 4 × 3 mm (4:3); any other size declares nothing.
 - `cea861::mode_to_vic` and `mode_to_vic_with`: the VIC that carries a mode's timing, the
