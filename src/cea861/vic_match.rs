@@ -543,8 +543,9 @@ pub(crate) struct Resolved {
     /// The VIC carrying the timing: the one the mode's source names when its timing is that
     /// VIC's, otherwise the timing's lowest VIC.
     pub vic: u8,
-    /// Whether the mode matched the VIC's ×1000/1001 rate.
-    pub fractional: bool,
+    /// Whether the mode matched the VIC's ×1000/1001 rate; `None` when no rate was compared
+    /// (`SourceVicRule::Trust`).
+    pub fractional: Option<bool>,
     /// The caveats raised so far.
     pub caveats: VicCaveats,
     /// Whether the mode's source names this VIC (so the member of a pair is known).
@@ -610,7 +611,7 @@ fn reduced_check(mode: &VideoMode, options: &VicMatchOptions, n: u8) -> Result<R
     }
     Ok(Resolved {
         vic: n,
-        fractional: rate.unwrap_or(false),
+        fractional: rate,
         caveats,
         carried: true,
     })
@@ -632,7 +633,7 @@ pub(crate) fn resolve(mode: &VideoMode, options: &VicMatchOptions) -> Result<Res
     if let (Some(n), SourceVicRule::Trust) = (carried, options.source_vic) {
         return Ok(Resolved {
             vic: n,
-            fractional: false,
+            fractional: None,
             caveats: VicCaveat::TimingUnchecked.flag(),
             carried: true,
         });
@@ -658,7 +659,7 @@ pub(crate) fn resolve(mode: &VideoMode, options: &VicMatchOptions) -> Result<Res
             }
             Ok(Resolved {
                 vic: hit.vic,
-                fractional: hit.fractional,
+                fractional: Some(hit.fractional),
                 caveats,
                 carried: carried == Some(hit.vic),
             })
@@ -882,7 +883,13 @@ pub(crate) fn lookup(query: &VicQuery<'_>, options: &VicMatchOptions) -> Result<
         pair_of(placed.vic),
         placed.aspect_known,
         resolved.fractional,
-        covered_hdmi_vic(mode, placed.vic, resolved.fractional, options),
+        // No rate compared reads as the integral rate, as it always has.
+        covered_hdmi_vic(
+            mode,
+            placed.vic,
+            resolved.fractional.unwrap_or(false),
+            options,
+        ),
         resolved.caveats | placed.caveats,
     ))
 }
@@ -2038,7 +2045,7 @@ mod tests {
         assert!(ok.caveats.has(VicCaveat::TimingUnchecked));
         // The fractional rate is VIC 16's other one.
         let frac = settle(&sparse(16, Some(RefreshRate::fractional(60_000, 1001)))).unwrap();
-        assert!(frac.fractional);
+        assert_eq!(frac.fractional, Some(true));
         // No stated rate is undetermined; a wrong rate or size is a mismatch.
         assert_eq!(
             settle(&sparse(16, None)).unwrap_err(),

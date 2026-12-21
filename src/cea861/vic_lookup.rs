@@ -338,9 +338,11 @@ pub struct VicMatch {
     /// aspect, a `picture_aspect`, or a source that carries a VIC or HDMI_VIC. `false` when
     /// `vic` is the lower member by default.
     pub aspect_known: bool,
-    /// `true` when the mode matched the VIC's ×1000/1001 rate (59.94 Hz for a 60 Hz VIC),
-    /// `false` when it matched the integral rate (60 Hz), whichever clock the table holds.
-    pub fractional: bool,
+    /// `Some(true)` when the mode matched the VIC's ×1000/1001 rate (59.94 Hz for a 60 Hz
+    /// VIC), `Some(false)` when it matched the integral rate (60 Hz), whichever clock the
+    /// table holds; `None` when no rate was compared, which is the case under
+    /// `SourceVicRule::Trust` (the carried VIC is taken as it is).
+    pub fractional: Option<bool>,
     /// `vic`'s HDMI_VIC, if it has one. It belongs to `vic` alone, never to `pair`.
     pub hdmi_vic: Option<u8>,
     caveats: VicCaveats,
@@ -360,7 +362,7 @@ impl VicMatch {
         vic: u8,
         pair: Option<u8>,
         aspect_known: bool,
-        fractional: bool,
+        fractional: Option<bool>,
         hdmi_vic: Option<u8>,
         caveats: VicCaveats,
     ) -> Self {
@@ -523,7 +525,7 @@ mod tests {
             95,
             Some(105),
             true,
-            false,
+            Some(false),
             Some(1),
             VicCaveats::STEREO_IGNORED,
         );
@@ -531,7 +533,7 @@ mod tests {
             (found.vic, found.pair, found.hdmi_vic),
             (95, Some(105), Some(1))
         );
-        assert!(found.aspect_known && !found.fractional);
+        assert!(found.aspect_known && found.fractional == Some(false));
         assert!(found.caveats().has(VicCaveat::StereoIgnored));
         assert!(!found.caveats().has(VicCaveat::PolarityDiffers));
     }
@@ -539,7 +541,7 @@ mod tests {
     #[cfg(feature = "serde")]
     #[test]
     fn a_match_and_a_miss_round_trip_through_serde() {
-        let found = VicMatch::new(16, Some(0), false, true, None, VicCaveats::all());
+        let found = VicMatch::new(16, Some(0), false, Some(true), None, VicCaveats::all());
         let json = serde_json::to_string(&found).unwrap();
         assert_eq!(serde_json::from_str::<VicMatch>(&json).unwrap(), found);
         let miss = NoVic::SourceVicMismatch {

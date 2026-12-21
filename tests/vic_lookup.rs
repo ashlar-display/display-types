@@ -122,11 +122,27 @@ fn both_rates_of_a_vic_by_the_clock_and_by_the_rate() {
             query(&at_clock(n, whole_khz)),
             query(&at_clock(n, slow_khz)),
         );
-        assert_eq!((a.vic, a.fractional), (n, false), "VIC {n} integral clock");
-        assert_eq!((b.vic, b.fractional), (n, true), "VIC {n} fractional clock");
+        assert_eq!(
+            (a.vic, a.fractional),
+            (n, Some(false)),
+            "VIC {n} integral clock"
+        );
+        assert_eq!(
+            (b.vic, b.fractional),
+            (n, Some(true)),
+            "VIC {n} fractional clock"
+        );
         let (c, d) = (lookup(&at_rate(n, whole)), lookup(&at_rate(n, slow)));
-        assert_eq!((c.vic, c.fractional), (n, false), "VIC {n} integral rate");
-        assert_eq!((d.vic, d.fractional), (n, true), "VIC {n} fractional rate");
+        assert_eq!(
+            (c.vic, c.fractional),
+            (n, Some(false)),
+            "VIC {n} integral rate"
+        );
+        assert_eq!(
+            (d.vic, d.fractional),
+            (n, Some(true)),
+            "VIC {n} fractional rate"
+        );
     }
 }
 
@@ -312,4 +328,17 @@ fn every_failure_is_reached_and_read() {
     ] {
         assert!(!err.to_string().is_empty());
     }
+}
+
+#[test]
+fn a_trusted_carried_vic_compares_no_rate_so_it_states_none() {
+    let mode = carrying(bare(16), 16);
+    let trust = VicMatchOptions::new().with_source_vic(SourceVicRule::Trust);
+    let found = mode_to_vic_with(&VicQuery::new(&mode), &trust).unwrap();
+    assert_eq!(found.vic, 16);
+    assert!(found.caveats().has(VicCaveat::TimingUnchecked));
+    assert_eq!(found.fractional, None);
+    // Checked, the same mode states the rate it matched.
+    let checked = mode_to_vic(&mode).unwrap();
+    assert_eq!(checked.fractional, Some(false));
 }
