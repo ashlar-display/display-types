@@ -200,6 +200,10 @@ pub enum NoVic {
         /// The VIC whose timing the mode has.
         vic: u8,
     },
+    /// The mode has borders, and `BorderRule::Reject` says a mode with borders matches no VIC.
+    /// Not a miss of the timing: no field was compared, so the mode may well be a VIC's with
+    /// the setting `AsBlanking`.
+    BordersRejected,
 }
 
 impl fmt::Display for NoVic {
@@ -220,6 +224,9 @@ impl fmt::Display for NoVic {
                 f,
                 "the timing is VIC {vic}'s, but the stated aspect is neither its nor its pair's"
             ),
+            Self::BordersRejected => {
+                write!(f, "the mode has borders, which the border rule rejects")
+            }
         }
     }
 }
@@ -484,6 +491,7 @@ mod tests {
                 differs: TimingFields::WIDTH | TimingFields::HEIGHT,
             },
             NoVic::AspectMismatch { vic: 16 },
+            NoVic::BordersRejected,
         ];
         let messages: std::vec::Vec<_> = all.iter().map(|e| std::format!("{e}")).collect();
         assert_eq!(
@@ -492,6 +500,7 @@ mod tests {
                 "the mode lacks what a VIC match needs: a pixel clock or a refresh rate",
                 "the mode says it is VIC 4, but differs in width, height",
                 "the timing is VIC 16's, but the stated aspect is neither its nor its pair's",
+                "the mode has borders, which the border rule rejects",
             ]
         );
         let _: &dyn core::error::Error = &all[0];

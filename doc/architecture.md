@@ -437,6 +437,7 @@ follows `aspect_rule`.
 | `Undetermined { missing }` | The mode lacks what a match needs; `missing` is a `VicMissing`: `DetailedTiming` (no blanking and no carried VIC), `Porches` (blanking or sync without all the porches and sync widths, and no carried VIC), `ClockAndRate` (no clock and no rate), `RefreshRate` (a check that reads the rate has none: `RoundedRate`, or the reduced check of a carried VIC), `InterlaceReading` (a reading its decoder assumed) |
 | `SourceVicMismatch { vic, differs }` | The mode says it is VIC `vic` (or that VIC's HDMI_VIC), and its timing is no VIC's; without detailed timing, its width, height, scan or rate differ from `vic`'s; `differs` is the `TimingFields` set in which it differs |
 | `AspectMismatch { vic }` | The timing is VIC `vic`'s, and the mode's `picture_aspect` is neither its nor its pair's, under `AspectRule::Strict` |
+| `BordersRejected` | The mode has borders and `BorderRule::Reject` says such a mode matches no VIC; no field was compared, so this is the setting's refusal and not a miss of the timing (also for a mode that carries a VIC) |
 
 **A miss says how near it came.** `NearMiss` holds a `vic` and `differs`, a `TimingFields` set
 (the type `ExactTiming` already uses for the fields in which two declarations differ). On a

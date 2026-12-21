@@ -35,8 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   settings in a `static`.
 - `cea861::NoVic`, `NearMiss` and `VicMissing`: why a mode has no VIC (its timing is no
   VIC's, with the nearest VIC and the fields that differ; it lacks what a match needs; it
-  carries a VIC its timing disagrees with; or its aspect fits neither member under
-  `AspectRule::Strict`). `NoVic` implements `Display` and `core::error::Error`, and
+  carries a VIC its timing disagrees with; its aspect fits neither member under
+  `AspectRule::Strict`; or it has borders under `BorderRule::Reject`, which compares
+  nothing and so is told apart from a miss). `NoVic` implements `Display` and `core::error::Error`, and
   `TimingFields` gains a `Display` that names its fields.
 - `cea861::VicQuery` and `VicMatch`: what a mode-to-VIC lookup is asked (a borrowed mode and
   an optional chosen aspect) and what it answers (the VIC, its aspect pair, whether the

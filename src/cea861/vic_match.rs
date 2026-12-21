@@ -299,6 +299,8 @@ pub(crate) enum TimingMiss {
     Undetermined(VicMissing),
     /// No VIC has this timing.
     NoMatch,
+    /// The mode has borders and the setting rejects them: nothing was compared.
+    BordersRejected,
 }
 
 /// The VIC a mode's timing matched, and what the match could not check or found to differ.
@@ -662,6 +664,7 @@ pub(crate) fn resolve(mode: &VideoMode, options: &VicMatchOptions) -> Result<Res
             })
         }
         Err(TimingMiss::Undetermined(missing)) => Err(NoVic::Undetermined { missing }),
+        Err(TimingMiss::BordersRejected) => Err(NoVic::BordersRejected),
         Err(TimingMiss::NoMatch) => Err(match carried {
             Some(vic) => NoVic::SourceVicMismatch {
                 vic,
@@ -1036,7 +1039,7 @@ fn find_timing_with(
     }
     let bordered = mode.h_border != 0 || mode.v_border != 0;
     if bordered && options.borders == BorderRule::Reject {
-        return Err(TimingMiss::NoMatch);
+        return Err(TimingMiss::BordersRejected);
     }
 
     let ctx = Search {
@@ -1548,7 +1551,10 @@ mod tests {
         assert_eq!(hit.vic, 16);
         assert!(hit.caveats.has(VicCaveat::BordersAsBlanking));
         let reject = VicMatchOptions::new().with_borders(BorderRule::Reject);
-        assert_eq!(find_timing(&bordered, &reject), Err(TimingMiss::NoMatch));
+        assert_eq!(
+            find_timing(&bordered, &reject),
+            Err(TimingMiss::BordersRejected)
+        );
 
         let mut stereo = vic(16);
         stereo.stereo = StereoMode::FieldSequentialRightFirst;

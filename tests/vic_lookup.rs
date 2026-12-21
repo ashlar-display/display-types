@@ -289,11 +289,21 @@ fn every_failure_is_reached_and_read() {
         NoVic::AspectMismatch { vic: 2 }
     );
     // Rejections the settings make: borders under `Reject`.
-    let mut bordered = vic(16);
+    let mut bordered = bare(16);
     bordered.h_border = 8;
     bordered.h_blank = Some(280 - 16);
     let reject = options.with_borders(BorderRule::Reject);
-    assert!(mode_to_vic_with(&VicQuery::new(&bordered), &reject).is_err());
+    assert_eq!(
+        mode_to_vic_with(&VicQuery::new(&bordered), &reject).unwrap_err(),
+        NoVic::BordersRejected
+    );
+    // The same mode carrying VIC 16 is rejected for its borders, not reported as a VIC 16
+    // that differs in no field.
+    let bordered = carrying(bordered, 16);
+    assert_eq!(
+        mode_to_vic_with(&VicQuery::new(&bordered), &reject).unwrap_err(),
+        NoVic::BordersRejected
+    );
     // Every failure reads.
     for err in [
         mode_to_vic(&off).unwrap_err(),
