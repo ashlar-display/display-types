@@ -123,6 +123,12 @@ pub enum PictureAspect {
     R256_135,
 }
 
+/// The DTD image size codes that state an aspect instead of a size, `(width, height)` in
+/// the descriptor's millimetre fields: 16 and 9 for 16:9, 4 and 3 for 4:3 (VESA E-EDID,
+/// the detailed timing's image size fields).
+const DTD_SIZE_CODE_16_9: (u16, u16) = (16, 9);
+const DTD_SIZE_CODE_4_3: (u16, u16) = (4, 3);
+
 impl PictureAspect {
     /// The ratio as its name states it: `(width, height)`, so `R16_9` is `(16, 9)`.
     pub const fn ratio(self) -> (u16, u16) {
@@ -169,8 +175,8 @@ impl PictureAspect {
     /// reads as 16:9, which is why a parser keeps the millimetre reading a setting.
     pub const fn from_dtd_image_size(width_mm: u16, height_mm: u16) -> Option<Self> {
         match (width_mm, height_mm) {
-            (16, 9) => Some(Self::R16_9),
-            (4, 3) => Some(Self::R4_3),
+            DTD_SIZE_CODE_16_9 => Some(Self::R16_9),
+            DTD_SIZE_CODE_4_3 => Some(Self::R4_3),
             _ => None,
         }
     }

@@ -137,6 +137,23 @@ pub(crate) struct VicRates {
     pub fractional_khz: Option<u32>,
 }
 
+/// A rate that is a multiple of this many hertz has a ×1000/1001 rate in the table: 24, 30,
+/// 60, 120 and 240 do, 25, 50 and 100 do not.
+const FRACTIONAL_RATE_STEP_HZ: u32 = 6;
+
+/// The heights of the table's two 480i/576i-era 59.94 Hz families (240 and 480 lines) whose
+/// stored clock is the ×1000/1001 one, where every other VIC stores the integral one.
+const FRACTIONAL_CLOCK_HEIGHTS: [u16; 2] = [240, 480];
+
+/// The widths at which the table holds a pixel-repeated format: the 720-wide format twice
+/// and four times.
+const REPEATED_WIDTHS: [u16; 2] = [1440, 2880];
+
+/// The HDMI_VIC codes of 4096 × 2160 at 24 Hz and 3840 × 2160 at 25 Hz: the two whose rate
+/// the settings `hdmi_vic_4` and `hdmi_vic_2` decide.
+const HDMI_VIC_4: u8 = 4;
+const HDMI_VIC_2: u8 = 2;
+
 impl VicRates {
     /// The rates of a mode of the VIC table, or `None` for a mode with no pixel clock or no
     /// whole-hertz rate (a table mode always has both).
@@ -147,7 +164,7 @@ impl VicRates {
             return None;
         }
         let integral_hz = rate.numer();
-        if integral_hz % 6 != 0 {
+        if integral_hz % FRACTIONAL_RATE_STEP_HZ != 0 {
             return Some(Self {
                 integral_hz,
                 integral_khz: clock,
@@ -158,7 +175,7 @@ impl VicRates {
             // Rounded to the nearest kHz, halves up.
             u32::try_from((u64::from(clock) * numer + denom / 2) / denom).ok()
         };
-        let (integral_khz, fractional_khz) = if vic.height == 240 || vic.height == 480 {
+        let (integral_khz, fractional_khz) = if FRACTIONAL_CLOCK_HEIGHTS.contains(&vic.height) {
             (scaled(1001, 1000)?, clock)
         } else {
             (clock, scaled(1000, 1001)?)
@@ -413,7 +430,7 @@ const UNREPEATED_WIDTH: u16 = 720;
 /// or a horizontal quantity does not divide. A form at another width (a 2880-wide VIC halved
 /// to 1440) is not an unrepeated form: it would equal a 1440-wide VIC's own timing.
 fn unrepeated_form(vic: &VideoMode, width: u16) -> Option<VideoMode> {
-    if (vic.width != 1440 && vic.width != 2880) || width != UNREPEATED_WIDTH {
+    if !REPEATED_WIDTHS.contains(&vic.width) || width != UNREPEATED_WIDTH {
         return None;
     }
     let factor = vic.width / width;
@@ -854,7 +871,7 @@ fn covered_hdmi_vic(
 ) -> Option<u8> {
     let k = hdmi_vic_of(vic)?;
     let slowed = match k {
-        4 | 2 => {
+        HDMI_VIC_4 | HDMI_VIC_2 => {
             let table = vic_to_mode(vic)?;
             if VicRates::of(&table).is_some_and(|rates| rates.has_fractional()) {
                 fractional
@@ -865,8 +882,8 @@ fn covered_hdmi_vic(
         _ => false,
     };
     let covered = match k {
-        4 => !slowed || options.hdmi_vic_4 == HdmiVic4Rates::BothRates,
-        2 => !slowed || options.hdmi_vic_2 == HdmiVic2Rates::BothRates,
+        HDMI_VIC_4 => !slowed || options.hdmi_vic_4 == HdmiVic4Rates::BothRates,
+        HDMI_VIC_2 => !slowed || options.hdmi_vic_2 == HdmiVic2Rates::BothRates,
         _ => true,
     };
     covered.then_some(k)
