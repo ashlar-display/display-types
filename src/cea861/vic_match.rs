@@ -1,12 +1,12 @@
-//! The mode-to-VIC lookup's engine, built in stages.
+//! The mode-to-VIC lookup's engine.
 //!
-//! Private until every setting is honoured: nothing here is exported, so no caller can get a
-//! half-implemented rule. Done so far: the geometry comparison against one VIC's table row,
-//! the rate (the VIC's two clocks, the clock window, the rate alone, `RateDisagrees`), and the
-//! timing search: the lowest VIC whose geometry and rate match, under the interlace, border and
-//! polarity settings, with the vertical variants, pixel repetition and VIC 1's fallback, and
-//! the near-miss pass, the carried-VIC rules, the pair and aspect member, and the assembly of
-//! the `VicMatch` (`lookup`), which `mode_to_vic` and `mode_to_vic_with` call.
+//! Private: the public entry points are `mode_to_vic` and `mode_to_vic_with` (in
+//! `vic_lookup`), which call [`lookup`]. The engine holds the geometry comparison against one
+//! VIC's table row, the rate (the VIC's two clocks, the clock window, the rate alone,
+//! `RateDisagrees`), the timing search (the lowest VIC whose geometry and rate match, under
+//! the interlace, border and polarity settings, with the vertical variants, pixel repetition
+//! and VIC 1's fallback), the near-miss pass, the carried-VIC rules, the pair and aspect
+//! member, and the assembly of the `VicMatch`.
 
 use crate::cea861::vic_lookup::{
     NearMiss, NoVic, VicCaveat, VicCaveats, VicMatch, VicMissing, VicQuery,

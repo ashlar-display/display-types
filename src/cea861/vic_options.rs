@@ -112,8 +112,11 @@ setting! {
 setting! {
     /// Which rates HDMI_VIC 2 (3840×2160 at 25 Hz) covers.
     ///
-    /// The setting matters under the exact-clock tolerances: a 24.975 Hz clock is inside
-    /// HDMI_VIC 2's window under the default tolerance either way.
+    /// The setting decides only whether a match carries the HDMI_VIC: a 24.975 Hz clock is
+    /// inside VIC 94's window under the default tolerance (VIC 94 has no ×1000/1001 rate, so
+    /// it matches at its integral rate), and this says whether that match is also HDMI_VIC 2.
+    /// Under the exact-clock tolerances a 24.975 Hz clock matches no VIC 94 at all, so the
+    /// setting is not reached there.
     HdmiVic2Rates {
         /// 25 Hz only.
         IntegerOnly,
