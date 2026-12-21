@@ -12,9 +12,10 @@
 //! display data parsers (e.g. EDID, DisplayID) and consumed by negotiation engines.
 //!
 //! Beside the types it holds the standards' fixed data: the VIC and DMT timing tables
-//! ([`cea861::vic_to_mode`], [`dmt::dmt_to_mode`]), the codes and named timings a mode
+//! ([`cea861::vic_to_mode`], [`dmt::dmt_to_mode`]), the reverse lookup from a mode to its VIC
+//! ([`cea861::mode_to_vic`]; its choices are settings the caller passes), the codes and named timings a mode
 //! can be declared by ([`ModeSource`], [`EstablishedTimings`], [`CvtRates`]), and the CVT
-//! formulas ([`timing`]). Its functions are pure and make no judgement: they look a code
+//! formulas ([`timing`]). Its functions are pure and make no judgement of their own: they look a code
 //! up, compute a formula, or decode one field's value from that field's bytes; reading an
 //! EDID (walking it, locating and validating fields, warning) is the parser's. Where a list
 //! of modes has to be ordered or grouped, [`mode_list`] offers the mechanism and presets,
@@ -133,9 +134,9 @@ pub use displayid::{
 /// Consumer-facing capability types.
 pub mod capabilities;
 pub use capabilities::{
-    CvtAlgorithm, DisplayIdInterlaceReading, DtdBorderReading, DtdInterlaceReading, EdidVersion,
-    FieldRule, InterlaceDecoding, InterlaceReading, RefreshRate, Scan, StereoMode, SyncDefinition,
-    TypeIiiRate, TypeIxStereoMode, VideoMode,
+    AspectCode, CvtAlgorithm, DisplayIdInterlaceReading, DtdBorderReading, DtdInterlaceReading,
+    EdidVersion, FieldRule, InterlaceDecoding, InterlaceReading, PictureAspect, RefreshRate, Scan,
+    StereoMode, SyncDefinition, TypeIiiRate, TypeIxStereoMode, VideoMode,
 };
 #[cfg(any(feature = "alloc", feature = "std"))]
 pub use capabilities::{DisplayCapabilities, ExtensionData, ParseWarning};

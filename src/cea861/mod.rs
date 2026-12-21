@@ -33,6 +33,17 @@ pub mod misc;
 /// Well-known IEEE OUI constants for identifying vendor-specific blocks.
 pub mod oui;
 
+/// The types of the mode-to-VIC lookup's answer: its caveats.
+pub mod vic_lookup;
+
+mod vic_match;
+
+/// The settings of the mode-to-VIC lookup.
+pub mod vic_options;
+
+/// The clock tolerance of the mode-to-VIC lookup and its validated values.
+pub mod vic_tolerance;
+
 /// VIC-to-VideoMode lookup table for CEA-861 Video Identification Codes.
 pub mod vic_table;
 
@@ -67,7 +78,19 @@ pub use vesa_dddb::VesaDisplayDeviceBlock;
 pub use vesa_transfer::DtcPointEncoding;
 #[cfg(any(feature = "alloc", feature = "std"))]
 pub use vesa_transfer::VesaTransferCharacteristic;
-pub use vic_table::vic_to_mode;
+pub use vic_lookup::{
+    NearMiss, NoVic, VicCaveat, VicCaveats, VicMatch, VicMissing, VicQuery, mode_to_vic,
+    mode_to_vic_with,
+};
+pub use vic_options::{
+    AspectRule, BorderRule, HdmiVic2Rates, HdmiVic4Rates, InterlaceRule, PolarityRule,
+    RepetitionRule, SourceVicRule, VerticalVariants, Vic1Fallback, VicMatchOptions,
+};
+pub use vic_table::{hdmi_vic_to_mode, hdmi_vic_to_vic, vic_to_mode};
+pub use vic_tolerance::{
+    ClockTolerance, MAX_TOLERANCE_KHZ, MAX_TOLERANCE_PPM, ToleranceKhz, ToleranceOutOfRange,
+    TolerancePpm,
+};
 pub use video_capability::{VideoCapability, VideoCapabilityFlags};
 pub use vtdb::{T7VtdbBlock, T10VtdbEntry};
 #[cfg(any(feature = "alloc", feature = "std"))]

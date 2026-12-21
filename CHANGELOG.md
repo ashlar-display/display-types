@@ -7,6 +7,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `PictureAspect` (the eight ratios a DisplayID timing can declare) and
+  `VideoMode::picture_aspect`, with `with_picture_aspect`: the picture aspect a source
+  declares for a format, which tells VIC 2 from VIC 3. `vic_to_mode` fills it for every VIC
+  (the aspect Linux's, libdisplay-info's and NVIDIA's tables all state); `None` in a mode
+  nothing declared one for. `ExactTiming` does not compare it.
+- `cea861::hdmi_vic_to_mode` and `hdmi_vic_to_vic`: the mode of an HDMI_VIC (1 to 4,
+  the 4K timings of VICs 95, 94, 93 and 98) and the VIC it stands for. The mode carries the
+  HDMI_VIC as its `source`. piaf had this function privately.
+- `cea861::VicCaveat` and `VicCaveats`: the things a mode-to-VIC match could not check or
+  found to differ (thirteen so far), and the `Copy` set that carries them, with
+  `iter_caveats`. Gate on a caveat by name, never on the set being empty: a later version
+  may raise a new one.
+- `cea861::{VerticalVariants, BorderRule, InterlaceRule, PolarityRule, SourceVicRule,
+  HdmiVic4Rates, HdmiVic2Rates, Vic1Fallback, RepetitionRule, AspectRule}`: the settings of
+  the mode-to-VIC lookup, each a place where the public implementations differ, with the
+  default most of them share (or a chosen one) and every other behaviour as a value.
+- `cea861::ClockTolerance`, with `TolerancePpm` and `ToleranceKhz`, `MAX_TOLERANCE_PPM`,
+  `MAX_TOLERANCE_KHZ` and `ToleranceOutOfRange`: how closely a mode's pixel clock must match
+  a VIC's. The two values are validated and an out-of-range one is an error, never clamped
+  (a window as wide as the clock would match every mode); they deserialize through the same
+  check.
+- `cea861::VicMatchOptions`: all the lookup's settings in one `Copy` struct. `new()` gives
+  the defaults and `with_*` changes one setting; both are `const fn`, so a caller can keep its
+  settings in a `static`.
+- `cea861::NoVic`, `NearMiss` and `VicMissing`: why a mode has no VIC (its timing is no
+  VIC's, with the nearest VIC and the fields that differ; it lacks what a match needs; it
+  carries a VIC its timing disagrees with; its aspect fits neither member under
+  `AspectRule::Strict`; or it has borders under `BorderRule::Reject`, which compares
+  nothing and so is told apart from a miss). `NoVic` implements `Display` and `core::error::Error`, and
+  `TimingFields` gains a `Display` that names its fields.
+- `cea861::VicQuery` and `VicMatch`: what a mode-to-VIC lookup is asked (a borrowed mode and
+  an optional chosen aspect) and what it answers (the VIC, its aspect pair, whether the
+  aspect is known, whether the rate matched is the ×1000/1001 one, the VIC's HDMI_VIC, and
+  the caveats).
+- `AspectCode`, `PictureAspect::ratio` and `PictureAspect::from_size`: the 4-bit aspect code
+  of a DisplayID timing (`from_byte` reads bits 3:0: values 0 to 7 are the eight ratios, 8 is
+  `Undefined`, 9 to 15 are `Reserved` holding the value), a ratio's width and height, and the
+  aspect a picture size reduces to when it is one of the eight. A parser decides what 8 means
+  from the block type; these hold the decoding once.
+- `PictureAspect::from_standard_timing_bits` and `from_cvt_code_bits`: the aspect the two
+  aspect bits of a standard timing (1:1 before EDID 1.3 for `00`) or of a CVT 3-byte code state.
+- `PictureAspect::from_aspect_multiplier`: the aspect a DisplayID Type VI timing's aspect
+  multiplier (ratio in steps of 3/256) names, when it is the floor or ceiling of one of the
+  eight ratios.
+- `PictureAspect::from_dtd_image_size`: the aspect a Detailed Timing Descriptor declares by
+  an image size of 16 × 9 mm (16:9) or 4 × 3 mm (4:3); any other size declares nothing.
+- `cea861::mode_to_vic` and `mode_to_vic_with`: the VIC that carries a mode's timing, the
+  reverse of `vic_to_mode`. The mode's detailed timing, pixel clock or refresh rate, and
+  sync polarity are compared with the table's rows (the porches, sync widths and blanking
+  by name, the clock inside a tolerance); the lowest VIC with the mode's timing is the
+  answer, and the member of an aspect pair comes from the mode's `picture_aspect`, a VIC
+  the mode carries, or an aspect the caller chooses on the `VicQuery`. What a match could
+  not check or found to differ comes back as caveats, and a mode with no VIC says why and
+  how near it came. Every place where the public implementations differ is a setting in
+  `VicMatchOptions`. The lookup does no I/O and no allocation.
+
+### Changed
+
+- `vic_to_mode` and `hdmi_vic_to_mode` now return a mode with `picture_aspect` set (it was
+  `None` before), so a mode a caller built by hand to compare with `vic_to_mode(n)` through
+  `==` differs; `ExactTiming` does not compare the aspect and is unaffected. `VideoMode`
+  derives `PartialEq` over every field, so compare timing with `ExactTiming` or set the aspect.
+
 ### Internal
 
 - Release Tag and Publish use the shared workflows: publish runs `ci.yml` itself on the
