@@ -59,6 +59,11 @@ setting! {
 
 setting! {
     /// What a difference in interlace (progressive against interlaced) does.
+    ///
+    /// Only the scan flag is left out of the comparison under `Report` and `Ignore`. The
+    /// vertical blanking is per field for an interlaced mode and for the frame for a
+    /// progressive one, so a mode whose flag is wrong and whose blanking is the other's still
+    /// differs in `V_BLANK` and has no VIC under any of the three.
     InterlaceRule {
         /// A difference is no match.
         Compare,

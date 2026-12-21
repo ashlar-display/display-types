@@ -342,3 +342,23 @@ fn a_trusted_carried_vic_compares_no_rate_so_it_states_none() {
     let checked = mode_to_vic(&mode).unwrap();
     assert_eq!(checked.fractional, Some(false));
 }
+
+#[test]
+fn leaving_the_scan_flag_out_does_not_make_the_blanking_agree() {
+    // VIC 5 (1080i) with its flag changed to progressive: its vertical blanking is still the
+    // field's, which is not a progressive frame's.
+    let mut mode = bare(5);
+    mode.scan = Scan::Progressive;
+    for rule in [InterlaceRule::Report, InterlaceRule::Ignore] {
+        let options = VicMatchOptions::new().with_interlace(rule);
+        let miss = mode_to_vic_with(&VicQuery::new(&mode), &options).unwrap_err();
+        let NoVic::NotACtaTiming { nearest } = miss else {
+            panic!("{rule:?}: {miss:?}");
+        };
+        assert_eq!(
+            (nearest.vic, nearest.differs),
+            (5, TimingFields::V_BLANK),
+            "{rule:?}"
+        );
+    }
+}
