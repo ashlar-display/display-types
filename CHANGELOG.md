@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Internal
 
 - Coverage runs the shared steps in `ashlar-display/.github`, and the ratchet commit is signed.
+- Mutation testing (cargo-mutants) runs the shared workflow in `ashlar-display/.github`: on
+  pull requests for the changed lines, weekly in full.
 
 ## [0.8.1] - 2026-12-21
 
