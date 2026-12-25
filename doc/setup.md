@@ -18,6 +18,7 @@ cargo clippy --all-targets -- -D warnings
 cargo clippy --all-targets --no-default-features -- -D warnings
 cargo clippy --all-targets --no-default-features --features alloc -- -D warnings
 cargo clippy --all-targets --features serde -- -D warnings
+cargo clippy --all-targets --no-default-features --features serde -- -D warnings
 cargo rustdoc --all-features -- -D warnings
 ```
 
@@ -28,6 +29,7 @@ cargo test                                         # std (default)
 cargo test --features serde                        # std + serde
 cargo test --no-default-features --features alloc  # alloc only
 cargo test --no-default-features                   # bare no_std
+cargo test --no-default-features --features serde  # serde, no alloc
 ```
 
 The README's examples run as doctests with the others. See [testing.md](testing.md) for
@@ -56,6 +58,7 @@ cargo msrv verify -- cargo test --locked
 cargo msrv verify -- cargo test --locked --features serde
 cargo msrv verify -- cargo test --locked --no-default-features --features alloc
 cargo msrv verify -- cargo test --locked --no-default-features
+cargo msrv verify -- cargo test --locked --no-default-features --features serde
 cargo msrv verify --target thumbv7em-none-eabi \
   -- cargo build --locked --no-default-features --features alloc --target thumbv7em-none-eabi
 cargo msrv verify --target thumbv7em-none-eabi \

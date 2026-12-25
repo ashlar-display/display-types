@@ -67,8 +67,8 @@ that feature instead of failing.
 
 Tests that need heap types are gated on `alloc` or `std`, and the serde tests on `serde`,
 like the code they test. CI runs the tests with the default features, with `serde`, with
-`alloc` only and with no default features, so each gate is exercised; the same sets run
-on the MSRV. The bare `no_std` and `alloc`-only builds are compiled for
+`alloc` only, with no default features and with `serde` but no `alloc`, so each gate is
+exercised; the same sets run on the MSRV. The bare `no_std` and `alloc`-only builds are compiled for
 `thumbv7em-none-eabi`, which has no `std`.
 
 ## Coverage

@@ -214,8 +214,8 @@ impl PictureAspect {
     /// multiplier, 0 included, names none.
     ///
     /// The tolerance is this crate's: the standard defines the field and says nothing of
-    /// how a ratio is rounded into it, and the survey found no implementation that reads it
-    /// as an aspect.
+    /// how a ratio is rounded into it, and no implementation that reads it as an aspect was
+    /// found.
     pub const fn from_aspect_multiplier(multiplier: u8) -> Option<Self> {
         let mut i = 0;
         while i < Self::ALL.len() {
@@ -1652,6 +1652,7 @@ mod serde_tests {
 
     /// A dump written before `modes_order` existed (0.6.0) loads, its list taken as kept as
     /// declared.
+    #[cfg(any(feature = "alloc", feature = "std"))]
     #[test]
     fn dump_without_modes_order_still_loads() {
         let caps = DisplayCapabilities {

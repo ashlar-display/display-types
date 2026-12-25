@@ -14,8 +14,9 @@ named timings a mode can be declared by, the CVT reduced-blanking formulas, pixe
 estimation, color capability derivation, and the mode → VIC lookup. A function looks a code
 up, computes a formula, or decodes one field's value from that field's bytes
 (`EstablishedTimings::from_bytes`, `DisplayGamma::from_edid_byte`); none of them makes a
-judgement, except where the stack's provenance rule puts a behaviour's settings in the crate
-that implements it: the mode → VIC lookup's defaults.
+judgement, with one exception. Where drivers behave differently, the crate that implements the
+behaviour has the settings for it and their defaults: here, those of the mode → VIC lookup and
+`ForumBlocks`.
 
 Reading an EDID is the parser's: walking its blocks, locating and validating each field,
 applying the caller's decode options and warning about what is wrong. Choosing among a
@@ -239,7 +240,7 @@ with and without `alloc`.
   engine. Where a consumer needs a policy applied to a list of modes (an order, a rule for
   which declarations are one mode), the policy is a trait the caller supplies; the crate
   offers presets, and each default says that it is chosen, not taken from a standard. The
-  mode → VIC lookup's defaults are the exception the provenance rule makes: they are the
+  mode → VIC lookup's defaults are the exception described at the top: they are the
   sources' majority or a recorded choice, and every other value is a setting.
 - **Stable for consumers.** Structs that may gain fields are `#[non_exhaustive]`, so a
   field can be added without a breaking release; small values that are complete by
@@ -265,8 +266,7 @@ carry a given mode. How a mode is taken to be a VIC is behaviour of HDMI sources
 rules come from public source implementations, read at the commits under [Lookup
 sources](#lookup-sources). Where all agree the behaviour is fixed; where a majority agrees it
 is the default of a setting and the others are its values; where none does, the default is
-chosen and recorded as chosen. The evidence, with verbatim excerpts, is the reference survey
-in the stack repository (`reviews/vic-lookup-refsurvey-2026-11/`).
+chosen and recorded as chosen.
 
 **What it answers, and what it leaves.** The lookup says which VIC and HDMI_VIC carry the
 mode's timing, and how sure it is. Which one to send (the AVI VIC or the HDMI_VIC, under the
@@ -278,7 +278,7 @@ require repetition (the 1440-wide and 2880-wide ones) and which allow it is VIC 
 this crate's tables, but it is a claim about what a source must send, so it needs its own
 citations, and display-types does not hold it: the decision to put VIC facts here stops at
 what the lookup needs to match a timing. The InfoFrame builder (graver) holds the repetition
-table with its own survey. Until it does, this crate's `vic_to_mode` gives the full-width,
+table with its own citations. Until it does, this crate's `vic_to_mode` gives the full-width,
 full-clock mode and says nothing about repetition.
 
 **What the move changes in piaf.** `hdmi_vic_to_mode` moves here and gives
@@ -617,14 +617,14 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
   `AspectDiffers` whenever the returned VIC's own aspect is not the stated one. The reason for
   this default: the nearer ratio is the least distorted picture, it always returns a VIC (as
   NVIDIA and Tegra do), and it never drops a VIC the timing carries, as `Strict` does (a mode
-  without a VIC is sent as VIC 0, §6 of the survey). It is not NVIDIA's rule: NVIDIA
+  without a VIC is sent as VIC 0 [1][7]). It is not NVIDIA's rule: NVIDIA
   compares, for each member, the width that member's height would give at the stated
   aspect, rounded half up, with that member's own width, and takes the second member only
   when its difference is smaller [2]. The two differences are in different units, so the
   4:3/16:9 pair gives 16:9 for 16:9 and 256:135 but 4:3 for 16:10, 15:9, 2:1, 12:5, 21:9 and
-  64:27, and the 16:9/64:27 pair differs from the nearer ratio at 32:9 (`aspect-pair-check.py`
-  in the survey). `NvidiaPair` [2] is that rule, and, as NVIDIA does, never reads the
-  aspect for a VIC with no pair; it still reports `AspectDiffers`. A pair is two VICs the
+  64:27, and the 16:9/64:27 pair differs from the nearer ratio at 32:9.
+  `NvidiaPair` [2] is that rule, and, as NVIDIA does, never reads the aspect for a VIC with no
+  pair; it still reports `AspectDiffers`. A pair is two VICs the
   table holds with one timing (`ExactTiming`, which ignores the aspect): 54 of them, found
   by comparing and not listed in code. NVIDIA's own list holds 41 [2]; the other 13 are VICs
   it predates (108 and above), and `NvidiaPair` applies its measure to them too (chosen: the
@@ -744,7 +744,7 @@ timing (for an interlaced one, piaf's half-line option decides the total). It is
 the HDMI_VIC match as it governs the VIC match: Linux applies the same picosecond rule to
 both (`drm_edid.c:4540–4541`), and Tegra the same ±0.5% (`hdmi2.0.c:2259`) [1][4]; the NVIDIA
 code read here matches a timing against its CEA table only (its HDMI_VIC mode pool is not
-examined, survey §4).
+examined).
 
 **Versioning of the lookup** (decided 2026-11-26, the rest 2026-12-19). What the lookup
 returns for an input under the default settings is what the sink sees, as the VIC in the frames a
@@ -773,7 +773,7 @@ source sends, so a change to it is a breaking change of this crate, released as 
   nothing more. Frozen named presets (`VicMatchOptions::v1()`) were weighed and not added: a
   preset cannot freeze outcomes while the table beneath it can be corrected, and a breaking
   release is the point at which a caller moves anyway. This is also why the defaults are
-  settled by the survey now, since moving one later is a release train (see Versioning).
+  settled from the sources now, since moving one later is a release train (see Versioning).
 
 **Tests of the lookup.** The tests write their own expected values (a hand-written aspect and
 rate per VIC, hand-computed aspect vectors), and not values the code under test produces
@@ -785,8 +785,8 @@ name, they cover:
   itself. `hdmi_vic_to_mode(k)` returns the VIC whose `hdmi_vic` is `k`, for k = 1 to 4.
 - **The aspect of every VIC**, by hand, and the vectors of `AspectRule`: the stated ratios
   4:3, 16:9, 16:10, 15:9, 2:1, 12:5, 21:9, 64:27 and 256:135 against the 4:3/16:9 pair, and
-  32:9 against the 16:9/64:27 pair, with the member each rule gives (the survey's
-  `aspect-pair-check.py` output, written out, not computed by the lookup).
+  32:9 against the 16:9/64:27 pair, with the member each rule gives (worked
+  out apart from the lookup from each rule's definition, and written out).
 - **Rates**: VICs 1, 2, 16 and 98 at both rates, by the clock and by the rate alone; VICs 8
   and 23 (their bullet); the overlap of the two windows at the default tolerance.
 - **Every caveat and every `NoVic` variant is reached** by one input, and its `Display`
@@ -800,8 +800,7 @@ options are `#[non_exhaustive]`, so a crate outside this one cannot write one ou
 `VicMatch` by running the lookup on a mode that produces it: the tests above name, for each
 caveat and each `NoVic`, a mode and the settings that raise it, and are the recipes. The
 options have `const fn new()` and `with_*`. A constructor or a `test-support` feature, should
-a consumer need a `VicMatch` without a matching mode, is a question for the stack-wide pass
-over how result types are built, and not decided here.
+a consumer need a `VicMatch` without a matching mode, is not decided.
 
 ### Lookup sources
 

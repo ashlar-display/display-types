@@ -725,7 +725,7 @@ const fn axb_div_c(a: u64, b: u64, c: u64) -> u64 {
 /// Whether the second member of a pair is the one `NvidiaPair` takes for the stated aspect:
 /// for each member, the width its aspect height gives at the stated aspect, against the
 /// member's aspect width, and the second only when its difference is smaller (`nvt_edidext_861.c`
-/// `:2245`–`:2266`, in the survey's `aspect-pair-check.py`).
+/// `:2245`–`:2266`).
 fn nvidia_takes_second(stated: PictureAspect, first: PictureAspect, second: PictureAspect) -> bool {
     let (x, y) = aspect_ratio(stated);
     let diff = |member: PictureAspect| {
@@ -2261,10 +2261,10 @@ mod tests {
         assert_eq!(placed(&stating(1, R4_3), None, &options).unwrap().vic, 1);
     }
 
-    /// The member each rule gives for each aspect, from the survey's `aspect-pair-check.py`
-    /// (NVIDIA's list pairs VICs 2 and 3, and VICs 4 and 69), written out.
+    /// The member each rule gives for each aspect, worked out apart from the lookup from each
+    /// rule's definition and written out (NVIDIA's list pairs VICs 2 and 3, and VICs 4 and 69).
     #[test]
-    fn the_rules_choose_as_the_survey_vectors_say() {
+    fn the_rules_choose_the_members_worked_out_apart() {
         let nearest = VicMatchOptions::new();
         let nvidia = VicMatchOptions::new().with_aspect_rule(AspectRule::NvidiaPair);
         let first = VicMatchOptions::new().with_aspect_rule(AspectRule::FirstMatch);
