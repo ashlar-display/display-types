@@ -351,9 +351,10 @@ impl HdmiForumSinkCap {
 ///
 /// - **Linux** decodes the blocks in EDID order (`4dce97c6c265`
 ///   `drivers/gpu/drm/drm_edid.c:6654`–`:6662`). SCDC and scrambling support, once found, stay
-///   (`:6337`–`:6341`, `:6362`–`:6368`). For the rest the later block wins, as far as it
-///   reaches: 4:2:0 deep colour, ALLM and the VRR range (`:6222`–`:6250`), and a TMDS rate above
-///   340 MHz (`:6358`–`:6360`).
+///   (`:6337`–`:6341`, `:6362`–`:6368`). The later block wins, as far as it reaches, for 4:2:0
+///   deep colour, ALLM and the VRR range (`:6222`–`:6250`), and with a TMDS rate above 340 MHz
+///   (`:6358`–`:6360`). The FRL rate and DSC are taken from the later block only if their byte
+///   is not zero (`:6371`–`:6375`, `:6381`–`:6382`); otherwise the earlier block's stay.
 /// - **Amlogic**'s later block wins, as far as it reaches; a shorter one leaves the earlier
 ///   block's remaining values (CoreELEC common_drivers `44c281f03228`
 ///   `drivers/media/vout/hdmitx_common/hdmitx_edid_parse.c:1699`–`:1736`).
