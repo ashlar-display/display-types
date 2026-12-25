@@ -15,6 +15,6 @@ jobs:
       contents: write # the promote commit, its branch and the tag
       actions: write # `gh workflow run publish.yml` (workflow_dispatch)
       pull-requests: write # the promote PR into main
-    uses: ashlar-display/.github/.github/workflows/release-tag.yml@a5f0b404adee88240edf411b36caac133a6e0a40 # v1.2.1
+    uses: ashlar-display/.github/.github/workflows/release-tag.yml@c2f1b105c435415d40bad17a971fee0f8e7f7627 # v1.4.3
     with:
       workflows: ci.yml coverage.yml

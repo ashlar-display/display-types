@@ -23,7 +23,7 @@ jobs:
   prepare:
     permissions:
       contents: read
-    uses: ashlar-display/.github/.github/workflows/publish-prepare.yml@a5f0b404adee88240edf411b36caac133a6e0a40 # v1.2.1
+    uses: ashlar-display/.github/.github/workflows/publish-prepare.yml@c2f1b105c435415d40bad17a971fee0f8e7f7627 # v1.4.3
 
   ci:
     needs: prepare
@@ -54,7 +54,7 @@ jobs:
     permissions:
       id-token: write # crates.io trusted publishing
       contents: write # the GitHub release
-    uses: ashlar-display/.github/.github/workflows/publish.yml@a5f0b404adee88240edf411b36caac133a6e0a40 # v1.2.1
+    uses: ashlar-display/.github/.github/workflows/publish.yml@c2f1b105c435415d40bad17a971fee0f8e7f7627 # v1.4.3
     with:
       crate-sha256: ${{ needs.prepare.outputs.crate-sha256 }}
       toolchain: ${{ needs.prepare.outputs.toolchain }}
