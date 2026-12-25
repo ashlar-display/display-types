@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Documentation: `HdmiVsdbFlags` was said to be byte 8 of the data block, and it is byte 6,
   counting the header as byte 0. `HdmiVsdb` now gives the byte of every field in that count.
+- Documentation: `HdrStaticMetadata`'s luminance fields were said to be `None` only when the
+  byte is absent (or, for the minimum, without a maximum). A byte of 0 states no value too.
 
 ### Internal
 

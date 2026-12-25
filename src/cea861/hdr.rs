@@ -16,6 +16,10 @@ bitflags::bitflags! {
 }
 
 /// Decoded HDR Static Metadata Data Block (extended tag `0x06`).
+///
+/// A luminance byte of 0 states no value, so a parser leaves that field `None`. piaf can read
+/// it by the formula instead (its `HdrLuminanceZero`, which names the implementations behind
+/// both readings).
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq)] // no Eq: contains f32
@@ -26,16 +30,16 @@ pub struct HdrStaticMetadata {
     pub static_metadata_descriptors: u8,
     /// Desired content maximum luminance in cd/m², decoded from byte 3.
     ///
-    /// Encoded as `50 × 2^(raw / 32)`. `None` when the byte is absent.
+    /// Encoded as `50 × 2^(raw / 32)`. `None` when the byte is absent or states no value.
     pub max_luminance: Option<f32>,
     /// Desired content maximum frame-average light level (MaxFALL) in cd/m².
     ///
-    /// Same encoding as `max_luminance`. `None` when absent.
+    /// Same encoding as `max_luminance`, and `None` in the same cases.
     pub max_fall: Option<f32>,
     /// Desired content minimum luminance in cd/m², decoded from byte 5.
     ///
-    /// Encoded as `max_luminance × (raw / 255)² / 100`. `None` when absent or when
-    /// `max_luminance` is not present.
+    /// Encoded as `max_luminance × (raw / 255)² / 100`. `None` when the byte is absent or
+    /// states no value, and when `max_luminance` is `None`.
     pub min_luminance: Option<f32>,
 }
 
