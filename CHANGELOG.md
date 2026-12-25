@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `cea861::ForumBlocks`: how a sink with both HDMI Forum blocks (HF-SCDB and HF-VSDB) is read,
+  `Merge` (the default), `PreferScdb` or `PreferVsdb`. The type comes from spiritlevel, so that
+  every crate that reads the blocks can share the setting.
 - `HdmiVsdb::hdmi_video_present` and `HdmiVsdb::content_types`, with `with_hdmi_video_present`
   and `with_content_types`, and the flag set `cea861::ContentTypes`: whether the sink describes
   HDMI video formats, and which content types (graphics, photo, cinema, game) it declares. Both

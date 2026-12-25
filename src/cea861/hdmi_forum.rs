@@ -334,9 +334,59 @@ impl HdmiForumSinkCap {
     }
 }
 
+/// How a sink with both HDMI Forum blocks is read: the HF-SCDB and the HF-VSDB, which carry
+/// the same structure ([`HdmiForumSinkCap`]).
+///
+/// The setting only matters when both are present: a block on its own is always used.
+///
+/// A sink with both is unexpected, and drivers that read both do not agree. Linux merges
+/// them, but for the FRL rate (`4dce97c6c265` `drivers/gpu/drm/drm_edid.c:6654`–`:6662`).
+/// NVIDIA's open-gpu-kernel-modules decode the HF-VSDB over the HF-SCDB within one extension
+/// (`a4b95f6a2db0` `src/common/modeset/timing/nvt_edid.c:1053`–`:1054`) and take the TMDS rate
+/// from the HF-SCDB (`src/common/modeset/timing/nvt_edidext_861.c:1490`–`:1492`). In Amlogic's
+/// driver the later block wins (CoreELEC common_drivers `44c281f03228`
+/// `drivers/media/vout/hdmitx_common/hdmitx_edid_parse.c:1699`–`:1704`); that rule needs the
+/// blocks' order in the EDID, which two separate values do not carry, and for a given sink it
+/// equals one of the `Prefer` rules. The default is therefore chosen.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ForumBlocks {
+    /// Both blocks count, and a fact holds if either declares it (the default, chosen, after
+    /// Linux).
+    ///
+    /// The exception is `LTE_340Mcsc_scramble`, which counts only from a block that itself has
+    /// a non-zero TMDS rate (Linux, `:6352`–`:6368`), so that two blocks which each withhold
+    /// low-rate scrambling do not add up to it.
+    #[default]
+    Merge,
+    /// The HF-SCDB alone.
+    PreferScdb,
+    /// The HF-VSDB alone.
+    PreferVsdb,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forum_blocks_merge_by_default() {
+        assert_eq!(ForumBlocks::default(), ForumBlocks::Merge);
+    }
+
+    #[cfg(all(feature = "serde", feature = "std"))]
+    #[test]
+    fn forum_blocks_serialize_by_name() {
+        for (rule, json) in [
+            (ForumBlocks::Merge, "\"Merge\""),
+            (ForumBlocks::PreferScdb, "\"PreferScdb\""),
+            (ForumBlocks::PreferVsdb, "\"PreferVsdb\""),
+        ] {
+            assert_eq!(serde_json::to_string(&rule).unwrap(), json);
+            assert_eq!(serde_json::from_str::<ForumBlocks>(json).unwrap(), rule);
+        }
+    }
 
     /// `HdmiForumDsc::new` with only flag `index` (in argument order) set.
     fn dsc_with_flag(index: usize) -> HdmiForumDsc {
