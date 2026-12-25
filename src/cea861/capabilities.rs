@@ -148,7 +148,9 @@ pub struct Cea861Capabilities {
     ///
     /// Carries the same HDMI Forum Sink Capability Data Structure (SCDS) as
     /// `hf_scdb`. Typically found on HDMI 2.0 sinks; HDMI 2.1 sinks
-    /// more commonly use the HF-SCDB (extended tag `0x79`) instead.
+    /// more commonly use the HF-SCDB (extended tag `0x79`) instead. For a sink that has
+    /// both, [`ForumBlocks::select`][crate::cea861::ForumBlocks::select] gives the blocks
+    /// that count.
     pub hf_vsdb: Option<HdmiForumSinkCap>,
     /// Decoded Video Capability Data Block (extended tag `0x00`), if present.
     pub video_capability: Option<VideoCapability>,
@@ -201,6 +203,9 @@ pub struct Cea861Capabilities {
     /// (extended tag `0x78`), if present.
     pub hf_eeodb_extension_count: Option<u8>,
     /// HDMI Forum Sink Capability Data Block (extended tag `0x79`), if present.
+    ///
+    /// For a sink that also has `hf_vsdb`,
+    /// [`ForumBlocks::select`][crate::cea861::ForumBlocks::select] gives the blocks that count.
     pub hf_scdb: Option<HdmiForumSinkCap>,
 }
 

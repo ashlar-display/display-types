@@ -63,7 +63,9 @@ pub use capabilities::{
     Audio3dChannels, Audio3dSpeakerAllocation, Cea861Capabilities, HdmiAudioBlock,
 };
 pub use colorimetry::{ColorimetryBlock, ColorimetryFlags};
-pub use hdmi_forum::{HdmiDscMaxSlices, HdmiForumDsc, HdmiForumFrl, HdmiForumSinkCap, HdmiLanes};
+pub use hdmi_forum::{
+    ForumBlocks, HdmiDscMaxSlices, HdmiForumDsc, HdmiForumFrl, HdmiForumSinkCap, HdmiLanes,
+};
 pub use hdmi_vsdb::{ContentTypes, HdmiVsdb, HdmiVsdbFlags};
 pub use hdr::{HdrDynamicMetadataDescriptor, HdrEotf, HdrStaticMetadata};
 #[cfg(any(feature = "alloc", feature = "std"))]
