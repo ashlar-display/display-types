@@ -18,7 +18,9 @@ cargo clippy --all-targets -- -D warnings
 cargo clippy --all-targets --no-default-features -- -D warnings
 cargo clippy --all-targets --no-default-features --features alloc -- -D warnings
 cargo clippy --all-targets --features serde -- -D warnings
+cargo clippy --all-targets --no-default-features --features serde -- -D warnings
 cargo rustdoc --all-features -- -D warnings
+cargo rustdoc --no-default-features -- -D warnings
 ```
 
 ## Running tests
@@ -28,6 +30,7 @@ cargo test                                         # std (default)
 cargo test --features serde                        # std + serde
 cargo test --no-default-features --features alloc  # alloc only
 cargo test --no-default-features                   # bare no_std
+cargo test --no-default-features --features serde  # serde, no alloc
 ```
 
 The README's examples run as doctests with the others. See [testing.md](testing.md) for
@@ -35,13 +38,15 @@ what the tests cover.
 
 ## `no_std` builds
 
-Without `std` the crate is `no_std`, with or without `alloc`. CI checks both on a bare
-target, which has no `std` for a dependency to pull in:
+Without `std` the crate is `no_std`, with or without `alloc` and `serde`. CI builds each on a
+bare target, which has no `std` for a dependency to pull in:
 
 ```sh
 rustup target add thumbv7em-none-eabi
 cargo build --no-default-features --features alloc --target thumbv7em-none-eabi
 cargo build --no-default-features --target thumbv7em-none-eabi
+cargo build --no-default-features --features alloc,serde --target thumbv7em-none-eabi
+cargo build --no-default-features --features serde --target thumbv7em-none-eabi
 ```
 
 ## Checking the MSRV
@@ -56,6 +61,7 @@ cargo msrv verify -- cargo test --locked
 cargo msrv verify -- cargo test --locked --features serde
 cargo msrv verify -- cargo test --locked --no-default-features --features alloc
 cargo msrv verify -- cargo test --locked --no-default-features
+cargo msrv verify -- cargo test --locked --no-default-features --features serde
 cargo msrv verify --target thumbv7em-none-eabi \
   -- cargo build --locked --no-default-features --features alloc --target thumbv7em-none-eabi
 cargo msrv verify --target thumbv7em-none-eabi \

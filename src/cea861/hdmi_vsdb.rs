@@ -252,7 +252,7 @@ mod tests {
         assert_eq!(ContentTypes::from_bits_truncate(0xFF), ContentTypes::all());
     }
 
-    #[cfg(all(feature = "serde", feature = "std"))]
+    #[cfg(feature = "serde")]
     #[test]
     fn serde_round_trip_and_a_json_dump_without_the_fields() {
         let vsdb = full()

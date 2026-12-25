@@ -25,7 +25,7 @@ file:
 | `src/dmt.rs` | Lookups by DMT ID, the fractional NTSC rate, every entry's horizontal blanking, the rows corrected against VESA DMT, and that every ID the table answers (88, 01h to 58h) records itself as its `Table` source |
 | `src/mode_source.rs` | The named timings against E-EDID A.2's Tables 3.18, 3.35 and 3.36 row by row (address, bit, DMT ID), their order being that address order, each name against its DMT mode, every bit of the flags types named and decoded from its byte, the flag names matching the enum names, the accessors, `Display` for each kind of declaration, and the `serde` text forms |
 | `src/mode_list.rs` | The presets' orders on a list in address order, and `EEdidOrder` ranking base DTDs before extension DTDs on a list that is not; `sort_modes`' stability, that it neither panics nor loses a mode on an inconsistent order, and that it takes an order as `&dyn ModeOrder`; `ExactTiming` reporting exactly the field that differs, for each compared field, and deciding as it explains on every pair of table modes; policy names and kinds; the grouping rule on worked examples, representatives, short storage, the `MAX_CAPACITY` cap, the storage kinds, and its properties on generated lists |
-| `src/cea861/hdmi_forum.rs` | Lane count and order for every FRL rate; `HdmiForumDsc::new` keeps each flag in its field |
+| `src/cea861/hdmi_forum.rs` | Lane count and order for every FRL rate; `HdmiForumDsc::new` keeps each flag in its field; the default `ForumBlocks` rule, which blocks each rule selects, and the serde names |
 | `src/cea861/hdr.rs` | `HdrStaticMetadata::new` keeps each luminance value in its field |
 | `src/cea861/vesa_dddb.rs` | `VesaDisplayDeviceBlock::new` keeps each number and each flag in its field |
 | `src/cea861/hdmi_vsdb.rs` | That `new` keeps its arguments in their fields and what it leaves unstated, the setters, the content-type bits against raw bytes, and the serde round trip, also of a JSON dump without the newer fields |
@@ -67,9 +67,9 @@ that feature instead of failing.
 
 Tests that need heap types are gated on `alloc` or `std`, and the serde tests on `serde`,
 like the code they test. CI runs the tests with the default features, with `serde`, with
-`alloc` only and with no default features, so each gate is exercised; the same sets run
-on the MSRV. The bare `no_std` and `alloc`-only builds are compiled for
-`thumbv7em-none-eabi`, which has no `std`.
+`alloc` only, with no default features and with `serde` but no `alloc`, so each gate is
+exercised; the same sets run on the MSRV. The `no_std` builds, with and without `alloc` and
+`serde`, are compiled for `thumbv7em-none-eabi`, which has no `std`.
 
 ## Coverage
 

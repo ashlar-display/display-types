@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `cea861::ForumBlocks`: how a sink with both HDMI Forum blocks (HF-SCDB and HF-VSDB) is read,
+  `Merge` (the default), `PreferScdb` or `PreferVsdb`. `ForumBlocks::select` gives the blocks
+  that count, and the crate that reads them combines their values. The type comes from
+  spiritlevel, so that every crate that reads the blocks can share the setting.
 - `HdmiVsdb::hdmi_video_present` and `HdmiVsdb::content_types`, with `with_hdmi_video_present`
   and `with_content_types`, and the flag set `cea861::ContentTypes`: whether the sink describes
   HDMI video formats, and which content types (graphics, photo, cinema, game) it declares. Both
@@ -20,12 +24,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Documentation: `HdmiVsdbFlags` was said to be byte 8 of the data block, and it is byte 6,
   counting the header as byte 0. `HdmiVsdb` now gives the byte of every field in that count.
+- Documentation: `doc/architecture.md` and the rustdoc no longer point to documents that are not
+  public; the reason or the driver's source is given in place. The tests of `AspectRule` are
+  described as they are.
 - Documentation: `HdrStaticMetadata`'s luminance fields were said to be `None` only when the
   byte is absent (or, for the minimum, without a maximum). A parser may leave them `None` for
   a byte of 0 too, as piaf does by default.
 
 ### Internal
 
+- Every test compiles with `serde` but without `alloc`, three more `serde` tests run there, and CI
+  tests that feature set.
 - Coverage runs the shared steps in `ashlar-display/.github`, and the ratchet commit is signed.
 - Mutation testing (cargo-mutants) runs the shared workflow in `ashlar-display/.github`: on
   pull requests for the changed lines, weekly in full.
