@@ -11,9 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `HdmiVsdb::hdmi_video_present` and `HdmiVsdb::content_types`, with `with_hdmi_video_present`
   and `with_content_types`, and the flag set `cea861::ContentTypes`: whether the sink describes
-  HDMI video formats, and which content types (graphics, photo, cinema, game) it declares.
-  `HdmiVsdb::new` keeps its arguments and leaves both "not declared"; dumps written before the
-  fields still deserialize.
+  HDMI video formats, and which content types (graphics, photo, cinema, game) it declares. Both
+  are `None` when the block is too short to say, and when the parser does not read them yet;
+  `HdmiVsdb::new` keeps its arguments and leaves them `None`. A JSON dump without the fields
+  still loads.
+
+### Fixed
+
+- Documentation: `HdmiVsdbFlags` was said to be byte 8 of the data block, and it is byte 6,
+  counting the header as byte 0. `HdmiVsdb` now gives the byte of every field in that count.
 
 ### Internal
 
