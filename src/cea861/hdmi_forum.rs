@@ -338,6 +338,7 @@ impl HdmiForumSinkCap {
 /// the same structure ([`HdmiForumSinkCap`]).
 ///
 /// The setting only matters when both are present: a block on its own is always used.
+/// [`select`][Self::select] applies it.
 ///
 /// A sink with both is unexpected, and drivers that read both do not agree. Linux merges
 /// them, but for the FRL rate (`4dce97c6c265` `drivers/gpu/drm/drm_edid.c:6654`–`:6662`).
@@ -366,13 +367,102 @@ pub enum ForumBlocks {
     PreferVsdb,
 }
 
+impl ForumBlocks {
+    /// The blocks that count under this rule, as (HF-SCDB, HF-VSDB).
+    ///
+    /// Two blocks come back only under [`Merge`][Self::Merge], and the caller then merges the
+    /// facts it reads; one on its own comes back under every rule.
+    ///
+    /// ```
+    /// use display_types::cea861::{ForumBlocks, HdmiForumSinkCap};
+    ///
+    /// fn has_allm(
+    ///     hf_scdb: Option<&HdmiForumSinkCap>,
+    ///     hf_vsdb: Option<&HdmiForumSinkCap>,
+    ///     rule: ForumBlocks,
+    /// ) -> bool {
+    ///     let (scdb, vsdb) = rule.select(hf_scdb, hf_vsdb);
+    ///     scdb.is_some_and(|b| b.allm) || vsdb.is_some_and(|b| b.allm)
+    /// }
+    /// # assert!(!has_allm(None, None, ForumBlocks::Merge));
+    /// ```
+    #[must_use]
+    pub const fn select<'a>(
+        self,
+        hf_scdb: Option<&'a HdmiForumSinkCap>,
+        hf_vsdb: Option<&'a HdmiForumSinkCap>,
+    ) -> (Option<&'a HdmiForumSinkCap>, Option<&'a HdmiForumSinkCap>) {
+        match (self, hf_scdb, hf_vsdb) {
+            (Self::PreferScdb, Some(_), Some(_)) => (hf_scdb, None),
+            (Self::PreferVsdb, Some(_), Some(_)) => (None, hf_vsdb),
+            _ => (hf_scdb, hf_vsdb),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// A block told from another by its version, with every other field clear.
+    fn block(version: u8) -> HdmiForumSinkCap {
+        HdmiForumSinkCap::new(
+            version,
+            0,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            HdmiForumFrl::NotSupported,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            None,
+            None,
+            None,
+        )
+    }
+
+    const FORUM_BLOCK_RULES: [ForumBlocks; 3] = [
+        ForumBlocks::Merge,
+        ForumBlocks::PreferScdb,
+        ForumBlocks::PreferVsdb,
+    ];
+
     #[test]
     fn forum_blocks_merge_by_default() {
         assert_eq!(ForumBlocks::default(), ForumBlocks::Merge);
+    }
+
+    #[test]
+    fn forum_blocks_select_from_two_by_the_rule() {
+        let (scdb, vsdb) = (block(1), block(2));
+        let select = |rule: ForumBlocks| rule.select(Some(&scdb), Some(&vsdb));
+        assert_eq!(select(ForumBlocks::Merge), (Some(&scdb), Some(&vsdb)));
+        assert_eq!(select(ForumBlocks::PreferScdb), (Some(&scdb), None));
+        assert_eq!(select(ForumBlocks::PreferVsdb), (None, Some(&vsdb)));
+    }
+
+    #[test]
+    fn a_forum_block_on_its_own_is_selected_under_every_rule() {
+        let only = block(1);
+        for rule in FORUM_BLOCK_RULES {
+            assert_eq!(rule.select(Some(&only), None), (Some(&only), None));
+            assert_eq!(rule.select(None, Some(&only)), (None, Some(&only)));
+            assert_eq!(rule.select(None, None), (None, None));
+        }
     }
 
     #[cfg(all(feature = "serde", feature = "std"))]
