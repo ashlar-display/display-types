@@ -509,7 +509,7 @@ mod tests {
         }
     }
 
-    #[cfg(all(feature = "serde", feature = "std"))]
+    #[cfg(feature = "serde")]
     #[test]
     fn forum_blocks_serialize_by_name() {
         for (rule, json) in [

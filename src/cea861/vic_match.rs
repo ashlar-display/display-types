@@ -634,8 +634,8 @@ fn reduced_check(mode: &VideoMode, options: &VicMatchOptions, n: u8) -> Result<R
     })
 }
 
-/// Settles which VIC carries the mode's timing, in the design's order; the first step that
-/// decides returns:
+/// Settles which VIC carries the mode's timing, in this order (`doc/architecture.md`,
+/// "Order"); the first step that decides returns:
 /// 1. `SourceVicRule::Trust` and a carried VIC: that VIC, `TimingUnchecked`, nothing read;
 /// 2. an interlace reading the decoder assumed: `Undetermined`;
 /// 3. no detailed timing: a mode that carries a VIC takes the reduced check, one that does
@@ -760,7 +760,8 @@ pub(crate) struct Placed {
     pub caveats: VicCaveats,
 }
 
-/// Chooses the member of `resolved.vic`'s aspect pair (the design's step 6).
+/// Chooses the member of `resolved.vic`'s aspect pair (step 6 of the order in
+/// `doc/architecture.md`).
 ///
 /// The aspect that decides is `chosen` (a decision made above the lookup, which replaces the
 /// carried member and the mode's own aspect) or else the mode's `picture_aspect`. A mode

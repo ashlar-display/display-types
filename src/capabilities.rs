@@ -214,8 +214,11 @@ impl PictureAspect {
     /// multiplier, 0 included, names none.
     ///
     /// The tolerance is this crate's: the standard defines the field and says nothing of
-    /// how a ratio is rounded into it, and no implementation that reads it as an aspect was
-    /// found.
+    /// how a ratio is rounded into it, and no implementation read here takes it as an aspect:
+    /// edid-decode uses it for the width of the image's size (v4l-utils `d2e89246cefc`
+    /// `utils/edid-decode/parse-displayid-block.cpp:1155`–`:1161`), libdisplay-info
+    /// (`548330bca9bd` `displayid.c:669`–`:670`) accepts the block without parsing it, and
+    /// Linux and NVIDIA's open-gpu-kernel-modules do not handle Type VI.
     pub const fn from_aspect_multiplier(multiplier: u8) -> Option<Self> {
         let mut i = 0;
         while i < Self::ALL.len() {

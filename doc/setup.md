@@ -20,6 +20,7 @@ cargo clippy --all-targets --no-default-features --features alloc -- -D warnings
 cargo clippy --all-targets --features serde -- -D warnings
 cargo clippy --all-targets --no-default-features --features serde -- -D warnings
 cargo rustdoc --all-features -- -D warnings
+cargo rustdoc --no-default-features -- -D warnings
 ```
 
 ## Running tests
@@ -37,13 +38,15 @@ what the tests cover.
 
 ## `no_std` builds
 
-Without `std` the crate is `no_std`, with or without `alloc`. CI checks both on a bare
-target, which has no `std` for a dependency to pull in:
+Without `std` the crate is `no_std`, with or without `alloc` and `serde`. CI builds each on a
+bare target, which has no `std` for a dependency to pull in:
 
 ```sh
 rustup target add thumbv7em-none-eabi
 cargo build --no-default-features --features alloc --target thumbv7em-none-eabi
 cargo build --no-default-features --target thumbv7em-none-eabi
+cargo build --no-default-features --features alloc,serde --target thumbv7em-none-eabi
+cargo build --no-default-features --features serde --target thumbv7em-none-eabi
 ```
 
 ## Checking the MSRV

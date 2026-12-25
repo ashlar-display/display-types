@@ -217,7 +217,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(all(feature = "serde", any(feature = "alloc", feature = "std")))]
+    #[cfg(feature = "serde")]
     fn manufacturer_id_serde_wire_format_is_byte_array() {
         let id = ManufacturerId(*b"DEL");
         let json = serde_json::to_string(&id).unwrap();

@@ -71,7 +71,8 @@ jobs:
       - name: Clippy (serde)
         run: cargo clippy --locked --all-targets --features serde -- -D warnings
 
-      # serde without alloc is the only set where an alloc-only field meets a serde test.
+      # The one set with the serde tests and without the alloc-only fields: a serde test that
+      # uses such a field compiles in every other set.
       - name: Clippy (serde, no alloc)
         run: cargo clippy --locked --all-targets --no-default-features --features serde -- -D warnings
 
