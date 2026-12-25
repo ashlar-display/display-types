@@ -64,7 +64,7 @@ pub use capabilities::{
 };
 pub use colorimetry::{ColorimetryBlock, ColorimetryFlags};
 pub use hdmi_forum::{HdmiDscMaxSlices, HdmiForumDsc, HdmiForumFrl, HdmiForumSinkCap, HdmiLanes};
-pub use hdmi_vsdb::{HdmiVsdb, HdmiVsdbFlags};
+pub use hdmi_vsdb::{ContentTypes, HdmiVsdb, HdmiVsdbFlags};
 pub use hdr::{HdrDynamicMetadataDescriptor, HdrEotf, HdrStaticMetadata};
 #[cfg(any(feature = "alloc", feature = "std"))]
 pub use misc::VendorSpecificBlock;
