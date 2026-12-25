@@ -23,7 +23,7 @@ bitflags::bitflags! {
         const DC_30BIT    = 0x10;
         /// Sink supports YCbCr 4:4:4 in deep color modes.
         const DC_Y444     = 0x08;
-        /// Source supports DVI dual-link.
+        /// Sink supports DVI dual-link.
         const DVI_DUAL    = 0x01;
     }
 }
@@ -50,8 +50,9 @@ bitflags::bitflags! {
     ///
     /// Bit *n* declares the type an AVI InfoFrame signals with code *n* (Linux `4dce97c6c265`
     /// `include/linux/hdmi.h:179`–`:182`; edid-decode `utils/edid-decode/parse-if.cpp:517`–
-    /// `:523`). In the frame, code 0 means graphics only when the IT content bit is set, as
-    /// cartouche's `ItContentType` documents.
+    /// `:523`). In the frame, code 0 means graphics only when the IT content bit is set: Linux
+    /// writes code 0 for "no data" too, and then leaves that bit clear
+    /// (`drivers/gpu/drm/display/drm_hdmi_helper.c:200`–`:205`).
     #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
     pub struct ContentTypes: u8 {
@@ -150,14 +151,20 @@ impl HdmiVsdb {
         }
     }
 
-    /// Sets [`hdmi_video_present`][Self::hdmi_video_present].
+    /// Sets [`hdmi_video_present`][Self::hdmi_video_present] to `Some`.
+    ///
+    /// A parser calls it only for a block that has the capability byte. For a shorter one the
+    /// field stays `None`: `false` would say that the sink declares no HDMI video formats.
     #[must_use]
     pub const fn with_hdmi_video_present(mut self, hdmi_video_present: bool) -> Self {
         self.hdmi_video_present = Some(hdmi_video_present);
         self
     }
 
-    /// Sets [`content_types`][Self::content_types].
+    /// Sets [`content_types`][Self::content_types] to `Some`.
+    ///
+    /// A parser calls it only for a block that has the capability byte. For a shorter one the
+    /// field stays `None`: an empty set would say that the sink declares no content types.
     #[must_use]
     pub const fn with_content_types(mut self, content_types: ContentTypes) -> Self {
         self.content_types = Some(content_types);
@@ -180,6 +187,18 @@ mod tests {
             Some(30),
             Some(40),
         )
+    }
+
+    #[test]
+    fn new_keeps_each_argument_in_its_field() {
+        let vsdb = full();
+        assert_eq!(vsdb.source_physical_address, 0x1234);
+        assert_eq!(vsdb.flags, HdmiVsdbFlags::DC_36BIT);
+        assert_eq!(vsdb.max_tmds_clock_mhz, Some(300));
+        assert_eq!(vsdb.video_latency_ms, Some(10));
+        assert_eq!(vsdb.audio_latency_ms, Some(20));
+        assert_eq!(vsdb.interlaced_video_latency_ms, Some(30));
+        assert_eq!(vsdb.interlaced_audio_latency_ms, Some(40));
     }
 
     #[test]
