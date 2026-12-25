@@ -28,6 +28,7 @@ file:
 | `src/cea861/hdmi_forum.rs` | Lane count and order for every FRL rate; `HdmiForumDsc::new` keeps each flag in its field |
 | `src/cea861/hdr.rs` | `HdrStaticMetadata::new` keeps each luminance value in its field |
 | `src/cea861/vesa_dddb.rs` | `VesaDisplayDeviceBlock::new` keeps each number and each flag in its field |
+| `src/cea861/hdmi_vsdb.rs` | The setters, the content-type bits against the AVI codes, and the serde round trip, also of a dump without the newer fields |
 | `src/color.rs` | Color capability derivation: bit depths per color format from the base block, the HDMI VSDB deep-color flags and the HF-SCDB |
 | `src/displayid/mod.rs` | DisplayID field decoding: chromaticity normalisation, display technology and scan orientation codes (including reserved and unknown values), color depth bit layouts, the stereo timing scope bits |
 | `src/capabilities.rs` | `RefreshRate` arithmetic (reduction, canonical equality, ordering, rounding to hertz), `VideoMode`'s scan type and frame total, extension data storage, the preferred timing, and the serde round trips |

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `HdmiVsdb::hdmi_video_present` and `HdmiVsdb::content_types`, with `with_hdmi_video_present`
+  and `with_content_types`, and the flag set `cea861::ContentTypes`: whether the sink describes
+  HDMI video formats, and which content types (graphics, photo, cinema, game) it declares.
+  `HdmiVsdb::new` keeps its arguments and leaves both "not declared"; dumps written before the
+  fields still deserialize.
+
 ### Internal
 
 - Coverage runs the shared steps in `ashlar-display/.github`, and the ratchet commit is signed.
