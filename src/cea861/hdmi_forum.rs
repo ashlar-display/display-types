@@ -200,6 +200,9 @@ impl HdmiForumDsc {
 
 /// Decoded HDMI Forum Sink Capability Data Block (HF-SCDB, extended tag `0x79`).
 ///
+/// The HDMI Forum's vendor-specific block (HF-VSDB) carries the same structure and is decoded
+/// into this type too. For a sink that has both, see [`ForumBlocks`].
+///
 /// Its structure is reconstructed from the Linux kernel's `drm_edid.c` and the edid-decode
 /// reference implementation.
 ///
@@ -338,27 +341,51 @@ impl HdmiForumSinkCap {
 /// the same structure ([`HdmiForumSinkCap`]).
 ///
 /// The setting only matters when both are present: a block on its own is always used.
-/// [`select`][Self::select] applies it.
+/// [`select`][Self::select] applies it, and the crate that reads the blocks combines their
+/// values.
 ///
-/// A sink with both is unexpected, and drivers that read both do not agree. Linux merges
-/// them, but for the FRL rate (`4dce97c6c265` `drivers/gpu/drm/drm_edid.c:6654`–`:6662`).
-/// NVIDIA's open-gpu-kernel-modules decode the HF-VSDB over the HF-SCDB within one extension
-/// (`a4b95f6a2db0` `src/common/modeset/timing/nvt_edid.c:1053`–`:1054`) and take the TMDS rate
-/// from the HF-SCDB (`src/common/modeset/timing/nvt_edidext_861.c:1490`–`:1492`). In Amlogic's
-/// driver the later block wins (CoreELEC common_drivers `44c281f03228`
-/// `drivers/media/vout/hdmitx_common/hdmitx_edid_parse.c:1699`–`:1704`); that rule needs the
-/// blocks' order in the EDID, which two separate values do not carry, and for a given sink it
-/// equals one of the `Prefer` rules. The default is therefore chosen.
+/// A sink with both is unexpected: edid-decode fails the second as a duplicate (v4l-utils
+/// `d2e89246cefc` `utils/edid-decode/parse-cta-block.cpp:2954`–`:2955`, `:3002`–`:3003`).
+/// Drivers that read both do not agree, and none of these rules gives one driver's result for
+/// every field:
+///
+/// - **Linux** decodes the blocks in EDID order (`4dce97c6c265`
+///   `drivers/gpu/drm/drm_edid.c:6654`–`:6662`). SCDC and scrambling support, once found, stay
+///   (`:6337`–`:6341`, `:6362`–`:6368`). For the rest the later block wins, as far as it
+///   reaches: 4:2:0 deep colour, ALLM and the VRR range (`:6222`–`:6250`), and a TMDS rate above
+///   340 MHz (`:6358`–`:6360`).
+/// - **Amlogic**'s later block wins, as far as it reaches; a shorter one leaves the earlier
+///   block's remaining values (CoreELEC common_drivers `44c281f03228`
+///   `drivers/media/vout/hdmitx_common/hdmitx_edid_parse.c:1699`–`:1736`).
+/// - **Xilinx**'s later block wins for SCDC, the FRL rate, 4:2:0 deep colour and a TMDS rate that
+///   is not zero. The rest it takes, such as `LTE_340Mcsc_scramble`, ALLM and DSC, comes from the
+///   HF-SCDB only (embeddedsw `5aebf0defbcc`
+///   `XilinxProcessorIPLib/drivers/video_common/src/xvidc_parse_edid.c:1169`–`:1311` for the
+///   HF-SCDB, `:1485`–`:1575` for the HF-VSDB).
+/// - **NVIDIA** decodes, within one extension, an HF-VSDB of version 1 over the HF-SCDB, as far
+///   as it reaches (open-gpu-kernel-modules `a4b95f6a2db0`
+///   `src/common/modeset/timing/nvt_edid.c:1053`–`:1054`,
+///   `src/common/modeset/timing/nvt_edidext_861.c:3828`–`:3935`), but takes the TMDS clock limit
+///   from the HF-SCDB (`nvt_edidext_861.c:1490`–`:1492`). [`PreferVsdb`][Self::PreferVsdb] does
+///   not give that limit.
+///
+/// The rules by order cannot be offered here, because two separate values do not carry the
+/// blocks' order in the EDID.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ForumBlocks {
-    /// Both blocks count, and a fact holds if either declares it (the default, chosen, after
-    /// Linux).
+    /// Both blocks count (the default, chosen). The crate that reads them decides how each value
+    /// is combined, and documents it.
     ///
-    /// The exception is `LTE_340Mcsc_scramble`, which counts only from a block that itself has
-    /// a non-zero TMDS rate (Linux, `:6352`–`:6368`), so that two blocks which each withhold
-    /// low-rate scrambling do not add up to it.
+    /// Two rules for TMDS scrambling, so that every crate gives the same answer:
+    ///
+    /// - SCDC from one block and a non-zero TMDS rate from the other give scrambling support
+    ///   (chosen; in Linux only when the block with SCDC does not come after the one with the
+    ///   rate).
+    /// - `LTE_340Mcsc_scramble` counts only from a block that itself has a non-zero TMDS rate, so
+    ///   that two blocks which each withhold low-rate scrambling do not add up to it (Linux
+    ///   `4dce97c6c265` `drivers/gpu/drm/drm_edid.c:6352`–`:6368`).
     #[default]
     Merge,
     /// The HF-SCDB alone.
@@ -370,21 +397,34 @@ pub enum ForumBlocks {
 impl ForumBlocks {
     /// The blocks that count under this rule, as (HF-SCDB, HF-VSDB).
     ///
-    /// Two blocks come back only under [`Merge`][Self::Merge], and the caller then merges the
-    /// facts it reads; one on its own comes back under every rule.
+    /// With both present, [`Merge`][Self::Merge] gives both, for the caller to combine. One on
+    /// its own comes back under every rule.
     ///
     /// ```
     /// use display_types::cea861::{ForumBlocks, HdmiForumSinkCap};
+    /// # use display_types::cea861::HdmiForumFrl;
+    /// # let without_scdc = HdmiForumSinkCap::new(
+    /// #     1, 0, false, false, false, false, false, false, false, false,
+    /// #     HdmiForumFrl::NotSupported, false, false, false, false, false, false,
+    /// #     false, false, false, false, false, None, None, None,
+    /// # );
+    /// # let mut with_scdc = without_scdc.clone();
+    /// # with_scdc.scdc_present = true;
     ///
-    /// fn has_allm(
+    /// fn has_scdc(
     ///     hf_scdb: Option<&HdmiForumSinkCap>,
     ///     hf_vsdb: Option<&HdmiForumSinkCap>,
     ///     rule: ForumBlocks,
     /// ) -> bool {
     ///     let (scdb, vsdb) = rule.select(hf_scdb, hf_vsdb);
-    ///     scdb.is_some_and(|b| b.allm) || vsdb.is_some_and(|b| b.allm)
+    ///     scdb.is_some_and(|b| b.scdc_present) || vsdb.is_some_and(|b| b.scdc_present)
     /// }
-    /// # assert!(!has_allm(None, None, ForumBlocks::Merge));
+    ///
+    /// // A sink whose HF-VSDB declares SCDC, and whose HF-SCDB does not.
+    /// let (scdb, vsdb) = (Some(&without_scdc), Some(&with_scdc));
+    /// assert!(has_scdc(scdb, vsdb, ForumBlocks::Merge));
+    /// assert!(!has_scdc(scdb, vsdb, ForumBlocks::PreferScdb));
+    /// assert!(has_scdc(scdb, vsdb, ForumBlocks::PreferVsdb));
     /// ```
     #[must_use]
     pub const fn select<'a>(
@@ -392,10 +432,13 @@ impl ForumBlocks {
         hf_scdb: Option<&'a HdmiForumSinkCap>,
         hf_vsdb: Option<&'a HdmiForumSinkCap>,
     ) -> (Option<&'a HdmiForumSinkCap>, Option<&'a HdmiForumSinkCap>) {
-        match (self, hf_scdb, hf_vsdb) {
-            (Self::PreferScdb, Some(_), Some(_)) => (hf_scdb, None),
-            (Self::PreferVsdb, Some(_), Some(_)) => (None, hf_vsdb),
-            _ => (hf_scdb, hf_vsdb),
+        if hf_scdb.is_none() || hf_vsdb.is_none() {
+            return (hf_scdb, hf_vsdb);
+        }
+        match self {
+            Self::Merge => (hf_scdb, hf_vsdb),
+            Self::PreferScdb => (hf_scdb, None),
+            Self::PreferVsdb => (None, hf_vsdb),
         }
     }
 }
