@@ -71,6 +71,11 @@ jobs:
       - name: Clippy (serde)
         run: cargo clippy --locked --all-targets --features serde -- -D warnings
 
+      # The one set with the serde tests and without the alloc-only fields: a serde test that
+      # uses such a field compiles in every other set.
+      - name: Clippy (serde, no alloc)
+        run: cargo clippy --locked --all-targets --no-default-features --features serde -- -D warnings
+
       # docs.rs builds with every feature, so the docs are checked the same way.
       - name: Docs
         run: cargo rustdoc --locked --all-features -- -D warnings
@@ -90,6 +95,9 @@ jobs:
 
       - name: Test (no default features)
         run: cargo test --locked --no-default-features
+
+      - name: Test (serde, no alloc)
+        run: cargo test --locked --no-default-features --features serde
 
       # A bare target has no std, so these builds prove the crate needs none; a host
       # build would still find std for any dependency that pulls it in.
@@ -151,6 +159,9 @@ jobs:
 
       - name: Verify MSRV (test, no default features)
         run: cargo msrv verify -- cargo test --locked --no-default-features
+
+      - name: Verify MSRV (test, serde, no alloc)
+        run: cargo msrv verify -- cargo test --locked --no-default-features --features serde
 
       - name: Verify MSRV (no_std, alloc only)
         run: >

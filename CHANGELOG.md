@@ -24,9 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Documentation: `HdmiVsdbFlags` was said to be byte 8 of the data block, and it is byte 6,
   counting the header as byte 0. `HdmiVsdb` now gives the byte of every field in that count.
+- Documentation: `doc/architecture.md` and the rustdoc no longer point to documents that are not
+  public; the reason or the driver's source is given in place. The tests of `AspectRule` are
+  described as they are.
 
 ### Internal
 
+- Every test compiles with `serde` but without `alloc`, three more `serde` tests run there, and CI
+  tests that feature set.
 - Coverage runs the shared steps in `ashlar-display/.github`, and the ratchet commit is signed.
 - Mutation testing (cargo-mutants) runs the shared workflow in `ashlar-display/.github`: on
   pull requests for the changed lines, weekly in full.

@@ -306,9 +306,9 @@ impl ModeOrder for DetailOrder {
 ///
 /// Which declarations an implementation lists as one mode is behaviour an integrator
 /// replacing a driver may depend on, so the rule is the caller's. The default,
-/// [`ExactTiming`], is chosen, not surveyed. A rule should be symmetric; it need not be
-/// transitive (grouping takes each declaration to the first group whose every member it
-/// matches).
+/// [`ExactTiming`], is this crate's choice, not a driver's behaviour. A rule should be
+/// symmetric; it need not be transitive (grouping takes each declaration to the first group
+/// whose every member it matches).
 ///
 /// **One method decides and explains.** [`differences`][Self::differences] is the rule:
 /// `None` when the two are one mode, otherwise the reasons in the rule's own terms
