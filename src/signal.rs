@@ -1,0 +1,193 @@
+//! What a source sends beside the mode and the encoding: range, colorimetry and transfer
+//! function, and the kind of sink it sends them to.
+//!
+//! These are the values themselves. How each is written into an InfoFrame is the InfoFrame
+//! crate's, and which one to use is the negotiation engine's or the caller's.
+
+use crate::ColorFormat;
+
+/// The quantization range of the pixels on the link.
+///
+/// There is no `Default`: a wrong range shows as crushed or washed-out blacks, and no value is
+/// right for every mode, so whoever sets up the pixels states it.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SignalRange {
+    /// Full range: at 8 bits, 0 to 255.
+    Full,
+    /// Limited range: at 8 bits, 16 to 235 for RGB and luma, 16 to 240 for chroma.
+    Limited,
+}
+
+/// The colorimetry of the pixels on the link.
+///
+/// `Bt2020` serves RGB and YCbCr, since an InfoFrame has one value for both. Several others
+/// belong to one kind of encoding only: see [`fits`][Self::fits].
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum SignalColorimetry {
+    /// Nothing asked for: what is usual for the encoding and the mode.
+    ///
+    /// Not the same as [`Bt601`][Self::Bt601] or [`Bt709`][Self::Bt709], which are explicit
+    /// requests even where they name what is usual.
+    #[default]
+    Standard,
+    /// ITU-R BT.601.
+    Bt601,
+    /// ITU-R BT.709.
+    Bt709,
+    /// xvYCC with the BT.601 matrix (YCbCr only).
+    XvYcc601,
+    /// xvYCC with the BT.709 matrix (YCbCr only).
+    XvYcc709,
+    /// sYCC with the BT.601 matrix (YCbCr only).
+    SYcc601,
+    /// opYCC with the BT.601 matrix (YCbCr only).
+    OpYcc601,
+    /// opRGB, also known as Adobe RGB (RGB only).
+    OpRgb,
+    /// ITU-R BT.2020, as RGB or as non-constant luminance YCbCr.
+    Bt2020,
+    /// ITU-R BT.2020 constant luminance (YCbCr only).
+    Bt2020ConstantLuminance,
+    /// DCI-P3 with the D65 white point (RGB only).
+    DciP3D65,
+    /// DCI-P3 with the theater white point (RGB only).
+    DciP3Theater,
+}
+
+impl SignalColorimetry {
+    /// Whether this colorimetry belongs to `encoding`.
+    ///
+    /// xvYCC, sYCC, opYCC and BT.2020 constant luminance are YCbCr's; opRGB and DCI-P3 are
+    /// RGB's; the others serve both. Linux's names for the values and edid-decode's agree on it
+    /// (torvalds/linux `4dce97c6c265` `drivers/gpu/drm/drm_connector.c:1498`–`:1518`; v4l-utils
+    /// `d2e89246cefc` `utils/edid-decode/parse-if.cpp:482`–`:488`, `:564`–`:565`).
+    ///
+    /// `false` says that the combination is unusual, not that it cannot be sent: neither of
+    /// them refuses one.
+    #[must_use]
+    pub const fn fits(self, encoding: ColorFormat) -> bool {
+        let rgb = matches!(encoding, ColorFormat::Rgb444);
+        match self {
+            Self::Standard | Self::Bt601 | Self::Bt709 | Self::Bt2020 => true,
+            Self::XvYcc601
+            | Self::XvYcc709
+            | Self::SYcc601
+            | Self::OpYcc601
+            | Self::Bt2020ConstantLuminance => !rgb,
+            Self::OpRgb | Self::DciP3D65 | Self::DciP3Theater => rgb,
+        }
+    }
+}
+
+/// The electro-optical transfer function of the content: how the sink turns signal values into
+/// light.
+///
+/// One value, where [`HdrEotf`][crate::cea861::HdrEotf] is the set a sink declares.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Eotf {
+    /// Traditional gamma, SDR luminance range.
+    TraditionalGammaSdr,
+    /// Traditional gamma, HDR luminance range.
+    TraditionalGammaHdr,
+    /// SMPTE ST 2084 (Perceptual Quantizer, PQ), which HDR10 uses.
+    Pq,
+    /// Hybrid Log-Gamma (HLG), ITU-R BT.2100.
+    Hlg,
+}
+
+/// Whether the sink is a DVI or an HDMI one.
+///
+/// A DVI sink takes RGB and no InfoFrames, over the same connector pins. How an EDID tells the
+/// two apart is the parser's or the caller's.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SinkInterface {
+    /// A DVI sink.
+    Dvi,
+    /// An HDMI sink.
+    Hdmi,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every colorimetry, with whether it fits RGB and whether it fits YCbCr.
+    const COLORIMETRIES: [(SignalColorimetry, bool, bool); 12] = [
+        (SignalColorimetry::Standard, true, true),
+        (SignalColorimetry::Bt601, true, true),
+        (SignalColorimetry::Bt709, true, true),
+        (SignalColorimetry::XvYcc601, false, true),
+        (SignalColorimetry::XvYcc709, false, true),
+        (SignalColorimetry::SYcc601, false, true),
+        (SignalColorimetry::OpYcc601, false, true),
+        (SignalColorimetry::OpRgb, true, false),
+        (SignalColorimetry::Bt2020, true, true),
+        (SignalColorimetry::Bt2020ConstantLuminance, false, true),
+        (SignalColorimetry::DciP3D65, true, false),
+        (SignalColorimetry::DciP3Theater, true, false),
+    ];
+
+    #[test]
+    fn a_colorimetry_fits_the_encodings_it_belongs_to() {
+        for (colorimetry, rgb, ycbcr) in COLORIMETRIES {
+            assert_eq!(
+                colorimetry.fits(ColorFormat::Rgb444),
+                rgb,
+                "{colorimetry:?}"
+            );
+            for encoding in [
+                ColorFormat::YCbCr444,
+                ColorFormat::YCbCr422,
+                ColorFormat::YCbCr420,
+            ] {
+                assert_eq!(colorimetry.fits(encoding), ycbcr, "{colorimetry:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_asked_for_is_the_default_colorimetry() {
+        assert_eq!(SignalColorimetry::default(), SignalColorimetry::Standard);
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn the_values_serialize_by_name() {
+        for (value, json) in [
+            (SignalRange::Full, "\"Full\""),
+            (SignalRange::Limited, "\"Limited\""),
+        ] {
+            assert_eq!(serde_json::to_string(&value).unwrap(), json);
+            assert_eq!(serde_json::from_str::<SignalRange>(json).unwrap(), value);
+        }
+        for (colorimetry, ..) in COLORIMETRIES {
+            let json = serde_json::to_string(&colorimetry).unwrap();
+            let back: SignalColorimetry = serde_json::from_str(&json).unwrap();
+            assert_eq!(back, colorimetry);
+        }
+        // The names cartouche's `Eotf` has had, so that a stored frame still loads.
+        for (value, json) in [
+            (Eotf::TraditionalGammaSdr, "\"TraditionalGammaSdr\""),
+            (Eotf::TraditionalGammaHdr, "\"TraditionalGammaHdr\""),
+            (Eotf::Pq, "\"Pq\""),
+            (Eotf::Hlg, "\"Hlg\""),
+        ] {
+            assert_eq!(serde_json::to_string(&value).unwrap(), json);
+            assert_eq!(serde_json::from_str::<Eotf>(json).unwrap(), value);
+        }
+        for (value, json) in [
+            (SinkInterface::Dvi, "\"Dvi\""),
+            (SinkInterface::Hdmi, "\"Hdmi\""),
+        ] {
+            assert_eq!(serde_json::to_string(&value).unwrap(), json);
+            assert_eq!(serde_json::from_str::<SinkInterface>(json).unwrap(), value);
+        }
+    }
+}

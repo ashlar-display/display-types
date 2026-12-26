@@ -145,6 +145,10 @@ pub use transfer::TransferPointEncoding;
 #[cfg(any(feature = "alloc", feature = "std"))]
 pub use transfer::{DisplayIdTransferCharacteristic, TransferCurve};
 
+/// What a source sends beside the mode and the encoding.
+pub mod signal;
+pub use signal::{Eotf, SignalColorimetry, SignalRange, SinkInterface};
+
 /// Resolved display configuration type, for use by drivers and InfoFrame encoders.
 pub mod resolved;
 pub use resolved::ResolvedDisplayConfig;
