@@ -208,13 +208,23 @@ impl From<PixelRepetition> for u8 {
 
 /// An audio stream, as the link carries it.
 ///
-/// For PCM ([`AudioFormat::Lpcm`]) that is the stream itself. A compressed format travels inside
-/// a PCM stream, its carrier, and `channels` and `sample_rate_hz` are the carrier's, not the
-/// content's: E-AC-3 at 48 kHz is 2 channels at 192 000 Hz, however many channels it decodes to
-/// (torvalds/linux `4dce97c6c265` `sound/core/pcm_drm_eld.c:53`–`:88`; Kodi `c633fcce2394`
-/// `xbmc/cores/AudioEngine/Utils/AEBitstreamPacker.cpp:215`–`:263`). A
+/// For PCM ([`AudioFormat::Lpcm`]) that is the stream itself. For a compressed format that
+/// travels inside a PCM stream, its carrier, `channels` and `sample_rate_hz` are the carrier's,
+/// not the content's. At a content rate of 48 kHz, however many channels it decodes to:
+///
+/// - E-AC-3 is 2 channels at 192 000 Hz;
+/// - Dolby TrueHD ([`MlpTrueHd`][AudioFormat::MlpTrueHd]) is 8 channels at 192 000 Hz, not 2 at
+///   four times that rate.
+///
+/// Sources: torvalds/linux `4dce97c6c265` `sound/core/pcm_drm_eld.c:53`–`:88`; Kodi
+/// `c633fcce2394` `xbmc/cores/AudioEngine/Utils/AEBitstreamPacker.cpp:215`–`:269`. A
 /// [`ShortAudioDescriptor`][crate::cea861::ShortAudioDescriptor] of a compressed format states
-/// the content's, so the two are not compared directly.
+/// the content's values, so the two are not compared directly.
+///
+/// [`OneBitAudio`][AudioFormat::OneBitAudio] and [`Dst`][AudioFormat::Dst] have packets of their
+/// own (torvalds/linux `include/linux/hdmi.h:50`–`:51`; open-gpu-kernel-modules `a4b95f6a2db0`
+/// `src/common/inc/nvHdmiFrlCommon.h:74`–`:75`), not a PCM carrier. What `channels` and
+/// `sample_rate_hz` hold for those two is not defined.
 ///
 /// The values are the caller's and are not checked here.
 #[non_exhaustive]
