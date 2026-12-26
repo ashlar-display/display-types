@@ -41,6 +41,9 @@ mod vic_match;
 /// The settings of the mode-to-VIC lookup.
 pub mod vic_options;
 
+/// A set of VICs in fixed storage.
+pub mod vic_set;
+
 /// The clock tolerance of the mode-to-VIC lookup and its validated values.
 pub mod vic_tolerance;
 
@@ -88,6 +91,7 @@ pub use vic_options::{
     AspectRule, BorderRule, HdmiVic2Rates, HdmiVic4Rates, InterlaceRule, PolarityRule,
     RepetitionRule, SourceVicRule, VerticalVariants, Vic1Fallback, VicMatchOptions,
 };
+pub use vic_set::VicSet;
 pub use vic_table::{hdmi_vic_to_mode, hdmi_vic_to_vic, vic_to_mode};
 pub use vic_tolerance::{
     ClockTolerance, MAX_TOLERANCE_KHZ, MAX_TOLERANCE_PPM, ToleranceKhz, ToleranceOutOfRange,

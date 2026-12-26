@@ -9,15 +9,16 @@
     not(feature = "alloc"),
     doc = " Provides the `DisplayCapabilities` struct and all supporting types produced by"
 )]
-//! display data parsers (e.g. EDID, DisplayID) and consumed by negotiation engines.
+//! display data parsers (e.g. EDID, DisplayID) and consumed by negotiation engines, and the
+//! values a source sends beside the mode and the encoding ([`signal`]).
 //!
 //! Beside the types it holds the standards' fixed data: the VIC and DMT timing tables
 //! ([`cea861::vic_to_mode`], [`dmt::dmt_to_mode`]), the reverse lookup from a mode to its VIC
 //! ([`cea861::mode_to_vic`]; its choices are settings the caller passes), the codes and named timings a mode
 //! can be declared by ([`ModeSource`], [`EstablishedTimings`], [`CvtRates`]), and the CVT
 //! formulas ([`timing`]). Its functions are pure and make no judgement of their own: they look a code
-//! up, compute a formula, or decode one field's value from that field's bytes; reading an
-//! EDID (walking it, locating and validating fields, warning) is the parser's. Where a list
+//! up, compute a formula, decode one field's value from that field's bytes, or say which
+//! encodings a colorimetry belongs to ([`SignalColorimetry::fits`]); reading an EDID (walking it, locating and validating fields, warning) is the parser's. Where a list
 //! of modes has to be ordered or grouped, [`mode_list`] offers the mechanism and presets,
 //! and the caller chooses the policy.
 //!
@@ -144,6 +145,13 @@ pub use cea861::{HdmiForumFrl, HdmiLanes};
 pub use transfer::TransferPointEncoding;
 #[cfg(any(feature = "alloc", feature = "std"))]
 pub use transfer::{DisplayIdTransferCharacteristic, TransferCurve};
+
+/// What a source sends beside the mode and the encoding.
+pub mod signal;
+pub use signal::{
+    AudioStream, Eotf, PixelRepetition, PixelRepetitionOutOfRange, SignalColorimetry, SignalRange,
+    SinkInterface,
+};
 
 /// Resolved display configuration type, for use by drivers and InfoFrame encoders.
 pub mod resolved;

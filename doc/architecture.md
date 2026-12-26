@@ -12,8 +12,9 @@ Beside the types the crate holds the standards' fixed data (timing tables, bit l
 mappings) and pure functions over it: the CTA-861 VIC and VESA DMT tables, the codes and
 named timings a mode can be declared by, the CVT reduced-blanking formulas, pixel clock
 estimation, color capability derivation, and the mode → VIC lookup. A function looks a code
-up, computes a formula, or decodes one field's value from that field's bytes
-(`EstablishedTimings::from_bytes`, `DisplayGamma::from_edid_byte`); none of them makes a
+up, computes a formula, decodes one field's value from that field's bytes
+(`EstablishedTimings::from_bytes`, `DisplayGamma::from_edid_byte`), or says which encodings a
+colorimetry belongs to (`SignalColorimetry::fits`, which refuses nothing); none of them makes a
 judgement, with one exception. Where drivers behave differently, the crate that implements the
 behaviour has the settings for it and their defaults: here, those of the mode → VIC lookup and
 `ForumBlocks`.
@@ -47,11 +48,12 @@ depend on negotiation.
 | `mode_source` | `ModeSource` (where a mode was declared, or the table it was taken from) and its parts; the codes `Vic`, `HdmiVic` and `DmtId`; the established timings I, II and III and the CVT rates, each as an enum of named timings and a flags type mirroring its bytes |
 | `mode_list` | Ordering a list of modes (`ModeOrder`, its presets, `sort_modes`), deciding which declarations are one mode (`ModeMatch`, `ExactTiming`), grouping (`group_modes`), and the kinds that name the policy used |
 | `dmt` | VESA DMT's table: `dmt_to_mode` (a `DmtId` to its `VideoMode`), and the standard timing and CVT 3-byte code of each ID (`dmt_std_code`, `dmt_cvt_code`, `dmt_id_from_std_code`) |
-| `cea861` | Types of the CTA-861 extension blocks (audio, colorimetry, HDR, HDMI and HDMI Forum VSDBs with the rule for a sink that has both Forum blocks (`ForumBlocks`), speaker allocation, video capability, VESA blocks, video timing blocks), the VIC table (`vic_to_mode`, `hdmi_vic_to_mode`, `hdmi_vic_to_vic`), the reverse lookup (`mode_to_vic`, `mode_to_vic_with`, `VicQuery`, `VicMatch`, `NoVic`, `VicCaveat`, `VicMatchOptions` and its setting enums), the HDMI_VIC table (`hdmi_vic_to_vic`, `hdmi_vic_to_mode`), well-known OUIs |
+| `cea861` | Types of the CTA-861 extension blocks (audio, colorimetry, HDR, HDMI and HDMI Forum VSDBs with the rule for a sink that has both Forum blocks (`ForumBlocks`), speaker allocation, video capability, VESA blocks, video timing blocks), a set of VICs in fixed storage (`VicSet`), the VIC table (`vic_to_mode`, `hdmi_vic_to_mode`, `hdmi_vic_to_vic`), the reverse lookup (`mode_to_vic`, `mode_to_vic_with`, `VicQuery`, `VicMatch`, `NoVic`, `VicCaveat`, `VicMatchOptions` and its setting enums), the HDMI_VIC table (`hdmi_vic_to_vic`, `hdmi_vic_to_mode`), well-known OUIs |
 | `displayid` | Types of the DisplayID 1.x and 2.x data blocks, the block tags and product types |
 | `color` | Chromaticity, gamma, color formats and bit depths, and `color_capabilities_from_edid` |
 | `timing` | The CVT reduced-blanking formulas, v1 and v2 (`compute_type_ix_timing`), `pixel_clock_khz`, and the GTF and CVT parameters a display declares |
 | `panel`, `screen`, `input`, `features`, `manufacture`, `transfer` | Panel characteristics, size and aspect ratio, input interface, feature flags, identity, luminance transfer curves |
+| `signal` | What a source sends beside the mode and the encoding: the range (`SignalRange`), the colorimetry and which encodings it belongs to (`SignalColorimetry`), the transfer function (`Eotf`), how often each pixel is repeated (`PixelRepetition`), the audio stream as the link carries it (`AudioStream`), and whether the sink is DVI or HDMI (`SinkInterface`) |
 | `resolved` | `ResolvedDisplayConfig` |
 | `prelude` | `Vec`, `String`, `Box` and `Arc` from `alloc` or `std`, whichever the build has |
 
