@@ -139,6 +139,17 @@ impl DscConfig {
     }
 }
 
+/// The rate as [`HdmiForumFrl`] states it, [`NotSupported`](HdmiForumFrl::NotSupported) for
+/// TMDS, as a PHY is told it.
+impl From<LinkMode> for HdmiForumFrl {
+    fn from(link: LinkMode) -> Self {
+        match link {
+            LinkMode::Tmds => Self::NotSupported,
+            LinkMode::Frl { rate, .. } => rate.into(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,6 +214,18 @@ mod tests {
             for dsc in [None, Some(DscConfig::new())] {
                 assert_eq!(LinkMode::Frl { rate, dsc }.lanes().count(), lanes);
             }
+        }
+    }
+
+    #[test]
+    fn a_link_states_its_rate_as_a_declaration_does() {
+        assert_eq!(
+            HdmiForumFrl::from(LinkMode::Tmds),
+            HdmiForumFrl::NotSupported
+        );
+        for (rate, raw, _) in RATES {
+            let link = LinkMode::Frl { rate, dsc: None };
+            assert_eq!(HdmiForumFrl::from(link), HdmiForumFrl::from_raw(raw));
         }
     }
 
