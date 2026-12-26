@@ -22,6 +22,24 @@ use super::SvdByte;
 /// assert_eq!(set.len(), 2);
 /// ```
 ///
+/// **It takes VICs, not descriptor bytes.** In a Short Video Descriptor a native VIC has 128
+/// added: byte 144 is VIC 16. Given as it stands, such a byte is no VIC and is left out, so a
+/// caller that reads a data block itself decodes each byte first:
+///
+/// ```
+/// use display_types::cea861::{SvdByte, VicSet};
+///
+/// let bytes = [144, 4];
+/// let set: VicSet = bytes
+///     .into_iter()
+///     .filter_map(|byte| match SvdByte::from_byte(byte) {
+///         SvdByte::Vic { vic, .. } => Some(vic),
+///         SvdByte::Reserved(_) => None,
+///     })
+///     .collect();
+/// assert!(set.contains(16) && set.contains(4));
+/// ```
+///
 /// Whether a code names a timing is [`vic_to_mode`][crate::cea861::vic_to_mode]'s question.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct VicSet([u8; VicSet::BYTES]);
@@ -46,7 +64,8 @@ impl VicSet {
         matches!(SvdByte::from_byte(code), SvdByte::Vic { native: false, .. })
     }
 
-    /// Adds `vic`, returning whether the set now holds it.
+    /// Adds `vic`, returning whether the set now holds it. So a VIC it already held gives
+    /// `true`, where the standard library's `HashSet::insert` gives `false`.
     ///
     /// `false` for a code that cannot be a VIC, which is not stored: 0, 128 to 192, 254 and
     /// 255. A descriptor byte from 129 to 192 is a VIC with the native indicator, which
@@ -87,7 +106,7 @@ impl VicSet {
 
 impl FromIterator<u8> for VicSet {
     /// The VICs among `codes`; a code that cannot be one is left out, as by
-    /// [`insert`][VicSet::insert].
+    /// [`insert`][VicSet::insert]. `codes` are VICs, not descriptor bytes (see [`VicSet`]).
     fn from_iter<I: IntoIterator<Item = u8>>(codes: I) -> Self {
         let mut set = Self::new();
         for code in codes {
@@ -166,6 +185,7 @@ mod tests {
             let vic = matches!(code, 1..=127 | 193..=253);
             let mut set = VicSet::new();
             assert_eq!(set.insert(code), vic, "{code}");
+            assert_eq!(set.insert(code), vic, "{code} again");
             for other in 0..=u8::MAX {
                 assert_eq!(set.contains(other), vic && other == code, "{code}, {other}");
             }
