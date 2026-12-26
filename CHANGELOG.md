@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Documentation: `doc/architecture.md` and the rustdoc no longer point to documents that are not
   public; the reason or the driver's source is given in place. The tests of `AspectRule` are
   described as they are.
+- Documentation: `HdrStaticMetadata`'s luminance fields were said to be `None` only when the
+  byte is absent (or, for the minimum, without a maximum). A parser may leave them `None` for
+  a byte of 0 too, as piaf does by default.
 
 ### Internal
 
