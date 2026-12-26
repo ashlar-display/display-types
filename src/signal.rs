@@ -273,13 +273,19 @@ mod tests {
 
     #[cfg(feature = "serde")]
     #[test]
-    fn an_audio_stream_round_trips() {
-        for stream in [
-            AudioStream::new(AudioFormat::Lpcm, 8, 48_000),
-            AudioStream::new(AudioFormat::Extended(11), 2, 44_100),
+    fn an_audio_stream_serializes_by_field_name() {
+        for (stream, json) in [
+            (
+                AudioStream::new(AudioFormat::Lpcm, 8, 48_000),
+                r#"{"format":"Lpcm","channels":8,"sample_rate_hz":48000}"#,
+            ),
+            (
+                AudioStream::new(AudioFormat::Extended(11), 2, 44_100),
+                r#"{"format":{"Extended":11},"channels":2,"sample_rate_hz":44100}"#,
+            ),
         ] {
-            let json = serde_json::to_string(&stream).unwrap();
-            assert_eq!(serde_json::from_str::<AudioStream>(&json).unwrap(), stream);
+            assert_eq!(serde_json::to_string(&stream).unwrap(), json);
+            assert_eq!(serde_json::from_str::<AudioStream>(json).unwrap(), stream);
         }
     }
 
@@ -369,10 +375,26 @@ mod tests {
             assert_eq!(serde_json::to_string(&value).unwrap(), json);
             assert_eq!(serde_json::from_str::<SignalRange>(json).unwrap(), value);
         }
-        for (colorimetry, ..) in COLORIMETRIES {
-            let json = serde_json::to_string(&colorimetry).unwrap();
-            let back: SignalColorimetry = serde_json::from_str(&json).unwrap();
-            assert_eq!(back, colorimetry);
+        let names = [
+            "\"Standard\"",
+            "\"Bt601\"",
+            "\"Bt709\"",
+            "\"XvYcc601\"",
+            "\"XvYcc709\"",
+            "\"SYcc601\"",
+            "\"OpYcc601\"",
+            "\"OpRgb\"",
+            "\"Bt2020\"",
+            "\"Bt2020ConstantLuminance\"",
+            "\"DciP3D65\"",
+            "\"DciP3Theater\"",
+        ];
+        for ((value, ..), json) in COLORIMETRIES.into_iter().zip(names) {
+            assert_eq!(serde_json::to_string(&value).unwrap(), json);
+            assert_eq!(
+                serde_json::from_str::<SignalColorimetry>(json).unwrap(),
+                value
+            );
         }
         // The names cartouche's `Eotf` has had, so that a stored frame still loads.
         for (value, json) in [
