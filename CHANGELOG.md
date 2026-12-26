@@ -9,13 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- The `signal` module, for what a source sends beside the mode and the encoding, so that the
-  crate that chooses these values and the crates that write them share the types:
+- The `signal` module, for what a source sends beside the mode and the encoding, so that a
+  crate that chooses these values and one that writes them can share the types:
   `SignalRange` (full or limited), `SignalColorimetry` (with `fits`: whether a colorimetry
-  belongs to RGB, to YCbCr or to both), `Eotf` (the transfer function; cartouche's type, with the
-  same names), `SinkInterface` (DVI or HDMI), `PixelRepetition` (0 to 9 extra copies of each
-  pixel; `PixelRepetitionOutOfRange` is the error for more) and `AudioStream` (format, channels
-  and sample rate, as the link carries them).
+  belongs to RGB, to YCbCr or to both), `Eotf` (the transfer function; a new type, with the same
+  variants as cartouche's own `Eotf`), `SinkInterface` (DVI or HDMI), `PixelRepetition` (0 to 9
+  extra copies of each pixel; `PixelRepetitionOutOfRange` is the error for more) and
+  `AudioStream` (format, channels and sample rate, as the link carries them).
 - `cea861::VicSet`: a set of VICs in 32 bytes, in every build, for the lists a sink declares
   where only membership counts. It holds no code that cannot be a VIC, and serializes as the list
   of its VICs.

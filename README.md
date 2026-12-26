@@ -22,8 +22,8 @@ shared vocabulary between [piaf](https://crates.io/crates/piaf) (the parser) and
 any crate that needs to describe a display without depending on a full parser.
 
 It also names what a source sends beside the mode and the encoding: range, colorimetry,
-transfer function, pixel repetition and the audio stream. The crate that chooses these
-values and the crates that write them share the types.
+transfer function, pixel repetition and the audio stream. With one set of types, a crate
+that chooses these values and one that writes them need no conversion between them.
 
 Beside the types it holds the standards' fixed data: the CTA-861 VIC and VESA DMT timing
 tables, the codes and named timings a mode can be declared by (`ModeSource`, the
