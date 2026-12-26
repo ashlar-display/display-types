@@ -3,6 +3,7 @@
 use core::fmt;
 
 use crate::cea861::{HdmiForumFrl, HdmiLanes};
+use crate::{ColorBitDepth, ColorFormat};
 
 /// How a source drives the link.
 ///
@@ -150,9 +151,127 @@ impl From<LinkMode> for HdmiForumFrl {
     }
 }
 
+/// The TMDS character rate, in kHz and rounded up, of video in `encoding` at `depth`.
+///
+/// `pixel_clock_khz` is the clock as the link runs it, with any pixel repetition already in it.
+///
+/// The rate is the pixel clock times the depth over 8 bits (×5/4 at 10 bits, ×3/2 at 12, ×2 at
+/// 16), halved for YCbCr 4:2:0. YCbCr 4:2:2 runs at the pixel clock whatever its depth
+/// (torvalds/linux `4dce97c6c265` `drivers/gpu/drm/display/drm_hdmi_helper.c:235`–`:267` and
+/// `drivers/gpu/drm/amd/display/dc/core/dc_resource.c:4064`–`:4094`;
+/// `CoreELEC/common_drivers` `44c281f03228`
+/// `drivers/media/vout/hdmitx_common/hdmitx_common.c:971`–`:995`). Those three truncate or
+/// round to the nearest; this rounds up, so that a rate just above a limit, such as
+/// 340 000.5 kHz, is not taken as within it.
+///
+/// `None`:
+///
+/// - for 6 and 14 bits: Amlogic's depths are 8, 10, 12 and 16
+///   (`include/linux/amlogic/media/vout/hdmitx_common/hdmitx_mode.h:318`–`:323`), and Linux's
+///   HDMI helper tries none below 8 (`drivers/gpu/drm/display/drm_hdmi_state_helper.c:651`);
+/// - for YCbCr 4:2:2 at 16 bits, which Linux's helper refuses
+///   (`drm_hdmi_helper.c:243`–`:244`). amdgpu and Amlogic's give the pixel clock, which a caller
+///   gets here by asking at 12 bits;
+/// - for a rate above `u32::MAX` kHz.
+#[must_use]
+pub const fn tmds_character_rate_khz(
+    pixel_clock_khz: u32,
+    encoding: ColorFormat,
+    depth: ColorBitDepth,
+) -> Option<u32> {
+    // The depth over 8 bits, as a fraction. Every depth and encoding by name, so that a new one
+    // has to be placed here.
+    let (num, den): (u64, u64) = match depth {
+        ColorBitDepth::Depth8 => (1, 1),
+        ColorBitDepth::Depth10 => (5, 4),
+        ColorBitDepth::Depth12 => (3, 2),
+        ColorBitDepth::Depth16 => (2, 1),
+        ColorBitDepth::Depth6 | ColorBitDepth::Depth14 => return None,
+    };
+    let (num, den) = match encoding {
+        ColorFormat::Rgb444 | ColorFormat::YCbCr444 => (num, den),
+        ColorFormat::YCbCr420 => (num, den * 2),
+        ColorFormat::YCbCr422 => {
+            if matches!(depth, ColorBitDepth::Depth16) {
+                return None;
+            }
+            (1, 1)
+        }
+    };
+    let rate = (pixel_clock_khz as u64 * num).div_ceil(den);
+    if rate > u32::MAX as u64 {
+        None
+    } else {
+        Some(rate as u32)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_character_rate_follows_the_depth_and_the_encoding() {
+        use ColorBitDepth::{Depth6, Depth8, Depth10, Depth12, Depth14, Depth16};
+        use ColorFormat::{Rgb444, YCbCr420, YCbCr422, YCbCr444};
+
+        // At 148.5 MHz, for 6, 8, 10, 12, 14 and 16 bits.
+        let full = [
+            None,
+            Some(148_500),
+            Some(185_625),
+            Some(222_750),
+            None,
+            Some(297_000),
+        ];
+        let half = [
+            None,
+            Some(74_250),
+            Some(92_813),
+            Some(111_375),
+            None,
+            Some(148_500),
+        ];
+        let flat = [
+            None,
+            Some(148_500),
+            Some(148_500),
+            Some(148_500),
+            None,
+            None,
+        ];
+        let depths = [Depth6, Depth8, Depth10, Depth12, Depth14, Depth16];
+        for (encoding, rates) in [
+            (Rgb444, full),
+            (YCbCr444, full),
+            (YCbCr420, half),
+            (YCbCr422, flat),
+        ] {
+            for (depth, rate) in depths.into_iter().zip(rates) {
+                assert_eq!(
+                    tmds_character_rate_khz(148_500, encoding, depth),
+                    rate,
+                    "{encoding:?} at {depth:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_character_rate_is_rounded_up() {
+        let rate =
+            |clock, encoding| tmds_character_rate_khz(clock, encoding, ColorBitDepth::Depth10);
+        // 31 468.75 and 74 250.625 (a half of an odd clock, times 5/4).
+        assert_eq!(rate(25_175, ColorFormat::Rgb444), Some(31_469));
+        assert_eq!(rate(118_801, ColorFormat::YCbCr420), Some(74_251));
+    }
+
+    #[test]
+    fn a_character_rate_past_u32_is_none() {
+        let rate = |depth| tmds_character_rate_khz(u32::MAX, ColorFormat::Rgb444, depth);
+        assert_eq!(rate(ColorBitDepth::Depth8), Some(u32::MAX));
+        assert_eq!(rate(ColorBitDepth::Depth10), None);
+    }
 
     /// Each rate beside its `Max_FRL_Rate` value and its lane count, lowest first.
     const RATES: [(FrlRate, u8, usize); 6] = [
