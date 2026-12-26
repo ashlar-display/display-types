@@ -233,6 +233,24 @@ mod tests {
         }
     }
 
+    /// A binary format writes the declared length before the list; JSON does not show it.
+    #[cfg(feature = "serde")]
+    #[test]
+    fn it_declares_how_many_vics_follow() {
+        use serde_test::{Token, assert_tokens};
+
+        let set: VicSet = [97, 16].into_iter().collect();
+        assert_tokens(
+            &set,
+            &[
+                Token::Seq { len: Some(2) },
+                Token::U8(16),
+                Token::U8(97),
+                Token::SeqEnd,
+            ],
+        );
+    }
+
     #[cfg(all(feature = "serde", feature = "std"))]
     #[test]
     fn a_refusal_says_what_is_wrong() {

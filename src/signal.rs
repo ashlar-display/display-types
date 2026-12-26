@@ -344,6 +344,14 @@ mod tests {
         assert_eq!(serde_json::to_string(&twice).unwrap(), "1");
         assert_eq!(serde_json::from_str::<PixelRepetition>("1").unwrap(), twice);
         assert!(serde_json::from_str::<PixelRepetition>("10").is_err());
+        let error = PixelRepetition::try_from(10).unwrap_err();
+        assert_eq!(
+            serde_json::to_string(&error).unwrap(),
+            r#"{"extra_copies":10}"#
+        );
+        let back: PixelRepetitionOutOfRange =
+            serde_json::from_str(r#"{"extra_copies":10}"#).unwrap();
+        assert_eq!(back, error);
     }
 
     /// Every colorimetry, with whether it fits RGB and whether it fits YCbCr.
