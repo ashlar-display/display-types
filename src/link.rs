@@ -123,8 +123,8 @@ impl core::error::Error for NotAnFrlRate {}
 /// it says that compression is used and not how.
 ///
 /// Serialized as a struct with no fields, not as a unit value. In a format that names its
-/// fields, such as JSON, what is stored now stays loadable when the struct gains some; a format
-/// that stores values by position, such as postcard, does not give that.
+/// fields, such as JSON, what is stored now stays loadable when the struct gains some; in other
+/// formats it may not.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(default))]
