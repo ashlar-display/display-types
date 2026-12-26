@@ -1,5 +1,6 @@
 //! What a source sends beside the mode and the encoding: range, colorimetry and transfer
-//! function, pixel repetition and audio, and the kind of sink it sends them to.
+//! function, pixel repetition, audio and a variable refresh rate, and the kind of sink it sends
+//! them to.
 //!
 //! These are the values themselves. How each is written into an InfoFrame is the InfoFrame
 //! crate's, and which one to use is the negotiation engine's or the caller's.
@@ -280,6 +281,28 @@ impl AudioStream {
     }
 }
 
+/// The refresh rates a variable refresh rate runs between, in whole hertz
+/// ([`RefreshRate::rounded_hz`][crate::RefreshRate::rounded_hz] gives a mode's).
+///
+/// The values are the caller's and are not checked here.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct VrrRange {
+    /// The lowest refresh rate, in Hz.
+    pub min_hz: u16,
+    /// The highest refresh rate, in Hz.
+    pub max_hz: u16,
+}
+
+impl VrrRange {
+    /// The range from `min_hz` to `max_hz`.
+    #[must_use]
+    pub const fn new(min_hz: u16, max_hz: u16) -> Self {
+        Self { min_hz, max_hz }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -289,6 +312,21 @@ mod tests {
         let stream = AudioStream::new(AudioFormat::EnhancedAc3, 2, 192_000);
         assert_eq!(stream.format, AudioFormat::EnhancedAc3);
         assert_eq!((stream.channels, stream.sample_rate_hz), (2, 192_000));
+    }
+
+    #[test]
+    fn a_vrr_range_keeps_the_values_given() {
+        let range = VrrRange::new(48, 144);
+        assert_eq!((range.min_hz, range.max_hz), (48, 144));
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn a_vrr_range_serializes_by_field_name() {
+        let range = VrrRange::new(48, 144);
+        let json = r#"{"min_hz":48,"max_hz":144}"#;
+        assert_eq!(serde_json::to_string(&range).unwrap(), json);
+        assert_eq!(serde_json::from_str::<VrrRange>(json).unwrap(), range);
     }
 
     #[cfg(feature = "serde")]
