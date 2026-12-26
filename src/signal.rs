@@ -1,10 +1,11 @@
 //! What a source sends beside the mode and the encoding: range, colorimetry and transfer
-//! function, pixel repetition, and the kind of sink it sends them to.
+//! function, pixel repetition and audio, and the kind of sink it sends them to.
 //!
 //! These are the values themselves. How each is written into an InfoFrame is the InfoFrame
 //! crate's, and which one to use is the negotiation engine's or the caller's.
 
 use crate::ColorFormat;
+use crate::cea861::AudioFormat;
 
 /// The quantization range of the pixels on the link.
 ///
@@ -166,9 +167,63 @@ impl From<PixelRepetition> for u8 {
     }
 }
 
+/// An audio stream, as the link carries it.
+///
+/// For PCM ([`AudioFormat::Lpcm`]) that is the stream itself. A compressed format travels inside
+/// a PCM stream, its carrier, and `channels` and `sample_rate_hz` are the carrier's, not the
+/// content's: E-AC-3 at 48 kHz is 2 channels at 192 000 Hz, however many channels it decodes to
+/// (torvalds/linux `4dce97c6c265` `sound/core/pcm_drm_eld.c:53`–`:88`; Kodi `c633fcce2394`
+/// `xbmc/cores/AudioEngine/Utils/AEBitstreamPacker.cpp:215`–`:263`). A
+/// [`ShortAudioDescriptor`][crate::cea861::ShortAudioDescriptor] of a compressed format states
+/// the content's, so the two are not compared directly.
+///
+/// The values are the caller's and are not checked here.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AudioStream {
+    /// The format of the content: [`Lpcm`][AudioFormat::Lpcm], or the compressed one carried.
+    pub format: AudioFormat,
+    /// The number of channels on the link.
+    pub channels: u8,
+    /// The sample rate on the link, in Hz.
+    pub sample_rate_hz: u32,
+}
+
+impl AudioStream {
+    /// A stream of `format`, with the channels and sample rate the link carries.
+    #[must_use]
+    pub const fn new(format: AudioFormat, channels: u8, sample_rate_hz: u32) -> Self {
+        Self {
+            format,
+            channels,
+            sample_rate_hz,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_audio_stream_keeps_the_values_given() {
+        let stream = AudioStream::new(AudioFormat::EnhancedAc3, 2, 192_000);
+        assert_eq!(stream.format, AudioFormat::EnhancedAc3);
+        assert_eq!((stream.channels, stream.sample_rate_hz), (2, 192_000));
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn an_audio_stream_round_trips() {
+        for stream in [
+            AudioStream::new(AudioFormat::Lpcm, 8, 48_000),
+            AudioStream::new(AudioFormat::Extended(11), 2, 44_100),
+        ] {
+            let json = serde_json::to_string(&stream).unwrap();
+            assert_eq!(serde_json::from_str::<AudioStream>(&json).unwrap(), stream);
+        }
+    }
 
     #[test]
     fn a_pixel_has_at_most_nine_extra_copies() {
