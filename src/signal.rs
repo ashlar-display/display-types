@@ -223,16 +223,30 @@ impl From<PixelRepetition> for u8 {
 
 /// An audio stream, as the link carries it.
 ///
-/// For PCM ([`AudioFormat::Lpcm`]) that is the stream itself. For a compressed format that
-/// travels inside a PCM stream, its carrier, `channels` and `sample_rate_hz` are the carrier's,
-/// not the content's. At a content rate of 48 kHz, however many channels it decodes to:
+/// For PCM ([`AudioFormat::Lpcm`]) that is the stream itself, and for L-PCM 3D Audio too, which
+/// is [`Extended(13)`][AudioFormat::Extended] (v4l-utils `d2e89246cefc`
+/// `utils/edid-decode/parse-cta-block.cpp:420`; libdisplay-info `548330bca9bd`
+/// `cta.c:590`–`:592`).
 ///
-/// - E-AC-3 is 2 channels at 192 000 Hz;
-/// - Dolby TrueHD ([`MlpTrueHd`][AudioFormat::MlpTrueHd]) is 8 channels at 192 000 Hz, not 2 at
-///   four times that rate.
+/// For a compressed format that travels inside a PCM stream, its carrier, `channels` and
+/// `sample_rate_hz` are the carrier's, not the content's. For content at 48 kHz, however many
+/// channels it decodes to:
 ///
-/// Sources: torvalds/linux `4dce97c6c265` `sound/core/pcm_drm_eld.c:53`–`:88`; Kodi
-/// `c633fcce2394` `xbmc/cores/AudioEngine/Utils/AEBitstreamPacker.cpp:215`–`:269`. A
+/// | Format | `channels` | `sample_rate_hz` |
+/// |---|---|---|
+/// | AC-3 | 2 | 48 000 |
+/// | E-AC-3 | 2 | 192 000 |
+/// | DTS-HD High Resolution | 2 | 192 000 |
+/// | DTS-HD Master Audio | 8 | 192 000 |
+/// | Dolby TrueHD ([`MlpTrueHd`][AudioFormat::MlpTrueHd]) | 8 | 192 000 |
+///
+/// Sources: Kodi `c633fcce2394`
+/// `xbmc/cores/AudioEngine/Utils/AEBitstreamPacker.cpp:215`–`:269`; torvalds/linux `4dce97c6c265`
+/// `sound/core/pcm_drm_eld.c:53`–`:88`, which knows one DTS-HD and gives it the most either form
+/// needs; and for DTS-HD's two forms `CoreELEC/common_drivers` `44c281f03228`
+/// `drivers/media/vout/hdmitx20/hw/hdmi_tx_hw.c:2708`–`:2727`.
+///
+/// [`DtsHd`][AudioFormat::DtsHd] is both forms, so `channels` alone tells them apart. A
 /// [`ShortAudioDescriptor`][crate::cea861::ShortAudioDescriptor] of a compressed format states
 /// the content's values, so the two are not compared directly.
 ///
@@ -246,7 +260,7 @@ impl From<PixelRepetition> for u8 {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AudioStream {
-    /// The format of the content: [`Lpcm`][AudioFormat::Lpcm], or the compressed one carried.
+    /// The format of the content.
     pub format: AudioFormat,
     /// The number of channels on the link.
     pub channels: u8,
