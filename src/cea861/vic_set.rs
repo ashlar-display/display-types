@@ -22,9 +22,9 @@ use super::SvdByte;
 /// assert_eq!(set.len(), 2);
 /// ```
 ///
-/// **It takes VICs, not descriptor bytes.** In a Short Video Descriptor a native VIC has 128
-/// added: byte 144 is VIC 16. Given as it stands, such a byte is no VIC and is left out, so a
-/// caller that reads a data block itself decodes each byte first:
+/// **It takes VICs, not descriptor bytes.** In a Short Video Descriptor, a VIC from 1 to 64 that
+/// is marked native has 128 added: byte 144 is VIC 16. Given as it stands, such a byte is no VIC
+/// and is left out, so a caller that reads a data block itself decodes each byte first:
 ///
 /// ```
 /// use display_types::cea861::{SvdByte, VicSet};
