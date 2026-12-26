@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SignalRange` (full or limited), `SignalColorimetry` (with `fits`: whether a colorimetry
   belongs to RGB, to YCbCr or to both), `Eotf` (the transfer function; cartouche's type, with the
   same names), `SinkInterface` (DVI or HDMI), `PixelRepetition` (0 to 9 extra copies of each
-  pixel) and `AudioStream` (format, channels and sample rate, as the link carries them).
+  pixel; `PixelRepetitionOutOfRange` is the error for more) and `AudioStream` (format, channels
+  and sample rate, as the link carries them).
 - `cea861::VicSet`: a set of VICs in 32 bytes, in every build, for the lists a sink declares
   where only membership counts. It holds no code that cannot be a VIC, and serializes as the list
   of its VICs.
