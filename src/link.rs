@@ -122,9 +122,12 @@ impl core::error::Error for NotAnFrlRate {}
 /// It holds no compression parameters, such as the number of slices or the bits per pixel, so
 /// it says that compression is used and not how.
 ///
-/// Serialized as a map with no entries, not as a unit value.
+/// Serialized as a struct with no fields, not as a unit value. In a format that names its
+/// fields, such as JSON, what is stored now stays loadable when the struct gains some; a format
+/// that stores values by position, such as postcard, does not give that.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct DscConfig {}
 
@@ -226,7 +229,7 @@ mod tests {
         }
     }
 
-    /// A map can gain entries and still load what was stored without them; `null` could not.
+    /// Named fields can be added and old data still load; `null` could not become a struct.
     #[cfg(feature = "serde")]
     #[test]
     fn compression_is_stored_as_an_empty_map() {
