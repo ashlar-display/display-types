@@ -74,18 +74,24 @@ impl SignalColorimetry {
     /// `4dce97c6c265` `drivers/gpu/drm/drm_connector.c:1501`–`:1511`, `:1517`–`:1518`; v4l-utils
     /// `d2e89246cefc` `utils/edid-decode/parse-if.cpp:482`–`:487`, `:564`–`:565`).
     ///
-    /// The others serve both. For BT.601 and BT.709 implementations differ. Amlogic's driver
-    /// and HiSilicon's state one of the two by the mode, whatever the encoding, RGB included
-    /// (`CoreELEC/common_drivers` `44c281f03228`
-    /// `drivers/media/vout/hdmitx21/hdmi_tx_video.c:33`–`:40`; `device_soc_hisilicon`
-    /// `1ee91262fff0` `hi3516dv300/sdk_linux/drv/mpp/component/hdmi/src/mkp/drv_hdmi_intf.c:1136`–`:1149`
-    /// with `drv_hdmi_infoframe.c:470`–`:471`). Linux and NVIDIA name the two for YCbCr alone
-    /// (`drm_connector.c:1498`–`:1499`, `:1522`; open-gpu-kernel-modules `a4b95f6a2db0`
-    /// `src/common/modeset/timing/nvtiming.h:4842`–`:4843`), and amdgpu sends them only with it
-    /// (`drivers/gpu/drm/amd/display/dc/core/dc_resource.c:5092`–`:5114`).
+    /// The others serve both. In an RGB frame, drivers differ on BT.601 and BT.709:
     ///
-    /// `false` says that the combination is unusual, not that it cannot be sent: Linux's helper
-    /// and edid-decode refuse none.
+    /// - Amlogic's states one of the two by the mode, whatever the encoding
+    ///   (`CoreELEC/common_drivers` `44c281f03228`
+    ///   `drivers/media/vout/hdmitx21/hdmi_tx_video.c:34`–`:40`).
+    /// - Linux's helper states the one it is asked for, without looking at the encoding
+    ///   (torvalds/linux `drivers/gpu/drm/display/drm_hdmi_helper.c:139`–`:157`). So does amdgpu
+    ///   for BT.709 (`drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c:769`–`:774`,
+    ///   `drivers/gpu/drm/amd/display/dc/core/dc_resource.c:5092`–`:5096`).
+    /// - HiSilicon's states the one its caller set, and BT.709 where none was set
+    ///   (`device_soc_hisilicon` `1ee91262fff0`, in
+    ///   `hi3516dv300/sdk_linux/drv/mpp/component/hdmi/src/mkp/`: `drv_hdmi_infoframe.c:470`–`:471`,
+    ///   `drv_hdmi_intf.c:1146`–`:1147`, `:1241`–`:1247`).
+    /// - NVIDIA's states neither, also when it is asked for one (open-gpu-kernel-modules
+    ///   `a4b95f6a2db0` `src/nvidia-modeset/src/nvkms-hdmi.c:112`–`:126`).
+    ///
+    /// `false` says that the combination is unusual, not that it cannot be sent: Linux's helper,
+    /// above, writes any of its values into a frame of any encoding.
     #[must_use]
     pub const fn fits(self, encoding: ColorFormat) -> bool {
         // Every format by name, so that a new one has to be placed here.
