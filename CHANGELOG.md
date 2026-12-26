@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   belongs to RGB, to YCbCr or to both), `Eotf` (the transfer function; cartouche's type, with the
   same names), `SinkInterface` (DVI or HDMI) and `PixelRepetition` (0 to 9 extra copies of each
   pixel).
+- `cea861::VicSet`: a set of VICs in 32 bytes, in every build, for the lists a sink declares
+  where only membership counts. It holds no code that cannot be a VIC, and serializes as the list
+  of its VICs.
 - `cea861::ForumBlocks`: how a sink with both HDMI Forum blocks (HF-SCDB and HF-VSDB) is read,
   `Merge` (the default), `PreferScdb` or `PreferVsdb`. `ForumBlocks::select` gives the blocks
   that count, and the crate that reads them combines their values. The type comes from
