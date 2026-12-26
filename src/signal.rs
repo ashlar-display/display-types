@@ -303,6 +303,19 @@ impl VrrRange {
     }
 }
 
+/// Whether the refresh rate of a configuration varies, and between which rates.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Vrr {
+    /// The configuration has no variable refresh rate.
+    No,
+    /// It could run with a variable refresh rate in this range, and does not.
+    Permitted(VrrRange),
+    /// It runs with a variable refresh rate in this range.
+    Enabled(VrrRange),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -327,6 +340,26 @@ mod tests {
         let json = r#"{"min_hz":48,"max_hz":144}"#;
         assert_eq!(serde_json::to_string(&range).unwrap(), json);
         assert_eq!(serde_json::from_str::<VrrRange>(json).unwrap(), range);
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn vrr_keeps_its_stored_names() {
+        let range = VrrRange::new(48, 144);
+        for (value, json) in [
+            (Vrr::No, r#""No""#),
+            (
+                Vrr::Permitted(range),
+                r#"{"Permitted":{"min_hz":48,"max_hz":144}}"#,
+            ),
+            (
+                Vrr::Enabled(range),
+                r#"{"Enabled":{"min_hz":48,"max_hz":144}}"#,
+            ),
+        ] {
+            assert_eq!(serde_json::to_string(&value).unwrap(), json);
+            assert_eq!(serde_json::from_str::<Vrr>(json).unwrap(), value);
+        }
     }
 
     #[cfg(feature = "serde")]

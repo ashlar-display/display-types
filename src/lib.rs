@@ -150,7 +150,7 @@ pub use transfer::{DisplayIdTransferCharacteristic, TransferCurve};
 pub mod signal;
 pub use signal::{
     AudioStream, Eotf, PixelRepetition, PixelRepetitionOutOfRange, SignalColorimetry, SignalRange,
-    SinkInterface, VrrRange,
+    SinkInterface, Vrr, VrrRange,
 };
 
 /// The link a source drives.
