@@ -91,7 +91,7 @@ impl SignalColorimetry {
     ///   `a4b95f6a2db0` `src/nvidia-modeset/src/nvkms-hdmi.c:112`–`:126`).
     ///
     /// `false` says that the combination is unusual, not that it cannot be sent: Linux's helper,
-    /// above, writes any of its values into a frame of any encoding.
+    /// above, writes xvYCC into an RGB frame or opRGB into a YCbCr one when asked to.
     #[must_use]
     pub const fn fits(self, encoding: ColorFormat) -> bool {
         // Every format by name, so that a new one has to be placed here.
