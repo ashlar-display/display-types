@@ -59,7 +59,7 @@ change breaks existing dumps, so the fixture is changed by hand and the change r
 breaking. There is deliberately no mode that rewrites the fixture.
 
 `tests/link.rs` uses the link types as another crate does: named from the root, and
-`NotAnFrlRate` written as a value and used as an error.
+`NotAnFrlRate` written as a value and used as an error, with its text.
 
 ### Doctests
 

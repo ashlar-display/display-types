@@ -187,15 +187,6 @@ mod tests {
         assert!(RATES.windows(2).all(|pair| pair[0].0 < pair[1].0));
     }
 
-    #[cfg(feature = "std")]
-    #[test]
-    fn the_error_says_what_is_missing() {
-        assert_eq!(
-            std::format!("{NotAnFrlRate}"),
-            "FRL is not supported: there is no rate"
-        );
-    }
-
     #[cfg(feature = "serde")]
     #[test]
     fn a_rate_is_stored_under_the_declarations_name() {

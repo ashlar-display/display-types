@@ -10,6 +10,16 @@ fn a_caller_can_name_the_error() {
     let _: &dyn core::error::Error = &NotAnFrlRate;
 }
 
+// Here and not beside the type: this crate always has `std` to format with, so the text is
+// checked in the builds where the library has none too.
+#[test]
+fn the_error_says_what_is_missing() {
+    assert_eq!(
+        NotAnFrlRate.to_string(),
+        "FRL is not supported: there is no rate"
+    );
+}
+
 #[test]
 fn a_caller_can_build_a_compressed_link() {
     let link = LinkMode::Frl {
