@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   variants as cartouche's own `Eotf`), `SinkInterface` (DVI or HDMI), `PixelRepetition` (0 to 9
   extra copies of each pixel; `PixelRepetitionOutOfRange` is the error for more) and
   `AudioStream` (format, channels and sample rate, as the link carries them).
-- The `link` module, for the link a source drives: `FrlRate`, the rates of `HdmiForumFrl`
+- The `link` module, for the link a source drives: `LinkMode` (TMDS, or FRL at a rate, with
+  or without compression), `FrlRate`, the rates of `HdmiForumFrl`
   without `NotSupported`, for a value that only exists where the link is FRL. It converts to
   `HdmiForumFrl`, and from it with `TryFrom` (`NotAnFrlRate` for `NotSupported`).
   `DscConfig` says that a link carries Display Stream Compression; it holds no parameters.

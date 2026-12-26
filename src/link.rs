@@ -4,6 +4,40 @@ use core::fmt;
 
 use crate::cea861::{HdmiForumFrl, HdmiLanes};
 
+/// How a source drives the link.
+///
+/// Only an FRL link has a place for Display Stream Compression, because drivers configure it
+/// there alone (open-gpu-kernel-modules `a4b95f6a2db0`
+/// `src/common/modeset/hdmipacket/nvhdmipkt_C671.c:967`, `:996`–`:1003`;
+/// `CoreELEC/common_drivers` `44c281f03228`
+/// `drivers/media/vout/hdmitx_common/hdmitx_common.c:1053`–`:1056`).
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LinkMode {
+    /// TMDS.
+    Tmds,
+    /// Fixed Rate Link.
+    Frl {
+        /// The rate of the link.
+        rate: FrlRate,
+        /// Compression of the video, where the link has it.
+        dsc: Option<DscConfig>,
+    },
+}
+
+impl LinkMode {
+    /// The data lanes the link carries: three for TMDS, and for FRL as
+    /// [`FrlRate::lanes`] gives them.
+    #[must_use]
+    pub fn lanes(self) -> HdmiLanes {
+        match self {
+            Self::Tmds => HdmiForumFrl::NotSupported.lanes(),
+            Self::Frl { rate, .. } => rate.lanes(),
+        }
+    }
+}
+
 /// The rate of a Fixed Rate Link: how fast each lane runs and how many lanes carry data.
 ///
 /// These are [`HdmiForumFrl`]'s rates without
@@ -155,6 +189,39 @@ mod tests {
             assert_eq!(serde_json::to_string(&rate).unwrap(), stored);
         }
         assert!(serde_json::from_str::<FrlRate>(r#""NotSupported""#).is_err());
+    }
+
+    #[test]
+    fn a_link_has_the_lanes_of_its_kind() {
+        assert_eq!(LinkMode::Tmds.lanes().count(), 3);
+        for (rate, _, lanes) in RATES {
+            for dsc in [None, Some(DscConfig::new())] {
+                assert_eq!(LinkMode::Frl { rate, dsc }.lanes().count(), lanes);
+            }
+        }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn a_link_keeps_its_stored_names() {
+        let frl = |dsc| LinkMode::Frl {
+            rate: FrlRate::Rate6Gbps4Lanes,
+            dsc,
+        };
+        for (link, stored) in [
+            (LinkMode::Tmds, r#""Tmds""#),
+            (
+                frl(None),
+                r#"{"Frl":{"rate":"Rate6Gbps4Lanes","dsc":null}}"#,
+            ),
+            (
+                frl(Some(DscConfig::new())),
+                r#"{"Frl":{"rate":"Rate6Gbps4Lanes","dsc":{}}}"#,
+            ),
+        ] {
+            assert_eq!(serde_json::to_string(&link).unwrap(), stored);
+            assert_eq!(serde_json::from_str::<LinkMode>(stored).unwrap(), link);
+        }
     }
 
     /// A map can gain entries and still load what was stored without them; `null` could not.

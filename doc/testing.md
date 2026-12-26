@@ -35,7 +35,7 @@ file:
 | `src/manufacture.rs` | `ManufacturerId` invariants, `MonitorString` trimming, and their serde wire format |
 | `src/screen.rs`, `src/resolved.rs` | Aspect ratio formulas; `ResolvedDisplayConfig` construction |
 | `src/signal.rs` | Which encodings each colorimetry fits; `PixelRepetition`'s limit and its error text; `AudioStream::new` keeps each value in its field; the `serde` names, each as literal JSON |
-| `src/link.rs` | `FrlRate` converts to and from `HdmiForumFrl` rate by rate and refuses `NotSupported`; its lane counts and order; the `serde` names are the declaration's. `DscConfig` is stored as an empty map |
+| `src/link.rs` | `FrlRate` converts to and from `HdmiForumFrl` rate by rate and refuses `NotSupported`; its lane counts and order; the `serde` names are the declaration's. `LinkMode`'s lanes and its `serde` form; `DscConfig` is stored as an empty map |
 | `src/cea861/vic_set.rs` | Every byte value: which codes the set takes, and that it then holds that code and no other; the order it lists VICs in; its size; `Debug`; the `serde` list, with the codes it refuses and the error texts |
 | `src/panel.rs` | `PowerSequencing::from_bytes` reads each delay from its bits, reserved bits cleared; the units. `DisplayIdInterface::from_bytes` reads each field, the analog subtype, LVDS and proprietary attributes, and content protection from bits 2:0 (reserved bit 3 ignored); `from_code` keeps any code |
 

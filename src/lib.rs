@@ -155,7 +155,7 @@ pub use signal::{
 
 /// The link a source drives.
 pub mod link;
-pub use link::{DscConfig, FrlRate, NotAnFrlRate};
+pub use link::{DscConfig, FrlRate, LinkMode, NotAnFrlRate};
 
 /// Resolved display configuration type, for use by drivers and InfoFrame encoders.
 pub mod resolved;
