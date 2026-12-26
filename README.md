@@ -28,8 +28,8 @@ that chooses these values and one that writes them need no conversion between th
 Beside the types it holds the standards' fixed data: the CTA-861 VIC and VESA DMT timing
 tables, the codes and named timings a mode can be declared by (`ModeSource`, the
 established timings, the CVT rates), and the CVT formulas. Its functions are pure and make
-no judgement: they look a code up, compute a formula, or decode one field's value from that
-field's bytes. Where a list of modes has to be ordered or grouped, it offers the mechanism
+no judgement: they look a code up, compute a formula, decode one field's value from that
+field's bytes, or say which encodings a colorimetry belongs to. Where a list of modes has to be ordered or grouped, it offers the mechanism
 and presets, and the caller chooses.
 
 ## Usage

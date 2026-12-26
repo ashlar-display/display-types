@@ -12,8 +12,9 @@ Beside the types the crate holds the standards' fixed data (timing tables, bit l
 mappings) and pure functions over it: the CTA-861 VIC and VESA DMT tables, the codes and
 named timings a mode can be declared by, the CVT reduced-blanking formulas, pixel clock
 estimation, color capability derivation, and the mode → VIC lookup. A function looks a code
-up, computes a formula, or decodes one field's value from that field's bytes
-(`EstablishedTimings::from_bytes`, `DisplayGamma::from_edid_byte`); none of them makes a
+up, computes a formula, decodes one field's value from that field's bytes
+(`EstablishedTimings::from_bytes`, `DisplayGamma::from_edid_byte`), or says which encodings a
+colorimetry belongs to (`SignalColorimetry::fits`, which refuses nothing); none of them makes a
 judgement, with one exception. Where drivers behave differently, the crate that implements the
 behaviour has the settings for it and their defaults: here, those of the mode → VIC lookup and
 `ForumBlocks`.
