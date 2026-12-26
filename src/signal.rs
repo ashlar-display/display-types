@@ -4,6 +4,8 @@
 //! These are the values themselves. How each is written into an InfoFrame is the InfoFrame
 //! crate's, and which one to use is the negotiation engine's or the caller's.
 
+use core::fmt;
+
 use crate::ColorFormat;
 use crate::cea861::AudioFormat;
 
@@ -164,12 +166,34 @@ impl PixelRepetition {
     }
 }
 
-impl TryFrom<u8> for PixelRepetition {
-    type Error = &'static str;
+/// More extra copies of a pixel than [`PixelRepetition::MAX`].
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PixelRepetitionOutOfRange {
+    /// The number of extra copies that was given.
+    pub extra_copies: u8,
+}
 
-    /// Checked construction; equivalent to [`PixelRepetition::new`].
+impl fmt::Display for PixelRepetitionOutOfRange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "pixel repetition {} is out of range (at most {} extra copies)",
+            self.extra_copies,
+            PixelRepetition::MAX
+        )
+    }
+}
+
+impl core::error::Error for PixelRepetitionOutOfRange {}
+
+impl TryFrom<u8> for PixelRepetition {
+    type Error = PixelRepetitionOutOfRange;
+
+    /// Checked construction, as [`PixelRepetition::new`], with an error that carries the value.
     fn try_from(extra_copies: u8) -> Result<Self, Self::Error> {
-        Self::new(extra_copies).ok_or("a pixel is repeated at most 9 times")
+        Self::new(extra_copies).ok_or(PixelRepetitionOutOfRange { extra_copies })
     }
 }
 
@@ -247,8 +271,22 @@ mod tests {
         }
         for extra_copies in 10..=u8::MAX {
             assert_eq!(PixelRepetition::new(extra_copies), None);
-            assert!(PixelRepetition::try_from(extra_copies).is_err());
+            assert_eq!(
+                PixelRepetition::try_from(extra_copies),
+                Err(PixelRepetitionOutOfRange { extra_copies })
+            );
         }
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn the_repetition_error_names_the_value_and_the_limit() {
+        let error: std::boxed::Box<dyn core::error::Error> =
+            PixelRepetition::try_from(10).unwrap_err().into();
+        assert_eq!(
+            std::format!("{error}"),
+            "pixel repetition 10 is out of range (at most 9 extra copies)"
+        );
     }
 
     #[cfg(feature = "serde")]
