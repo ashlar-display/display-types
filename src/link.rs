@@ -1,0 +1,140 @@
+//! The link a source drives.
+
+use core::fmt;
+
+use crate::cea861::{HdmiForumFrl, HdmiLanes};
+
+/// The rate of a Fixed Rate Link: how fast each lane runs and how many lanes carry data.
+///
+/// These are [`HdmiForumFrl`]'s rates without
+/// [`NotSupported`](HdmiForumFrl::NotSupported), for a value that only exists where the link is
+/// FRL. A sink's declaration stays an [`HdmiForumFrl`]. Ordered by bandwidth, and serialized
+/// under the same names.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FrlRate {
+    /// 3 Gbps per lane on 3 lanes (≈ 9 Gbps total).
+    Rate3Gbps3Lanes,
+    /// 6 Gbps per lane on 3 lanes (≈ 18 Gbps).
+    Rate6Gbps3Lanes,
+    /// 6 Gbps per lane on 4 lanes (≈ 24 Gbps).
+    Rate6Gbps4Lanes,
+    /// 8 Gbps per lane on 4 lanes (≈ 32 Gbps).
+    Rate8Gbps4Lanes,
+    /// 10 Gbps per lane on 4 lanes (≈ 40 Gbps).
+    Rate10Gbps4Lanes,
+    /// 12 Gbps per lane on 4 lanes (≈ 48 Gbps).
+    Rate12Gbps4Lanes,
+}
+
+impl FrlRate {
+    /// The data lanes a link at this rate carries, as [`HdmiForumFrl::lanes`] gives them.
+    #[must_use]
+    pub fn lanes(self) -> HdmiLanes {
+        HdmiForumFrl::from(self).lanes()
+    }
+}
+
+impl From<FrlRate> for HdmiForumFrl {
+    fn from(rate: FrlRate) -> Self {
+        match rate {
+            FrlRate::Rate3Gbps3Lanes => Self::Rate3Gbps3Lanes,
+            FrlRate::Rate6Gbps3Lanes => Self::Rate6Gbps3Lanes,
+            FrlRate::Rate6Gbps4Lanes => Self::Rate6Gbps4Lanes,
+            FrlRate::Rate8Gbps4Lanes => Self::Rate8Gbps4Lanes,
+            FrlRate::Rate10Gbps4Lanes => Self::Rate10Gbps4Lanes,
+            FrlRate::Rate12Gbps4Lanes => Self::Rate12Gbps4Lanes,
+        }
+    }
+}
+
+impl TryFrom<HdmiForumFrl> for FrlRate {
+    type Error = NotAnFrlRate;
+
+    /// Fails for [`HdmiForumFrl::NotSupported`], which names no rate.
+    fn try_from(declared: HdmiForumFrl) -> Result<Self, Self::Error> {
+        // Every value by name, so that a new rate has to be placed here.
+        match declared {
+            HdmiForumFrl::NotSupported => Err(NotAnFrlRate),
+            HdmiForumFrl::Rate3Gbps3Lanes => Ok(Self::Rate3Gbps3Lanes),
+            HdmiForumFrl::Rate6Gbps3Lanes => Ok(Self::Rate6Gbps3Lanes),
+            HdmiForumFrl::Rate6Gbps4Lanes => Ok(Self::Rate6Gbps4Lanes),
+            HdmiForumFrl::Rate8Gbps4Lanes => Ok(Self::Rate8Gbps4Lanes),
+            HdmiForumFrl::Rate10Gbps4Lanes => Ok(Self::Rate10Gbps4Lanes),
+            HdmiForumFrl::Rate12Gbps4Lanes => Ok(Self::Rate12Gbps4Lanes),
+        }
+    }
+}
+
+/// [`HdmiForumFrl::NotSupported`] was given where an FRL rate is needed.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct NotAnFrlRate;
+
+impl fmt::Display for NotAnFrlRate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("FRL is not supported: there is no rate")
+    }
+}
+
+impl core::error::Error for NotAnFrlRate {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each rate beside its `Max_FRL_Rate` value and its lane count, lowest first.
+    const RATES: [(FrlRate, u8, usize); 6] = [
+        (FrlRate::Rate3Gbps3Lanes, 1, 3),
+        (FrlRate::Rate6Gbps3Lanes, 2, 3),
+        (FrlRate::Rate6Gbps4Lanes, 3, 4),
+        (FrlRate::Rate8Gbps4Lanes, 4, 4),
+        (FrlRate::Rate10Gbps4Lanes, 5, 4),
+        (FrlRate::Rate12Gbps4Lanes, 6, 4),
+    ];
+
+    #[test]
+    fn each_rate_converts_both_ways() {
+        for (rate, raw, lanes) in RATES {
+            let declared = HdmiForumFrl::from_raw(raw);
+            assert_eq!(FrlRate::try_from(declared), Ok(rate));
+            assert_eq!(HdmiForumFrl::from(rate), declared);
+            assert_eq!(rate.lanes().count(), lanes);
+        }
+    }
+
+    #[test]
+    fn not_supported_is_no_rate() {
+        assert_eq!(
+            FrlRate::try_from(HdmiForumFrl::NotSupported),
+            Err(NotAnFrlRate)
+        );
+    }
+
+    #[test]
+    fn rates_order_by_bandwidth() {
+        assert!(RATES.windows(2).all(|pair| pair[0].0 < pair[1].0));
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn the_error_says_what_is_missing() {
+        assert_eq!(
+            std::format!("{NotAnFrlRate}"),
+            "FRL is not supported: there is no rate"
+        );
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn a_rate_is_stored_under_the_declarations_name() {
+        for (rate, raw, _) in RATES {
+            let stored = serde_json::to_string(&HdmiForumFrl::from_raw(raw)).unwrap();
+            assert_eq!(serde_json::from_str::<FrlRate>(&stored).unwrap(), rate);
+            assert_eq!(serde_json::to_string(&rate).unwrap(), stored);
+        }
+        assert!(serde_json::from_str::<FrlRate>(r#""NotSupported""#).is_err());
+    }
+}
