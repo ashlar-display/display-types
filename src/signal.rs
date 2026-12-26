@@ -117,8 +117,11 @@ pub enum Eotf {
 
 /// Whether the sink is a DVI or an HDMI one.
 ///
-/// A DVI sink takes RGB and no InfoFrames, over the same connector pins. How an EDID tells the
-/// two apart is the parser's or the caller's.
+/// A DVI sink is sent RGB only (torvalds/linux `4dce97c6c265`
+/// `drivers/gpu/drm/display/drm_hdmi_state_helper.c:425`–`:429`; open-gpu-kernel-modules
+/// `a4b95f6a2db0` `src/nvidia-modeset/src/nvkms-attributes.c:577`–`:588`) and no InfoFrames
+/// (`drm_hdmi_state_helper.c:863`–`:864`; `src/nvidia-modeset/src/nvkms-hdmi.c:840`–`:842`). How
+/// an EDID tells the two apart is the parser's or the caller's.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
