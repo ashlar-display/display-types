@@ -154,7 +154,6 @@ pub use signal::{
     SinkInterface, Vrr, VrrRange,
 };
 
-/// The link a source drives.
 pub mod link;
 pub use link::{DscConfig, FrlRate, LinkMode, NotAnFrlRate};
 
