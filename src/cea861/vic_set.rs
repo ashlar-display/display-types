@@ -212,4 +212,11 @@ mod tests {
             assert!(serde_json::from_str::<VicSet>(not_a_vic).is_err());
         }
     }
+
+    #[cfg(all(feature = "serde", feature = "std"))]
+    #[test]
+    fn what_is_not_a_list_is_refused_by_name() {
+        let error = serde_json::from_str::<VicSet>("16").unwrap_err();
+        assert!(std::format!("{error}").contains("a list of VICs"));
+    }
 }
