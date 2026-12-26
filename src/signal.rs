@@ -84,7 +84,11 @@ impl SignalColorimetry {
     /// and edid-decode refuse none.
     #[must_use]
     pub const fn fits(self, encoding: ColorFormat) -> bool {
-        let rgb = matches!(encoding, ColorFormat::Rgb444);
+        // Every format by name, so that a new one has to be placed here.
+        let rgb = match encoding {
+            ColorFormat::Rgb444 => true,
+            ColorFormat::YCbCr444 | ColorFormat::YCbCr422 | ColorFormat::YCbCr420 => false,
+        };
         match self {
             Self::Standard | Self::Bt601 | Self::Bt709 | Self::Bt2020 => true,
             Self::XvYcc601
