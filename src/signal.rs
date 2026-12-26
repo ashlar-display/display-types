@@ -22,8 +22,10 @@ pub enum SignalRange {
 
 /// The colorimetry of the pixels on the link.
 ///
-/// `Bt2020` serves RGB and YCbCr, since an InfoFrame has one value for both. Several others
-/// belong to one kind of encoding only: see [`fits`][Self::fits].
+/// `Bt2020` serves RGB and YCbCr, since an InfoFrame has one value for both (torvalds/linux
+/// `4dce97c6c265` `drivers/gpu/drm/display/drm_hdmi_helper.c:110`–`:111`; v4l-utils
+/// `d2e89246cefc` `utils/edid-decode/parse-if.cpp:488`). Several others belong to one kind of
+/// encoding only: see [`fits`][Self::fits].
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -62,12 +64,22 @@ impl SignalColorimetry {
     /// Whether this colorimetry belongs to `encoding`.
     ///
     /// xvYCC, sYCC, opYCC and BT.2020 constant luminance are YCbCr's; opRGB and DCI-P3 are
-    /// RGB's; the others serve both. Linux's names for the values and edid-decode's agree on it
-    /// (torvalds/linux `4dce97c6c265` `drivers/gpu/drm/drm_connector.c:1498`–`:1518`; v4l-utils
-    /// `d2e89246cefc` `utils/edid-decode/parse-if.cpp:482`–`:488`, `:564`–`:565`).
+    /// RGB's. Linux's names for the values and edid-decode's agree on it (torvalds/linux
+    /// `4dce97c6c265` `drivers/gpu/drm/drm_connector.c:1501`–`:1511`, `:1517`–`:1518`; v4l-utils
+    /// `d2e89246cefc` `utils/edid-decode/parse-if.cpp:482`–`:487`, `:564`–`:565`).
     ///
-    /// `false` says that the combination is unusual, not that it cannot be sent: neither of
-    /// them refuses one.
+    /// The others serve both. For BT.601 and BT.709 implementations differ. Amlogic's driver
+    /// and HiSilicon's state one of the two by the mode, whatever the encoding, RGB included
+    /// (`CoreELEC/common_drivers` `44c281f03228`
+    /// `drivers/media/vout/hdmitx21/hdmi_tx_video.c:33`–`:40`; `device_soc_hisilicon`
+    /// `1ee91262fff0` `hi3516dv300/sdk_linux/drv/mpp/component/hdmi/src/mkp/drv_hdmi_intf.c:1136`–`:1149`
+    /// with `drv_hdmi_infoframe.c:470`–`:471`). Linux and NVIDIA name the two for YCbCr alone
+    /// (`drm_connector.c:1498`–`:1499`, `:1522`; open-gpu-kernel-modules `a4b95f6a2db0`
+    /// `src/common/modeset/timing/nvtiming.h:4842`–`:4843`), and amdgpu sends them only with it
+    /// (`drivers/gpu/drm/amd/display/dc/core/dc_resource.c:5092`–`:5114`).
+    ///
+    /// `false` says that the combination is unusual, not that it cannot be sent: Linux's helper
+    /// and edid-decode refuse none.
     #[must_use]
     pub const fn fits(self, encoding: ColorFormat) -> bool {
         let rgb = matches!(encoding, ColorFormat::Rgb444);
