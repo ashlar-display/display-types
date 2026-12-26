@@ -81,6 +81,25 @@ impl fmt::Display for NotAnFrlRate {
 
 impl core::error::Error for NotAnFrlRate {}
 
+/// Display Stream Compression on a link: where a link has one, the video on it is compressed.
+///
+/// It holds no compression parameters, such as the number of slices or the bits per pixel, so
+/// it says that compression is used and not how.
+///
+/// Serialized as a map with no entries, not as a unit value.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct DscConfig {}
+
+impl DscConfig {
+    /// Compression with no parameters stated.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,5 +155,15 @@ mod tests {
             assert_eq!(serde_json::to_string(&rate).unwrap(), stored);
         }
         assert!(serde_json::from_str::<FrlRate>(r#""NotSupported""#).is_err());
+    }
+
+    /// A map can gain entries and still load what was stored without them; `null` could not.
+    #[cfg(feature = "serde")]
+    #[test]
+    fn compression_is_stored_as_an_empty_map() {
+        let dsc = DscConfig::new();
+        assert_eq!(serde_json::to_string(&dsc).unwrap(), "{}");
+        assert_eq!(serde_json::from_str::<DscConfig>("{}").unwrap(), dsc);
+        assert!(serde_json::from_str::<DscConfig>("null").is_err());
     }
 }
