@@ -6,11 +6,14 @@ use crate::cea861::{HdmiForumFrl, HdmiLanes};
 
 /// How a source drives the link.
 ///
-/// Only an FRL link has a place for Display Stream Compression, because drivers configure it
-/// there alone (open-gpu-kernel-modules `a4b95f6a2db0`
-/// `src/common/modeset/hdmipacket/nvhdmipkt_C671.c:967`, `:996`–`:1003`;
-/// `CoreELEC/common_drivers` `44c281f03228`
-/// `drivers/media/vout/hdmitx_common/hdmitx_common.c:1053`–`:1056`).
+/// Only an FRL link has a place for Display Stream Compression, because drivers use it there
+/// alone. NVIDIA's clears the compression settings of any other link (open-gpu-kernel-modules
+/// `a4b95f6a2db0` `src/nvidia-modeset/src/nvkms-hdmi.c:2639`–`:2643`). Amlogic's leaves
+/// compression off for a mode it sends over TMDS (`CoreELEC/common_drivers` `44c281f03228`
+/// `drivers/media/vout/hdmitx_common/hdmitx_common.c:1042`, `:1053`–`:1056`). amdgpu reads an
+/// HDMI sink's compression support on FRL only (torvalds/linux `4dce97c6c265`
+/// `drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c:1176`–`:1177`,
+/// `:1200`–`:1204`, `:1599`).
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
