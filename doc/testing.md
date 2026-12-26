@@ -58,6 +58,9 @@ variant and the names of the enums a dump holds, compared verbatim with
 change breaks existing dumps, so the fixture is changed by hand and the change recorded as
 breaking. There is deliberately no mode that rewrites the fixture.
 
+`tests/link.rs` uses the link types as another crate does: named from the root, and
+`NotAnFrlRate` written as a value and used as an error.
+
 ### Doctests
 
 Examples in the rustdoc comments run as doctests. The README's Rust examples run as

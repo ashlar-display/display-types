@@ -105,7 +105,6 @@ impl TryFrom<HdmiForumFrl> for FrlRate {
 }
 
 /// [`HdmiForumFrl::NotSupported`] was given where an FRL rate is needed.
-#[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NotAnFrlRate;
