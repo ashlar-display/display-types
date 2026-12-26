@@ -21,9 +21,10 @@ shared vocabulary between [piaf](https://crates.io/crates/piaf) (the parser) and
 [concordance](https://crates.io/crates/concordance) (the negotiation engine), and suits
 any crate that needs to describe a display without depending on a full parser.
 
-It also names what a source sends beside the mode and the encoding: range, colorimetry,
-transfer function, pixel repetition and the audio stream. With one set of types, a crate
-that chooses these values and one that writes them need no conversion between them.
+It also names what a source sends beside the mode and the encoding (range, colorimetry,
+transfer function, pixel repetition, the audio stream, variable refresh rate) and the link it
+drives: TMDS or a Fixed Rate Link. With one set of types, a crate that chooses these values and
+one that writes them need no conversion between them.
 
 Beside the types it holds the standards' fixed data: the CTA-861 VIC and VESA DMT timing
 tables, the codes and named timings a mode can be declared by (`ModeSource`, the
