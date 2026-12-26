@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crate that chooses these values and the crates that write them share the types:
   `SignalRange` (full or limited), `SignalColorimetry` (with `fits`: whether a colorimetry
   belongs to RGB, to YCbCr or to both), `Eotf` (the transfer function; cartouche's type, with the
-  same names) and `SinkInterface` (DVI or HDMI).
+  same names), `SinkInterface` (DVI or HDMI) and `PixelRepetition` (0 to 9 extra copies of each
+  pixel).
 - `cea861::ForumBlocks`: how a sink with both HDMI Forum blocks (HF-SCDB and HF-VSDB) is read,
   `Merge` (the default), `PreferScdb` or `PreferVsdb`. `ForumBlocks::select` gives the blocks
   that count, and the crate that reads them combines their values. The type comes from

@@ -147,7 +147,7 @@ pub use transfer::{DisplayIdTransferCharacteristic, TransferCurve};
 
 /// What a source sends beside the mode and the encoding.
 pub mod signal;
-pub use signal::{Eotf, SignalColorimetry, SignalRange, SinkInterface};
+pub use signal::{Eotf, PixelRepetition, SignalColorimetry, SignalRange, SinkInterface};
 
 /// Resolved display configuration type, for use by drivers and InfoFrame encoders.
 pub mod resolved;

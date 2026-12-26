@@ -1,5 +1,5 @@
 //! What a source sends beside the mode and the encoding: range, colorimetry and transfer
-//! function, and the kind of sink it sends them to.
+//! function, pixel repetition, and the kind of sink it sends them to.
 //!
 //! These are the values themselves. How each is written into an InfoFrame is the InfoFrame
 //! crate's, and which one to use is the negotiation engine's or the caller's.
@@ -114,9 +114,84 @@ pub enum SinkInterface {
     Hdmi,
 }
 
+/// How many extra copies of each pixel the link carries: 0 for none, 1 for every pixel sent
+/// twice, at most [`MAX`][Self::MAX].
+///
+/// It counts the copies, not the sends, as the AVI InfoFrame does.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(try_from = "u8", into = "u8"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct PixelRepetition(u8);
+
+impl PixelRepetition {
+    /// The most extra copies there can be: 9, for a pixel sent ten times.
+    ///
+    /// The InfoFrame's field has room for more. edid-decode reports 10 and above as an error
+    /// (v4l-utils `d2e89246cefc` `utils/edid-decode/parse-if.cpp:550`–`:551`), NVIDIA's driver
+    /// names no value above 9 (open-gpu-kernel-modules `a4b95f6a2db0`
+    /// `src/common/modeset/timing/nvtiming.h:3314`–`:3323`), and HiSilicon's calls them reserved
+    /// (`device_soc_hisilicon` `1ee91262fff0`
+    /// `hi3516dv300/sdk_linux/drv/mpp/component/hdmi/src/include/hi_comm_hdmi.h:284`–`:298`).
+    pub const MAX: u8 = 9;
+
+    /// `extra_copies` of each pixel, or `None` above [`MAX`][Self::MAX].
+    #[must_use]
+    pub const fn new(extra_copies: u8) -> Option<Self> {
+        if extra_copies <= Self::MAX {
+            Some(Self(extra_copies))
+        } else {
+            None
+        }
+    }
+
+    /// The number of extra copies: 0 for none.
+    #[must_use]
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl TryFrom<u8> for PixelRepetition {
+    type Error = &'static str;
+
+    /// Checked construction; equivalent to [`PixelRepetition::new`].
+    fn try_from(extra_copies: u8) -> Result<Self, Self::Error> {
+        Self::new(extra_copies).ok_or("a pixel is repeated at most 9 times")
+    }
+}
+
+impl From<PixelRepetition> for u8 {
+    fn from(repetition: PixelRepetition) -> Self {
+        repetition.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pixel_has_at_most_nine_extra_copies() {
+        for extra_copies in 0..=9 {
+            let repetition = PixelRepetition::new(extra_copies).unwrap();
+            assert_eq!(repetition.get(), extra_copies);
+            assert_eq!(PixelRepetition::try_from(extra_copies), Ok(repetition));
+            assert_eq!(u8::from(repetition), extra_copies);
+        }
+        for extra_copies in 10..=u8::MAX {
+            assert_eq!(PixelRepetition::new(extra_copies), None);
+            assert!(PixelRepetition::try_from(extra_copies).is_err());
+        }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn a_repetition_is_checked_when_deserialized() {
+        let twice = PixelRepetition::new(1).unwrap();
+        assert_eq!(serde_json::to_string(&twice).unwrap(), "1");
+        assert_eq!(serde_json::from_str::<PixelRepetition>("1").unwrap(), twice);
+        assert!(serde_json::from_str::<PixelRepetition>("10").is_err());
+    }
 
     /// Every colorimetry, with whether it fits RGB and whether it fits YCbCr.
     const COLORIMETRIES: [(SignalColorimetry, bool, bool); 12] = [
