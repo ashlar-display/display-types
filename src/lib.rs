@@ -10,7 +10,8 @@
     doc = " Provides the `DisplayCapabilities` struct and all supporting types produced by"
 )]
 //! display data parsers (e.g. EDID, DisplayID) and consumed by negotiation engines, and the
-//! values a source sends beside the mode and the encoding ([`signal`]).
+//! values a source sends beside the mode and the encoding ([`signal`]) and the link it drives
+//! ([`link`]).
 //!
 //! Beside the types it holds the standards' fixed data: the VIC and DMT timing tables
 //! ([`cea861::vic_to_mode`], [`dmt::dmt_to_mode`]), the reverse lookup from a mode to its VIC

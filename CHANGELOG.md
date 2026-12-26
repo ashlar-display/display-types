@@ -19,10 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whether a configuration's refresh rate varies, is permitted to, or does not, and `VrrRange`
   between which rates.
 - The `link` module, for the link a source drives: `LinkMode` (TMDS, or FRL at a rate, with
-  or without compression), `FrlRate`, the rates of `HdmiForumFrl`
-  without `NotSupported`, for a value that only exists where the link is FRL. It converts to
-  `HdmiForumFrl`, and from it with `TryFrom` (`NotAnFrlRate` for `NotSupported`).
-  `DscConfig` says that a link carries Display Stream Compression; it holds no parameters.
+  or without compression), `FrlRate`, the rates of `HdmiForumFrl` without `NotSupported`, for a
+  value that only exists where the link is FRL. It converts to `HdmiForumFrl`, and from it with
+  `TryFrom` (`NotAnFrlRate` for `NotSupported`). `DscConfig` says that a link carries Display
+  Stream Compression; it holds no parameters.
 - `cea861::VicSet`: a set of VICs in 32 bytes, in every build, for the lists a sink declares
   where only membership counts. It holds no code that cannot be a VIC, and serializes as the list
   of its VICs.
