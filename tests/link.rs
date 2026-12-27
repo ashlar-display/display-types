@@ -1,6 +1,9 @@
 //! The link types as another crate sees them: named from the root, the error as a value.
 
-use display_types::{DscConfig, FrlRate, HdmiForumFrl, LinkMode, NotAnFrlRate};
+use display_types::{
+    ColorBitDepth, ColorFormat, DscConfig, FrlRate, HdmiForumFrl, LinkMode, NotAnFrlRate,
+    tmds_character_rate_khz,
+};
 
 #[test]
 fn a_caller_can_name_the_error() {
@@ -27,4 +30,11 @@ fn a_caller_can_build_a_compressed_link() {
         dsc: Some(DscConfig::default()),
     };
     assert_eq!(link.lanes().count(), 4);
+}
+
+#[test]
+fn a_caller_can_have_the_character_rate_as_a_constant() {
+    const RATE: Option<u32> =
+        tmds_character_rate_khz(148_500, ColorFormat::Rgb444, ColorBitDepth::Depth10);
+    assert_eq!(RATE, Some(185_625));
 }

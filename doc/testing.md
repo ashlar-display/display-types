@@ -58,8 +58,9 @@ variant and the names of the enums a dump holds, compared verbatim with
 change breaks existing dumps, so the fixture is changed by hand and the change recorded as
 breaking. There is deliberately no mode that rewrites the fixture.
 
-`tests/link.rs` uses the link types as another crate does: named from the root, and
-`NotAnFrlRate` written as a value and used as an error, with its text.
+`tests/link.rs` uses the link types as another crate does: named from the root,
+`NotAnFrlRate` written as a value and used as an error, with its text, and
+`tmds_character_rate_khz` evaluated in a constant.
 
 ### Doctests
 
