@@ -301,9 +301,10 @@ impl ColorCapabilities {
 /// - **EDID 1.4** (`encoding` is `Some`): up to `base_depth`, 8 where that is `None`; the
 ///   VSDB's deep color flags do not count. torvalds/linux `drm_edid.c:6991`–`:7012` and
 ///   `drivers/gpu/drm/drm_atomic.c:581`–`:583`; NVIDIA's `nvkms-dpy.c:3603`–`:3617` and
-///   `:3633`–`:3636`. Dissent: Amlogic's driver allows 12 whatever the sink declares
+///   `:3633`–`:3636`. Dissent: Amlogic's driver accepts any depth it is asked for
 ///   (`CoreELEC/common_drivers` `44c281f03228`
-///   `drivers/media/vout/hdmitx_common/hdmitx_check_valid.c:447`–`:455`).
+///   `drivers/media/vout/hdmitx_common/hdmitx_check_valid.c:423`–`:425`). A caller that wants
+///   this sets [`ColorCapabilities::ycbcr422`] to those depths.
 /// - **Otherwise**: 8, 10 and 12, whatever the sink declares. NVIDIA's driver bounds it by
 ///   its own limit alone (`nvkms-dpy.c:3640`–`:3650`), and Amlogic's as above. Dissent:
 ///   Linux takes the depths of the VSDB's deep color flags, 8 without any
