@@ -293,6 +293,12 @@ impl ColorCapabilities {
 /// this leaves [`Cea861Flags::YCBCR_422`][crate::cea861::Cea861Flags::YCBCR_422] out for
 /// such a sink.
 ///
+/// Pass the flags of an extension of revision 2 or later. From an older one Amlogic's driver
+/// reads neither (`CoreELEC/common_drivers` `44c281f03228`
+/// `drivers/media/vout/hdmitx_common/hdmitx_edid_parse.c:1896`), and NVIDIA's, without an EDID
+/// 1.4 base block, no 4:2:2 (`nvkms-dpy.c:3640`–`:3641`). Dissent: Linux reads them at any
+/// revision (`drm_edid.c:6643`–`:6646`).
+///
 /// # YCbCr 4:2:2 depths
 ///
 /// At most 12 (`drivers/gpu/drm/display/drm_hdmi_state_helper.c:511`–`:514`), and no deeper
