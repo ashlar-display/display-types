@@ -43,8 +43,8 @@ fn vic_of_sent_timing(mode: &VideoMode) -> Result<VicMatch, NoVic> {
 /// - YCbCr is limited.
 /// - RGB to an HDMI sink is limited for a CE mode, one whose VIC is above 1, and full for any
 ///   other. The VIC is the one [`mode_to_vic`] finds, with an interlace reading that the decoder
-///   assumed taken as it is; a mode it finds none for, one without its full timing included, is
-///   not a CE mode here.
+///   assumed taken as it is; a mode it finds none for is not a CE mode here. It finds none
+///   for a mode without its full timing, unless the mode says which VIC it is.
 /// - RGB to a DVI sink is full.
 ///
 /// An InfoFrame that leaves its RGB range at "default" means the range this gives for an HDMI
@@ -300,8 +300,8 @@ impl From<PixelRepetition> for u8 {
     }
 }
 
-/// How often VICs 35 to 38, 2880x480p and 2880x576p, may send each pixel: the one place where
-/// the two tables behind [`vic_pixel_repetitions`] differ.
+/// How often VICs 35 to 38, 2880x480p and 2880x576p, may send each pixel: where the two tables
+/// behind [`vic_pixel_repetitions`] differ.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
