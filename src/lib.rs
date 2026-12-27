@@ -151,7 +151,8 @@ pub use transfer::{DisplayIdTransferCharacteristic, TransferCurve};
 pub mod signal;
 pub use signal::{
     AudioStream, Eotf, PixelRepetition, PixelRepetitionOutOfRange, SignalColorimetry, SignalRange,
-    SinkInterface, Vrr, VrrRange,
+    SinkInterface, Vic35Repetitions, Vrr, VrrRange, format_default_range, repeated_form,
+    vic_pixel_repetition, vic_pixel_repetitions,
 };
 
 pub mod link;

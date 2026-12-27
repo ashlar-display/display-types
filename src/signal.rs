@@ -3,12 +3,13 @@
 //! them to.
 //!
 //! These are the values themselves. How each is written into an InfoFrame is the InfoFrame
-//! crate's, and which one to use is the negotiation engine's or the caller's.
+//! crate's, and which one to use is the negotiation engine's or the caller's, who start from
+//! [`format_default_range`] for the range.
 
 use core::fmt;
 
-use crate::ColorFormat;
-use crate::cea861::AudioFormat;
+use crate::cea861::{AudioFormat, NoVic, VicCaveat, VicMatch, mode_to_vic, vic_to_mode};
+use crate::{ColorFormat, VideoMode};
 
 /// The quantization range of the pixels on the link.
 ///
@@ -25,6 +26,81 @@ pub enum SignalRange {
     Full,
     /// Limited range: at 8 bits, 16 to 235 for RGB and luma, 16 to 240 for chroma.
     Limited,
+}
+
+/// [`mode_to_vic`] for the timing that would be sent: an interlace reading that the decoder
+/// assumed is taken as it is. `mode_to_vic` gives such a mode no VIC, which is right for naming
+/// the format and wrong here, since the values are the ones the link would carry.
+fn vic_of_sent_timing(mode: &VideoMode) -> Result<VicMatch, NoVic> {
+    let mut as_read = mode.clone();
+    as_read.interlace_reading = None;
+    mode_to_vic(&as_read)
+}
+
+/// The default quantization range of `mode` in `encoding` on a DVI or HDMI link: what to send
+/// when nobody chose a range.
+///
+/// - YCbCr is limited.
+/// - RGB to an HDMI sink is limited for a CE mode, one whose VIC is above 1, and full for any
+///   other. The VIC is the one [`mode_to_vic`] finds, with an interlace reading that the decoder
+///   assumed taken as it is; a mode it finds none for is not a CE mode here. It finds none
+///   for a mode without its full timing, unless the mode says which VIC it is.
+/// - RGB to a DVI sink is full.
+///
+/// An InfoFrame that leaves its RGB range at "default" means the range this gives for an HDMI
+/// sink.
+///
+/// The CE rule: torvalds/linux `4dce97c6c265` `drivers/gpu/drm/drm_edid.c:6062`–`:6069` (its
+/// frame builder states a range equal to this one, and says "default" for a different one on a
+/// sink whose range is not selectable, `:7655`–`:7659`); `OE4T/linux-tegra-4.9` `ea4853708c52`
+/// `nvidia/drivers/video/tegra/dc/edid.c:924`–`:934`; `LineageOS/android_kernel_qcom_msm8998`
+/// `d152ec623891` `drivers/video/fbdev/msm/mdss_hdmi_util.c:589`–`:599`.
+///
+/// Full for DVI: `drivers/gpu/drm/display/drm_hdmi_state_helper.c:394`–`:397` and
+/// `drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c:749`–`:751`.
+///
+/// Limited for YCbCr: `drm_hdmi_state_helper.c:385`–`:386` and open-gpu-kernel-modules
+/// `a4b95f6a2db0` `src/nvidia-modeset/src/nvkms-evo.c:2666`–`:2670`.
+///
+/// Drivers differ from this. Some examples, not a list of every driver that does:
+///
+/// - full for every RGB mode unless asked: NVIDIA's
+///   (`src/nvidia-modeset/src/nvkms-dpy.c:2706`–`:2707`, `nvkms-modeset.c:332`–`:336`);
+/// - limited for every RGB mode unless asked: HiSilicon's (`device_soc_hisilicon`
+///   `1ee91262fff0`
+///   `hi3516dv300/sdk_linux/drv/mpp/component/hdmi/src/mkp/drv_hdmi_intf.c:1196`,
+///   `:2011`–`:2012`);
+/// - full for a CE mode where the sink's RGB range is selectable: Tegra's (`edid.c:925`);
+/// - limited for a CE mode to a DVI sink: Tegra's (`edid.c:924`–`:934`,
+///   `nvidia/drivers/video/tegra/dc/hdmi2.0.c:1794`–`:1798`);
+/// - full for some CE modes: amdgpu takes the VIC from its AVI frame
+///   (`amdgpu_dm_connector.c:941`), and Linux leaves it out of that frame for some, among them,
+///   to a sink that takes HDMI's vendor frame, the 4K modes that frame names
+///   (`drm_edid.c:7507`–`:7508`, `:7526`–`:7527`, `:7544`–`:7546`);
+/// - full-range YCbCr: Qualcomm's for a mode that is not CE
+///   (`drivers/video/fbdev/msm/mdss_hdmi_panel.c:216`–`:225`), Tegra's where the sink's YCbCr
+///   range is selectable (`edid.c:936`–`:938`).
+#[must_use]
+pub fn format_default_range(
+    mode: &VideoMode,
+    encoding: ColorFormat,
+    interface: SinkInterface,
+) -> SignalRange {
+    /// The highest VIC that is not a CE mode: VIC 1, 640x480.
+    const LAST_IT_VIC: u8 = 1;
+
+    let limited = match (encoding, interface) {
+        (ColorFormat::YCbCr444 | ColorFormat::YCbCr422 | ColorFormat::YCbCr420, _) => true,
+        (ColorFormat::Rgb444, SinkInterface::Dvi) => false,
+        (ColorFormat::Rgb444, SinkInterface::Hdmi) => {
+            vic_of_sent_timing(mode).is_ok_and(|found| found.vic > LAST_IT_VIC)
+        }
+    };
+    if limited {
+        SignalRange::Limited
+    } else {
+        SignalRange::Full
+    }
 }
 
 /// The colorimetry of the pixels on the link.
@@ -222,6 +298,135 @@ impl From<PixelRepetition> for u8 {
     }
 }
 
+/// How often VICs 35 to 38, 2880x480p and 2880x576p, may send each pixel: where the two tables
+/// behind [`vic_pixel_repetitions`] differ.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Vic35Repetitions {
+    /// Once, twice or four times: a [`PixelRepetition`] of 0, 1 or 3.
+    #[default]
+    OneTwoOrFour,
+    /// Once, twice or three times: 0, 1 or 2.
+    OneTwoOrThree,
+}
+
+/// The pixel repetitions that video of `vic` may be sent with, lowest first.
+///
+/// | VIC | [`PixelRepetition`] |
+/// |---|---|
+/// | 6–9, 21–24, 44, 45, 50, 51, 54, 55, 58, 59 | 1 |
+/// | 14, 15, 29, 30 | 0, 1 |
+/// | 10–13, 25–28 | 0 to 9 |
+/// | 35–38 | 0, 1, 3; with [`Vic35Repetitions::OneTwoOrThree`], 0, 1, 2 |
+/// | any other number, 0 (no VIC) included | 0 |
+///
+/// The copies are counted in the VIC's width and pixel clock, not added to them: VIC 6 is 1440
+/// wide at 27 000 kHz with a repetition of 1.
+///
+/// Sources: v4l-utils `d2e89246cefc` `utils/edid-decode/parse-if.cpp:527`–`:554`, which lists
+/// the repetitions above 0 that a VIC allows, and open-gpu-kernel-modules `a4b95f6a2db0`
+/// `src/common/modeset/timing/nvt_edidext_861.c:57`–`:115`, which has a mask for each VIC.
+/// They agree on every VIC but 35 to 38, and neither allows any above 59. That the formats of
+/// the first row are never sent once is NVIDIA's masks, under which its driver refuses these
+/// modes, as it repeats no pixels (`src/nvidia-modeset/src/nvkms-dpy.c:2537`–`:2547`), and
+/// Linux's mode list, which flags the same VICs as double-clocked (torvalds/linux
+/// `4dce97c6c265` `drivers/gpu/drm/drm_edid.c:842`–`:1134`).
+///
+/// VICs 35 to 38: edid-decode's four sends are the default, as in STMicroelectronics's table,
+/// which has two and four (`canalplus/r7oss` `fb30ac72c9e5`
+/// `G5/src/stgfb-modules-3.1.0032.1_p16/stmfb-3.1_stm23_0032/Generic/Output.cpp:236`–`:247`).
+/// Dissent: NVIDIA's three.
+///
+/// This is what the link carries, not what an InfoFrame states.
+#[must_use]
+pub const fn vic_pixel_repetitions(vic: u8, vic35: Vic35Repetitions) -> &'static [PixelRepetition] {
+    /// The values from 0 up, each at its own index.
+    const UP_TO_MAX: [PixelRepetition; PixelRepetition::MAX as usize + 1] = {
+        let mut values = [PixelRepetition(0); PixelRepetition::MAX as usize + 1];
+        let mut copies = 0;
+        while copies <= PixelRepetition::MAX {
+            values[copies as usize] = PixelRepetition(copies);
+            copies += 1;
+        }
+        values
+    };
+    const NONE: &[PixelRepetition] = &[PixelRepetition(0)];
+    const ALWAYS_TWICE: &[PixelRepetition] = &[PixelRepetition(1)];
+    const UP_TO_TWICE: &[PixelRepetition] = &[PixelRepetition(0), PixelRepetition(1)];
+    const ONE_TWO_FOUR: &[PixelRepetition] =
+        &[PixelRepetition(0), PixelRepetition(1), PixelRepetition(3)];
+    const ONE_TWO_THREE: &[PixelRepetition] =
+        &[PixelRepetition(0), PixelRepetition(1), PixelRepetition(2)];
+
+    match vic {
+        6..=9 | 21..=24 | 44 | 45 | 50 | 51 | 54 | 55 | 58 | 59 => ALWAYS_TWICE,
+        14 | 15 | 29 | 30 => UP_TO_TWICE,
+        10..=13 | 25..=28 => &UP_TO_MAX,
+        35..=38 => match vic35 {
+            Vic35Repetitions::OneTwoOrFour => ONE_TWO_FOUR,
+            Vic35Repetitions::OneTwoOrThree => ONE_TWO_THREE,
+        },
+        _ => NONE,
+    }
+}
+
+/// The pixel repetition of video of `vic` when nobody chose one: the lowest that
+/// [`vic_pixel_repetitions`] gives, so 1 for the formats never sent once, and 0 for a number
+/// that is no VIC's.
+///
+/// Where a VIC allows a choice, taking the lowest is chosen, not settled. NVIDIA's driver
+/// takes it (open-gpu-kernel-modules `a4b95f6a2db0`
+/// `src/common/modeset/timing/nvt_edidext_861.c:2526`–`:2531`); Amlogic's writes 3 for the
+/// interlaced formats 2880 pixels wide (`CoreELEC/common_drivers` `44c281f03228`
+/// `drivers/media/vout/hdmitx21/hdmi_tx_video.c:67`–`:73`).
+#[must_use]
+pub const fn vic_pixel_repetition(vic: u8) -> PixelRepetition {
+    // The setting changes no list's first value.
+    vic_pixel_repetitions(vic, Vic35Repetitions::OneTwoOrFour)[0]
+}
+
+/// `mode` as the link carries it: with its pixels repeated where `mode` is the unrepeated form
+/// of a pixel-repeated VIC, and unchanged otherwise.
+///
+/// Linux lists 480i as 720 pixels wide at 13 500 kHz with a double-clock flag, and doubles the
+/// clock itself (torvalds/linux `4dce97c6c265` `drivers/gpu/drm/drm_edid.c:842`–`:847`,
+/// `drivers/gpu/drm/display/drm_hdmi_helper.c:264`–`:265`). STMicroelectronics's table holds
+/// the same format 1440 wide at 27 000 kHz (`canalplus/r7oss` `fb30ac72c9e5`
+/// `G5/src/stgfb-modules-3.1.0032.1_p16/stmfb-3.1_stm23_0032/Generic/Output.cpp:208`–`:210`).
+/// A rate computed from a mode, such as
+/// [`tmds_character_rate_khz`][crate::link::tmds_character_rate_khz], needs the second form.
+///
+/// A mode is an unrepeated form when [`mode_to_vic`] matches it with
+/// [`VicCaveat::PixelRepetitionImplied`] under its default options, an interlace reading that
+/// the decoder assumed taken as it is. Its width, its other
+/// horizontal values and its pixel clock are then multiplied by the VIC's width over its own.
+/// The clock is the mode's own: 13 514 kHz becomes 27 028, not the VIC table's 27 000.
+#[must_use]
+pub fn repeated_form(mode: &VideoMode) -> VideoMode {
+    let mut form = mode.clone();
+    let table = vic_of_sent_timing(mode)
+        .ok()
+        .filter(|found| found.caveats().has(VicCaveat::PixelRepetitionImplied))
+        .and_then(|found| vic_to_mode(found.vic));
+    let Some(table) = table else {
+        return form;
+    };
+    // The match says the mode is narrower than the VIC by a whole factor.
+    let factor = table.width / mode.width;
+    form.width = table.width;
+    form.h_front_porch = mode.h_front_porch.saturating_mul(factor);
+    form.h_sync_width = mode.h_sync_width.saturating_mul(factor);
+    form.h_blank = mode.h_blank.map(|blank| blank.saturating_mul(factor));
+    form.h_border = mode
+        .h_border
+        .saturating_mul(u8::try_from(factor).unwrap_or(u8::MAX));
+    form.pixel_clock_khz = mode
+        .pixel_clock_khz
+        .map(|clock| clock.saturating_mul(u32::from(factor)));
+    form
+}
+
 /// An audio stream, as the link carries it.
 ///
 /// For PCM ([`AudioFormat::Lpcm`]) that is the stream itself, and for L-PCM 3D Audio too, which
@@ -319,6 +524,252 @@ pub enum Vrr {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cea861::vic_to_mode;
+    use crate::dmt::dmt_to_mode;
+    use crate::mode_source::DmtId;
+    use crate::{DisplayIdInterlaceReading, InterlaceDecoding, InterlaceReading};
+
+    fn rgb_range(mode: &VideoMode, interface: SinkInterface) -> SignalRange {
+        format_default_range(mode, ColorFormat::Rgb444, interface)
+    }
+
+    #[test]
+    fn rgb_on_hdmi_is_limited_for_a_ce_mode_only() {
+        // VICs 2 (480p), 16 (1080p) and 97 (2160p) are CE modes.
+        for vic in [2, 16, 97] {
+            let mode = vic_to_mode(vic).unwrap();
+            assert_eq!(rgb_range(&mode, SinkInterface::Hdmi), SignalRange::Limited);
+        }
+        // VIC 1 is 640x480; DMT 0x23 is 1280x1024, which no VIC has.
+        for mode in [
+            vic_to_mode(1).unwrap(),
+            dmt_to_mode(DmtId::new(0x23)).unwrap(),
+        ] {
+            assert_eq!(rgb_range(&mode, SinkInterface::Hdmi), SignalRange::Full);
+        }
+    }
+
+    #[test]
+    fn the_range_comes_from_the_timing() {
+        // As a KMS or detailed timing holds a mode: with no VIC of its own.
+        let mut mode = vic_to_mode(16).unwrap();
+        mode.source = None;
+        assert_eq!(rgb_range(&mode, SinkInterface::Hdmi), SignalRange::Limited);
+        // 480i as Linux lists it, 720 wide.
+        let mode = horizontal(6, 720, 19, 62, 138, 13_500);
+        assert_eq!(rgb_range(&mode, SinkInterface::Hdmi), SignalRange::Limited);
+    }
+
+    #[test]
+    fn a_mode_without_its_timing_is_not_a_ce_mode() {
+        let mode = VideoMode::new(1920, 1080, 60_u16, false);
+        assert_eq!(rgb_range(&mode, SinkInterface::Hdmi), SignalRange::Full);
+    }
+
+    #[test]
+    fn rgb_on_dvi_is_full_for_every_mode() {
+        for vic in [1, 16] {
+            let mode = vic_to_mode(vic).unwrap();
+            assert_eq!(rgb_range(&mode, SinkInterface::Dvi), SignalRange::Full);
+        }
+    }
+
+    #[test]
+    fn ycbcr_is_limited_for_every_mode_and_sink() {
+        for vic in [1, 16] {
+            let mode = vic_to_mode(vic).unwrap();
+            for encoding in [
+                ColorFormat::YCbCr444,
+                ColorFormat::YCbCr422,
+                ColorFormat::YCbCr420,
+            ] {
+                for interface in [SinkInterface::Dvi, SinkInterface::Hdmi] {
+                    let range = format_default_range(&mode, encoding, interface);
+                    assert_eq!(range, SignalRange::Limited);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn each_vic_has_its_repetitions() {
+        // Every VIC that allows more than sending once, with its repetitions.
+        let twice: &[u8] = &[1];
+        let up_to_twice: &[u8] = &[0, 1];
+        let up_to_ten: &[u8] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+        let four: &[u8] = &[0, 1, 3];
+        let repeating: [(u8, &[u8]); 36] = [
+            (6, twice),
+            (7, twice),
+            (8, twice),
+            (9, twice),
+            (10, up_to_ten),
+            (11, up_to_ten),
+            (12, up_to_ten),
+            (13, up_to_ten),
+            (14, up_to_twice),
+            (15, up_to_twice),
+            (21, twice),
+            (22, twice),
+            (23, twice),
+            (24, twice),
+            (25, up_to_ten),
+            (26, up_to_ten),
+            (27, up_to_ten),
+            (28, up_to_ten),
+            (29, up_to_twice),
+            (30, up_to_twice),
+            (35, four),
+            (36, four),
+            (37, four),
+            (38, four),
+            (44, twice),
+            (45, twice),
+            (50, twice),
+            (51, twice),
+            (54, twice),
+            (55, twice),
+            (58, twice),
+            (59, twice),
+            // Neighbours and ends of the table, sent once only.
+            (0, &[0]),
+            (60, &[0]),
+            (193, &[0]),
+            (255, &[0]),
+        ];
+        for vic in 0..=u8::MAX {
+            let expected = repeating
+                .iter()
+                .find(|(listed, _)| *listed == vic)
+                .map_or(&[0][..], |(_, copies)| copies);
+            let got = vic_pixel_repetitions(vic, Vic35Repetitions::default());
+            assert!(
+                got.iter().map(|r| r.get()).eq(expected.iter().copied()),
+                "VIC {vic}: {got:?}"
+            );
+            assert_eq!(vic_pixel_repetition(vic).get(), expected[0], "VIC {vic}");
+        }
+    }
+
+    #[test]
+    fn the_setting_changes_vics_35_to_38_only() {
+        for vic in 0..=u8::MAX {
+            let four = vic_pixel_repetitions(vic, Vic35Repetitions::OneTwoOrFour);
+            let three = vic_pixel_repetitions(vic, Vic35Repetitions::OneTwoOrThree);
+            if (35..=38).contains(&vic) {
+                assert!(three.iter().map(|r| r.get()).eq([0, 1, 2]), "VIC {vic}");
+            } else {
+                assert_eq!(four, three, "VIC {vic}");
+            }
+        }
+    }
+
+    /// VIC `vic`'s mode with its horizontal values and clock replaced.
+    fn horizontal(vic: u8, width: u16, front: u16, sync: u16, blank: u16, khz: u32) -> VideoMode {
+        let mut mode = vic_to_mode(vic).unwrap();
+        mode.width = width;
+        mode.h_front_porch = front;
+        mode.h_sync_width = sync;
+        mode.h_blank = Some(blank);
+        mode.pixel_clock_khz = Some(khz);
+        // As a caller builds it, without the table's VIC.
+        mode.source = None;
+        mode
+    }
+
+    #[test]
+    fn an_unrepeated_form_is_repeated() {
+        // 480i and 576i as Linux lists them: 720 wide at half the clock.
+        for (vic, mode, repeated) in [
+            (
+                6,
+                horizontal(6, 720, 19, 62, 138, 13_500),
+                horizontal(6, 1440, 38, 124, 276, 27_000),
+            ),
+            (
+                21,
+                horizontal(21, 720, 12, 63, 144, 13_500),
+                horizontal(21, 1440, 24, 126, 288, 27_000),
+            ),
+        ] {
+            assert_eq!(repeated_form(&mode), repeated, "VIC {vic}");
+        }
+    }
+
+    #[test]
+    fn the_modes_own_clock_is_the_one_multiplied() {
+        // The 60 Hz variant of 480i, where the table holds the 59.94 Hz one.
+        let mut mode = horizontal(6, 720, 19, 62, 138, 13_514);
+        mode.refresh_rate = Some(60_u16.into());
+        assert_eq!(repeated_form(&mode).pixel_clock_khz, Some(27_028));
+    }
+
+    #[test]
+    fn a_mode_with_a_four_times_vic_is_repeated_four_times() {
+        // VIC 10 is 2880 wide; quartered it is VIC 6's form too, and only a mode that says it
+        // is VIC 10 takes VIC 10's width.
+        let mut mode = horizontal(6, 720, 19, 62, 138, 13_500);
+        mode.source = vic_to_mode(10).unwrap().source;
+        let form = repeated_form(&mode);
+        assert_eq!((form.width, form.pixel_clock_khz), (2880, Some(54_000)));
+        assert_eq!(
+            (form.h_front_porch, form.h_sync_width, form.h_blank),
+            (76, 248, Some(552))
+        );
+    }
+
+    #[test]
+    fn borders_are_repeated_too() {
+        // One pixel of border on each side comes out of the blanking.
+        let mut mode = horizontal(6, 720, 19, 62, 136, 13_500);
+        mode.h_border = 1;
+        let form = repeated_form(&mode);
+        assert_eq!(
+            (form.width, form.h_border, form.h_blank),
+            (1440, 2, Some(272))
+        );
+    }
+
+    #[test]
+    fn every_other_mode_is_unchanged() {
+        // 1080p; 480p, which is VIC 2 at its full width; 480i already repeated; a mode without
+        // its timing.
+        for mode in [
+            vic_to_mode(16).unwrap(),
+            vic_to_mode(2).unwrap(),
+            vic_to_mode(6).unwrap(),
+            VideoMode::new(720, 480, 60_u16, true),
+        ] {
+            assert_eq!(repeated_form(&mode), mode);
+        }
+    }
+
+    #[test]
+    fn an_assumed_interlace_reading_changes_neither_rule() {
+        // As a parser gives a DisplayID interlaced timing when nothing settles how to read it.
+        let assumed = Some(InterlaceReading::Assumed(InterlaceDecoding::DisplayId(
+            DisplayIdInterlaceReading::FrameActive,
+        )));
+        // 1080i60 and 1080i50.
+        for vic in [5, 20] {
+            let mut mode = vic_to_mode(vic).unwrap();
+            mode.source = None;
+            mode.interlace_reading = assumed;
+            assert_eq!(rgb_range(&mode, SinkInterface::Hdmi), SignalRange::Limited);
+        }
+        let mut mode = horizontal(6, 720, 19, 62, 138, 13_500);
+        mode.interlace_reading = assumed;
+        let form = repeated_form(&mode);
+        assert_eq!((form.width, form.pixel_clock_khz), (1440, Some(27_000)));
+        // Only the lookup sets the reading aside.
+        assert_eq!(form.interlace_reading, assumed);
+    }
+
+    #[test]
+    fn repeating_twice_changes_nothing_more() {
+        let once = repeated_form(&horizontal(6, 720, 19, 62, 138, 13_500));
+        assert_eq!(repeated_form(&once), once);
+    }
 
     #[test]
     fn an_audio_stream_keeps_the_values_given() {
@@ -511,6 +962,16 @@ mod tests {
         ] {
             assert_eq!(serde_json::to_string(&value).unwrap(), json);
             assert_eq!(serde_json::from_str::<SinkInterface>(json).unwrap(), value);
+        }
+        for (value, json) in [
+            (Vic35Repetitions::OneTwoOrFour, "\"OneTwoOrFour\""),
+            (Vic35Repetitions::OneTwoOrThree, "\"OneTwoOrThree\""),
+        ] {
+            assert_eq!(serde_json::to_string(&value).unwrap(), json);
+            assert_eq!(
+                serde_json::from_str::<Vic35Repetitions>(json).unwrap(),
+                value
+            );
         }
     }
 }
