@@ -277,6 +277,90 @@ impl From<PixelRepetition> for u8 {
     }
 }
 
+/// How often VICs 35 to 38, 2880x480p and 2880x576p, may send each pixel: the one place where
+/// the two tables behind [`vic_pixel_repetitions`] differ.
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Vic35Repetitions {
+    /// Once, twice or four times: a [`PixelRepetition`] of 0, 1 or 3.
+    #[default]
+    OneTwoOrFour,
+    /// Once, twice or three times: 0, 1 or 2.
+    OneTwoOrThree,
+}
+
+/// The pixel repetitions that video of `vic` may be sent with, lowest first.
+///
+/// | VIC | [`PixelRepetition`] |
+/// |---|---|
+/// | 6–9, 21–24, 44, 45, 50, 51, 54, 55, 58, 59 | 1 |
+/// | 14, 15, 29, 30 | 0, 1 |
+/// | 10–13, 25–28 | 0 to 9 |
+/// | 35–38 | 0, 1, 3; with [`Vic35Repetitions::OneTwoOrThree`], 0, 1, 2 |
+/// | any other number, 0 (no VIC) included | 0 |
+///
+/// Sources: v4l-utils `d2e89246cefc` `utils/edid-decode/parse-if.cpp:527`–`:554`, which lists
+/// the repetitions above 0 that a VIC allows, and open-gpu-kernel-modules `a4b95f6a2db0`
+/// `src/common/modeset/timing/nvt_edidext_861.c:57`–`:115`, which has a mask for each VIC.
+/// They agree on every VIC but 35 to 38, and neither allows any above 59. That the formats of
+/// the first row are never sent once is NVIDIA's masks and Linux's mode list, which flags the
+/// same VICs as double-clocked (torvalds/linux `4dce97c6c265`
+/// `drivers/gpu/drm/drm_edid.c:842`–`:1134`).
+///
+/// VICs 35 to 38: edid-decode's four sends are the default, as in STMicroelectronics's table,
+/// which has two and four (`canalplus/r7oss` `fb30ac72c9e5`
+/// `G5/src/stgfb-modules-3.1.0032.1_p16/stmfb-3.1_stm23_0032/Generic/Output.cpp:236`–`:247`).
+/// Dissent: NVIDIA's three.
+///
+/// This is what the link carries, not what an InfoFrame states.
+#[must_use]
+pub const fn vic_pixel_repetitions(vic: u8, vic35: Vic35Repetitions) -> &'static [PixelRepetition] {
+    /// The values from 0 up, each at its own index.
+    const UP_TO_MAX: [PixelRepetition; PixelRepetition::MAX as usize + 1] = {
+        let mut values = [PixelRepetition(0); PixelRepetition::MAX as usize + 1];
+        let mut copies = 0;
+        while copies <= PixelRepetition::MAX {
+            values[copies as usize] = PixelRepetition(copies);
+            copies += 1;
+        }
+        values
+    };
+    const NONE: &[PixelRepetition] = &[PixelRepetition(0)];
+    const ALWAYS_TWICE: &[PixelRepetition] = &[PixelRepetition(1)];
+    const UP_TO_TWICE: &[PixelRepetition] = &[PixelRepetition(0), PixelRepetition(1)];
+    const ONE_TWO_FOUR: &[PixelRepetition] =
+        &[PixelRepetition(0), PixelRepetition(1), PixelRepetition(3)];
+    const ONE_TWO_THREE: &[PixelRepetition] =
+        &[PixelRepetition(0), PixelRepetition(1), PixelRepetition(2)];
+
+    match vic {
+        6..=9 | 21..=24 | 44 | 45 | 50 | 51 | 54 | 55 | 58 | 59 => ALWAYS_TWICE,
+        14 | 15 | 29 | 30 => UP_TO_TWICE,
+        10..=13 | 25..=28 => &UP_TO_MAX,
+        35..=38 => match vic35 {
+            Vic35Repetitions::OneTwoOrFour => ONE_TWO_FOUR,
+            Vic35Repetitions::OneTwoOrThree => ONE_TWO_THREE,
+        },
+        _ => NONE,
+    }
+}
+
+/// The pixel repetition of video of `vic` when nobody chose one: the lowest that
+/// [`vic_pixel_repetitions`] gives, so 1 for the formats never sent once, and 0 for a number
+/// that is no VIC's.
+///
+/// Where a VIC allows a choice, taking the lowest is chosen, not settled. NVIDIA's driver
+/// takes it (open-gpu-kernel-modules `a4b95f6a2db0`
+/// `src/common/modeset/timing/nvt_edidext_861.c:2526`–`:2531`); Amlogic's writes 3 for the
+/// interlaced formats 2880 pixels wide (`CoreELEC/common_drivers` `44c281f03228`
+/// `drivers/media/vout/hdmitx21/hdmi_tx_video.c:67`–`:73`).
+#[must_use]
+pub const fn vic_pixel_repetition(vic: u8) -> PixelRepetition {
+    // The setting changes no list's first value.
+    vic_pixel_repetitions(vic, Vic35Repetitions::OneTwoOrFour)[0]
+}
+
 /// An audio stream, as the link carries it.
 ///
 /// For PCM ([`AudioFormat::Lpcm`]) that is the stream itself, and for L-PCM 3D Audio too, which
@@ -425,6 +509,79 @@ mod tests {
                     let range = format_default_range(&mode, encoding, interface);
                     assert_eq!(range, SignalRange::Limited);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn each_vic_has_its_repetitions() {
+        // Every VIC that allows more than sending once, with its repetitions.
+        let twice: &[u8] = &[1];
+        let up_to_twice: &[u8] = &[0, 1];
+        let up_to_ten: &[u8] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+        let four: &[u8] = &[0, 1, 3];
+        let repeating: [(u8, &[u8]); 36] = [
+            (6, twice),
+            (7, twice),
+            (8, twice),
+            (9, twice),
+            (10, up_to_ten),
+            (11, up_to_ten),
+            (12, up_to_ten),
+            (13, up_to_ten),
+            (14, up_to_twice),
+            (15, up_to_twice),
+            (21, twice),
+            (22, twice),
+            (23, twice),
+            (24, twice),
+            (25, up_to_ten),
+            (26, up_to_ten),
+            (27, up_to_ten),
+            (28, up_to_ten),
+            (29, up_to_twice),
+            (30, up_to_twice),
+            (35, four),
+            (36, four),
+            (37, four),
+            (38, four),
+            (44, twice),
+            (45, twice),
+            (50, twice),
+            (51, twice),
+            (54, twice),
+            (55, twice),
+            (58, twice),
+            (59, twice),
+            // Neighbours and ends of the table, sent once only.
+            (0, &[0]),
+            (60, &[0]),
+            (193, &[0]),
+            (255, &[0]),
+        ];
+        for vic in 0..=u8::MAX {
+            let expected = repeating
+                .iter()
+                .find(|(listed, _)| *listed == vic)
+                .map_or(&[0][..], |(_, copies)| copies);
+            let got = vic_pixel_repetitions(vic, Vic35Repetitions::default());
+            assert!(
+                got.iter().map(|r| r.get()).eq(expected.iter().copied()),
+                "VIC {vic}: {got:?}"
+            );
+            assert_eq!(vic_pixel_repetition(vic).get(), expected[0], "VIC {vic}");
+        }
+    }
+
+    #[test]
+    fn the_setting_changes_vics_35_to_38_only() {
+        for vic in 0..=u8::MAX {
+            let four = vic_pixel_repetitions(vic, Vic35Repetitions::OneTwoOrFour);
+            let three = vic_pixel_repetitions(vic, Vic35Repetitions::OneTwoOrThree);
+            if (35..=38).contains(&vic) {
+                assert!(three.iter().map(|r| r.get()).eq([0, 1, 2]), "VIC {vic}");
+            } else {
+                assert_eq!(four, three, "VIC {vic}");
             }
         }
     }
@@ -620,6 +777,16 @@ mod tests {
         ] {
             assert_eq!(serde_json::to_string(&value).unwrap(), json);
             assert_eq!(serde_json::from_str::<SinkInterface>(json).unwrap(), value);
+        }
+        for (value, json) in [
+            (Vic35Repetitions::OneTwoOrFour, "\"OneTwoOrFour\""),
+            (Vic35Repetitions::OneTwoOrThree, "\"OneTwoOrThree\""),
+        ] {
+            assert_eq!(serde_json::to_string(&value).unwrap(), json);
+            assert_eq!(
+                serde_json::from_str::<Vic35Repetitions>(json).unwrap(),
+                value
+            );
         }
     }
 }
