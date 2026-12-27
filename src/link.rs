@@ -151,7 +151,13 @@ impl From<LinkMode> for HdmiForumFrl {
     }
 }
 
-/// The TMDS character rate, in kHz and rounded up, of video in `encoding` at `depth`.
+/// The TMDS character rate of an HDMI link, in kHz and rounded up, for video in `encoding` at
+/// `depth`.
+///
+/// For single-link DVI, RGB at 8 bits runs at the pixel clock, which is what this gives for it
+/// (torvalds/linux `4dce97c6c265` `drivers/gpu/drm/display/drm_hdmi_state_helper.c:425`–`:429`,
+/// `drivers/gpu/drm/amd/display/dc/core/dc_resource.c:4100`–`:4105`). The function describes no
+/// other DVI format.
 ///
 /// `pixel_clock_khz` is the clock as the link runs it, with any pixel repetition already in it.
 /// For 480i that is 27 000, where Linux lists a mode 720 pixels wide at 13 500 kHz with a
@@ -179,7 +185,7 @@ impl From<LinkMode> for HdmiForumFrl {
 ///
 /// `None`:
 ///
-/// - for 6 and 14 bits, which TMDS does not carry. Amlogic's depths are 8, 10, 12 and 16
+/// - for 6 and 14 bits, which HDMI does not carry. Amlogic's depths are 8, 10, 12 and 16
 ///   (`include/linux/amlogic/media/vout/hdmitx_common/hdmitx_mode.h:318`–`:323`), Xilinx's
 ///   stream setup takes those four (`xv_hdmitx.c:722`–`:725`), and amdgpu refuses an HDMI
 ///   output below 8 bits or above its encoder's 12
