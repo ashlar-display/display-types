@@ -7,8 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- `color_capabilities_from_edid` takes the CTA extension's flags (`Cea861Flags`) as a new
+  third argument, and gives YCbCr 4:4:4 and 4:2:2 where either they or the base block declare
+  them. Before, the flags were not read, so a sink that declares these encodings there alone
+  was given neither.
+- `color_capabilities_from_edid` gives YCbCr 4:2:2 at more than 8 bits: with an EDID 1.4 base
+  block (`encoding` is `Some`), up to its depth; without one, as deep as RGB; at most 12 either way.
+- `color_capabilities_from_edid` takes the depths of YCbCr 4:2:0 deep color (`dc_420`) in place
+  of the HDMI Forum block, so that a caller with two Forum blocks can combine them.
+- `HdmiForumDsc` gains `bpc16`, DSC at 16 bits per component, and `HdmiForumDsc::new` takes it
+  as a new sixth argument, before `bpc12`. In self-describing formats such as JSON, data serialized without the field reads it as
+  false.
+
 ### Added
 
+- `HdmiForumSinkCap::dc_420`, the depths of a block's YCbCr 4:2:0 deep color flags, and
+  `ColorBitDepths::union`.
 - The `signal` module, for what a source sends beside the mode and the encoding, so that a
   crate that chooses these values and one that writes them can share the types:
   `SignalRange` (full or limited), `SignalColorimetry` (with `fits`: whether a colorimetry
