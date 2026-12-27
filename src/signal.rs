@@ -74,9 +74,9 @@ fn vic_of_sent_timing(mode: &VideoMode) -> Result<VicMatch, NoVic> {
 /// - limited for a CE mode to a DVI sink: Tegra's (`edid.c:924`–`:934`,
 ///   `nvidia/drivers/video/tegra/dc/hdmi2.0.c:1794`–`:1798`);
 /// - full for some CE modes: amdgpu takes the VIC from its AVI frame
-///   (`amdgpu_dm_connector.c:941`), and Linux leaves it out of that frame for some, among them
-///   the 4K modes that HDMI's vendor frame names (`drm_edid.c:7526`–`:7527`,
-///   `:7544`–`:7546`);
+///   (`amdgpu_dm_connector.c:941`), and Linux leaves it out of that frame for some, among them,
+///   to a sink that takes HDMI's vendor frame, the 4K modes that frame names
+///   (`drm_edid.c:7507`–`:7508`, `:7526`–`:7527`, `:7544`–`:7546`);
 /// - full-range YCbCr: Qualcomm's for a mode that is not CE
 ///   (`drivers/video/fbdev/msm/mdss_hdmi_panel.c:216`–`:225`), Tegra's where the sink's YCbCr
 ///   range is selectable (`edid.c:936`–`:938`).
