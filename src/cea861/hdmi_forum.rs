@@ -286,8 +286,12 @@ pub struct HdmiForumSinkCap {
 
 impl HdmiForumSinkCap {
     /// The depths above 8 bits at which this block's deep color flags say the sink takes YCbCr
-    /// 4:2:0. Where two blocks count ([`ForumBlocks::select`]), take the
-    /// [`union`][ColorBitDepths::union] of both.
+    /// 4:2:0.
+    ///
+    /// Where two blocks count ([`ForumBlocks::select`]), the caller combines them.
+    /// [`union`][ColorBitDepths::union] gives the depths of both, a choice of this crate's;
+    /// torvalds/linux `4dce97c6c265` takes the later block's (`drivers/gpu/drm/drm_edid.c:6222`–
+    /// `:6223`).
     #[must_use]
     pub const fn dc_420(&self) -> ColorBitDepths {
         let mut depths = ColorBitDepths::NONE;
