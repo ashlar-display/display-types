@@ -262,18 +262,31 @@ impl ColorCapabilities {
 
 /// Derives [`ColorCapabilities`] from the raw EDID fields that encode color support.
 ///
-/// Combines four independent EDID/HDMI sources into a single coherent map:
+/// Combines five EDID/HDMI sources into a single coherent map:
 ///
 /// - `encoding` — EDID base block byte `0x18` bits 4–3: which base formats are declared.
+/// - `cta_flags` — the CTA-861 extension's flags
+///   (`Cea861Capabilities::flags`): YCbCr 4:4:4 and
+///   4:2:2.
 /// - `base_depth` — EDID base block byte `0x14` bits 6–4: native input bit depth.
 ///   Used only when `hdmi_vsdb` is absent (non-HDMI or very old HDMI display).
 /// - `hdmi_vsdb` — HDMI 1.x VSDB flags: deep color depths for RGB and YCbCr 4:4:4.
 /// - `hdmi_forum` — HF-SCDB: deep color depths for YCbCr 4:2:0.
 ///
+/// # YCbCr 4:4:4 and 4:2:2
+///
+/// Either declaration counts, the base block's or the CTA extension's: torvalds/linux
+/// `4dce97c6c265` `drivers/gpu/drm/drm_edid.c:6641`–`:6646` and `:7020`–`:7023`;
+/// open-gpu-kernel-modules `a4b95f6a2db0` `src/nvidia-modeset/src/nvkms-dpy.c:182`–`:222`.
+/// Dissent: NVIDIA's driver finds a 4:2:2 depth for an HDMI sink with an EDID 1.4 base block
+/// only where that block declares 4:2:2 (`nvkms-dpy.c:3633`–`:3636`). A caller that wants
+/// this leaves [`Cea861Flags::YCBCR_422`][crate::cea861::Cea861Flags::YCBCR_422] out for
+/// such a sink.
+///
 /// # YCbCr 4:2:0 at 8 bpc
 ///
 /// Plain 8 bpc YCbCr 4:2:0 support (without deep color) is declared in the CEA/CTA
-/// YCbCr 4:2:0 Video Data Block, which is not captured by these four fields.
+/// YCbCr 4:2:0 Video Data Block, which is not captured by these fields.
 /// This function infers 8 bpc YCbCr 4:2:0 support only when at least one deep color
 /// flag is set in `hdmi_forum`, since deep color implies baseline support.
 /// If a display supports 8 bpc YCbCr 4:2:0 but no deep color, supplement the returned
@@ -282,10 +295,11 @@ impl ColorCapabilities {
 pub fn color_capabilities_from_edid(
     encoding: Option<DigitalColorEncoding>,
     base_depth: Option<ColorBitDepth>,
+    cta_flags: Option<crate::cea861::Cea861Flags>,
     hdmi_vsdb: Option<&crate::cea861::HdmiVsdb>,
     hdmi_forum: Option<&crate::cea861::HdmiForumSinkCap>,
 ) -> ColorCapabilities {
-    use crate::cea861::HdmiVsdbFlags;
+    use crate::cea861::{Cea861Flags, HdmiVsdbFlags};
 
     let (ycbcr444_base, ycbcr422_base) = match encoding {
         None | Some(DigitalColorEncoding::Rgb444) => (false, false),
@@ -293,6 +307,10 @@ pub fn color_capabilities_from_edid(
         Some(DigitalColorEncoding::Rgb444YCbCr422) => (false, true),
         Some(DigitalColorEncoding::Rgb444YCbCr444YCbCr422) => (true, true),
     };
+
+    let cta = cta_flags.unwrap_or(Cea861Flags::empty());
+    let ycbcr444_declared = ycbcr444_base || cta.contains(Cea861Flags::YCBCR_444);
+    let ycbcr422_declared = ycbcr422_base || cta.contains(Cea861Flags::YCBCR_422);
 
     // RGB: always 8 bpc; deep color depths from VSDB flags.
     // Without VSDB, fall back to the base block bit depth declaration.
@@ -313,7 +331,7 @@ pub fn color_capabilities_from_edid(
     };
 
     // YCbCr 4:4:4: deep color only when DC_Y444 is set alongside the RGB deep color flags.
-    let ycbcr444 = if ycbcr444_base {
+    let ycbcr444 = if ycbcr444_declared {
         let dc_y444 = hdmi_vsdb.is_some_and(|v| v.flags.contains(HdmiVsdbFlags::DC_Y444));
         if dc_y444 {
             rgb444
@@ -325,7 +343,7 @@ pub fn color_capabilities_from_edid(
     };
 
     // YCbCr 4:2:2: deep color is not tracked separately in these fields.
-    let ycbcr422 = if ycbcr422_base {
+    let ycbcr422 = if ycbcr422_declared {
         ColorBitDepths::BPC_8
     } else {
         ColorBitDepths::NONE
@@ -394,7 +412,7 @@ pub struct ColorManagementData {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cea861::{HdmiForumFrl, HdmiForumSinkCap, HdmiVsdb, HdmiVsdbFlags};
+    use crate::cea861::{Cea861Flags, HdmiForumFrl, HdmiForumSinkCap, HdmiVsdb, HdmiVsdbFlags};
 
     /// Minimal VSDB with only the deep color flags set.
     fn vsdb(flags: HdmiVsdbFlags) -> HdmiVsdb {
@@ -438,7 +456,53 @@ mod tests {
         vsdb: Option<&HdmiVsdb>,
         forum: Option<&HdmiForumSinkCap>,
     ) -> ColorCapabilities {
-        color_capabilities_from_edid(encoding, base_depth, vsdb, forum)
+        color_capabilities_from_edid(encoding, base_depth, None, vsdb, forum)
+    }
+
+    fn cta_caps(
+        encoding: Option<DigitalColorEncoding>,
+        flags: Cea861Flags,
+        vsdb: Option<&HdmiVsdb>,
+    ) -> ColorCapabilities {
+        color_capabilities_from_edid(encoding, None, Some(flags), vsdb, None)
+    }
+
+    #[test]
+    fn cta_flags_alone_declare_ycbcr444_and_422() {
+        let c = cta_caps(None, Cea861Flags::from_bits_retain(0x30), None);
+        assert_eq!(c.ycbcr444, ColorBitDepths::BPC_8);
+        assert_eq!(c.ycbcr422, ColorBitDepths::BPC_8);
+    }
+
+    #[test]
+    fn each_cta_flag_declares_its_own_encoding() {
+        let c = cta_caps(None, Cea861Flags::from_bits_retain(0x20), None);
+        assert_eq!(c.ycbcr444, ColorBitDepths::BPC_8);
+        assert_eq!(c.ycbcr422, ColorBitDepths::NONE);
+        let c = cta_caps(None, Cea861Flags::from_bits_retain(0x10), None);
+        assert_eq!(c.ycbcr444, ColorBitDepths::NONE);
+        assert_eq!(c.ycbcr422, ColorBitDepths::BPC_8);
+    }
+
+    #[test]
+    fn cta_flags_add_to_the_base_block() {
+        let c = cta_caps(
+            Some(DigitalColorEncoding::Rgb444YCbCr444),
+            Cea861Flags::from_bits_retain(0x10),
+            None,
+        );
+        assert_eq!(c.ycbcr444, ColorBitDepths::BPC_8);
+        assert_eq!(c.ycbcr422, ColorBitDepths::BPC_8);
+    }
+
+    #[test]
+    fn cta_ycbcr444_takes_the_vsdb_depths() {
+        let v = vsdb(HdmiVsdbFlags::DC_30BIT | HdmiVsdbFlags::DC_Y444);
+        let c = cta_caps(None, Cea861Flags::from_bits_retain(0x20), Some(&v));
+        assert_eq!(
+            c.ycbcr444,
+            ColorBitDepths::BPC_8.with(ColorBitDepth::Depth10)
+        );
     }
 
     // --- RGB 4:4:4 ---

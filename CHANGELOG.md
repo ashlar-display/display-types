@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- `color_capabilities_from_edid` takes the CTA extension's flags (`Cea861Flags`) as a new
+  third argument, and gives YCbCr 4:4:4 and 4:2:2 where either they or the base block declare
+  them. Before, the flags were not read, so a sink that declares these encodings there alone
+  was given neither.
+
 ### Added
 
 - The `signal` module, for what a source sends beside the mode and the encoding, so that a
