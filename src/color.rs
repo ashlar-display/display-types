@@ -333,7 +333,8 @@ impl ColorCapabilities {
 /// Dissent: drivers that take a deeper 4:2:2 than the sink declares. Amlogic's accepts any depth
 /// it is asked for (`drivers/media/vout/hdmitx_common/hdmitx_check_valid.c:423`–`:425`).
 /// HiSilicon's turns a 10 or 12 bit setting off for 4:2:2, and its comment says 4:2:2 goes out
-/// at 12 bits whatever the sink declares (`drv_hdmi_intf.c:592`–`:619`). NVIDIA's, without an
+/// at 12 bits by default; nothing in that step reads the sink's depth
+/// (`drv_hdmi_intf.c:592`–`:619`). NVIDIA's, without an
 /// EDID 1.4 base block, goes to its own limit, 10 unless raised to 12
 /// (`nvkms-dpy.c:3640`–`:3650`, open-gpu-kernel-modules
 /// `kernel-open/nvidia-modeset/nvidia-modeset-linux.c:95`). A caller that wants this sets
