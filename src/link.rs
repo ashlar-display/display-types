@@ -159,7 +159,8 @@ impl From<LinkMode> for HdmiForumFrl {
 /// `drivers/gpu/drm/amd/display/dc/core/dc_resource.c:4100`–`:4105`). The function describes no
 /// other DVI format.
 ///
-/// `pixel_clock_khz` is the clock as the link runs it, with any pixel repetition already in it.
+/// `pixel_clock_khz` is the pixel clock with any pixel repetition in it, neither halved for
+/// YCbCr 4:2:0 nor scaled for the depth.
 /// For 480i that is 27 000, where Linux lists a mode 720 pixels wide at 13 500 kHz with a
 /// double-clock flag (torvalds/linux `4dce97c6c265` `drivers/gpu/drm/drm_edid.c:842`–`:847`)
 /// and its helper doubles the clock itself
