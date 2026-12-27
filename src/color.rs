@@ -316,6 +316,14 @@ impl ColorCapabilities {
 /// `kernel-open/nvidia-modeset/nvidia-modeset-linux.c:95`). A caller that wants this sets
 /// [`ColorCapabilities::ycbcr422`] to the depths it allows.
 ///
+/// # Sinks that are not HDMI
+///
+/// These are the sink's declarations. An HDMI source sends a DVI sink, one with no HDMI VSDB,
+/// RGB at 8 bits whatever they say: torvalds/linux `drm_hdmi_state_helper.c:425`–`:429`,
+/// NVIDIA's `nvkms-dpy.c:3782`–`:3795` and Amlogic's `hdmitx_check_valid.c:314`–`:322`. This
+/// function does not apply that, since it cannot tell such a sink from a DisplayPort one, which
+/// has no HDMI VSDB either.
+///
 /// # YCbCr 4:2:0
 ///
 /// [`ColorCapabilities::ycbcr420`] gives the depths at which the sink takes 4:2:0, not the modes
