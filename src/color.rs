@@ -299,6 +299,15 @@ impl ColorCapabilities {
 /// 1.4 base block, no 4:2:2 (`nvkms-dpy.c:3640`–`:3641`). Dissent: Linux reads them at any
 /// revision (`drm_edid.c:6643`–`:6646`).
 ///
+/// # RGB and YCbCr 4:4:4 depths
+///
+/// The VSDB's deep color flags decide them, on an EDID 1.4 sink too: NVIDIA's
+/// `nvkms-dpy.c:3782`–`:3805` and HiSilicon's (`device_soc_hisilicon` `1ee91262fff0`
+/// `hi3516dv300/sdk_linux/drv/mpp/component/hdmi/src/mkp/drv_hdmi_intf.c:314`–`:323`).
+/// Dissent: Linux bounds them by the base block's depth there as well (`drm_edid.c:6991`–
+/// `:7012`, `drivers/gpu/drm/drm_atomic.c:581`–`:583`). A caller that wants this keeps the
+/// depths no deeper than `base_depth`.
+///
 /// # YCbCr 4:2:2 depths
 ///
 /// At most 12 (`drivers/gpu/drm/display/drm_hdmi_state_helper.c:511`–`:514`), and no deeper
