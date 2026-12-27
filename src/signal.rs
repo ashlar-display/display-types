@@ -53,17 +53,29 @@ fn vic_of_sent_timing(mode: &VideoMode) -> Result<VicMatch, NoVic> {
 /// The CE rule: torvalds/linux `4dce97c6c265` `drivers/gpu/drm/drm_edid.c:6062`–`:6069`, which
 /// `:7655`–`:7659` uses to say "default"; `OE4T/linux-tegra-4.9` `ea4853708c52`
 /// `nvidia/drivers/video/tegra/dc/edid.c:924`–`:934`; `LineageOS/android_kernel_qcom_msm8998`
-/// `d152ec623891` `drivers/video/fbdev/msm/mdss_hdmi_util.c:589`–`:599`. Dissent: NVIDIA's
-/// driver sends full range for every RGB mode unless asked (open-gpu-kernel-modules
-/// `a4b95f6a2db0` `src/nvidia-modeset/src/nvkms-dpy.c:2706`–`:2707`,
-/// `nvkms-modeset.c:332`–`:336`), and Tegra's sends it for a CE mode too where the sink's RGB
-/// range is selectable (`edid.c:925`).
+/// `d152ec623891` `drivers/video/fbdev/msm/mdss_hdmi_util.c:589`–`:599`. Dissent:
+///
+/// - full range for every RGB mode unless asked: NVIDIA's driver (open-gpu-kernel-modules
+///   `a4b95f6a2db0` `src/nvidia-modeset/src/nvkms-dpy.c:2706`–`:2707`,
+///   `nvkms-modeset.c:332`–`:336`) and nouveau
+///   (`drivers/gpu/drm/nouveau/dispnv50/disp.c:828`–`:830`, `dispnv50/head907d.c:72`);
+/// - full for a CE mode too where the sink's RGB range is selectable: Tegra's driver
+///   (`edid.c:925`) and the tda998x bridge's
+///   (`drivers/gpu/drm/bridge/tda998x_drv.c:1467`–`:1470`);
+/// - full for VICs 93 to 95 and 98, the 4K modes that HDMI's vendor frame also names: amdgpu,
+///   which takes the VIC from its AVI frame, 0 for these to a sink that takes the vendor frame
+///   (`drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c:941`,
+///   `drm_edid.c:7526`–`:7527`);
+/// - limited for every RGB mode unless asked: HiSilicon's driver (`device_soc_hisilicon`
+///   `1ee91262fff0`
+///   `hi3516dv300/sdk_linux/drv/mpp/component/hdmi/src/mkp/drv_hdmi_intf.c:1196`,
+///   `:2011`–`:2012`).
 ///
 /// Full for DVI: `drivers/gpu/drm/display/drm_hdmi_state_helper.c:394`–`:397` and
-/// `drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c:749`–`:751`. Dissent: Tegra's
-/// driver does not ask whether the sink is DVI, and sends it a CE mode limited as it does an
-/// HDMI one (`edid.c:924`–`:934`,
-/// `nvidia/drivers/video/tegra/dc/hdmi2.0.c:1794`–`:1798`).
+/// `amdgpu_dm_connector.c:749`–`:751`. Dissent: Tegra's driver does not ask whether the sink is
+/// DVI, and sends it a CE mode limited as it does an HDMI one (`edid.c:924`–`:934`,
+/// `nvidia/drivers/video/tegra/dc/hdmi2.0.c:1794`–`:1798`), and HiSilicon's stays limited when
+/// it forces RGB for DVI (`drv_hdmi_intf.c:582`–`:586`).
 ///
 /// Limited for YCbCr: `drm_hdmi_state_helper.c:385`–`:386` and
 /// `src/nvidia-modeset/src/nvkms-evo.c:2666`–`:2670`. Dissent: Qualcomm's driver signals full
