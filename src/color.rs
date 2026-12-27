@@ -308,6 +308,12 @@ impl ColorCapabilities {
 /// `:7012`, `drivers/gpu/drm/drm_atomic.c:581`–`:583`). A caller that wants this keeps the
 /// depths no deeper than `base_depth`.
 ///
+/// 4:4:4 goes beyond 8 bits only where the VSDB sets `DC_Y444`, and then as deep as RGB:
+/// torvalds/linux `drm_edid.c:6448`–`:6450` and HiSilicon's `drv_hdmi_intf.c:321`–`:322`.
+/// Dissent: NVIDIA's driver takes the deep color flags for 4:4:4 without it
+/// (`nvkms-dpy.c:3795`–`:3805`). A caller that wants this sets
+/// [`ColorCapabilities::ycbcr444`] to `rgb444`'s depths.
+///
 /// # YCbCr 4:2:2 depths
 ///
 /// At most 12 (`drivers/gpu/drm/display/drm_hdmi_state_helper.c:511`–`:514`), and no deeper
