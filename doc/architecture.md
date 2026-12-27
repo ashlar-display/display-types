@@ -54,7 +54,7 @@ depend on negotiation.
 | `timing` | The CVT reduced-blanking formulas, v1 and v2 (`compute_type_ix_timing`), `pixel_clock_khz`, and the GTF and CVT parameters a display declares |
 | `panel`, `screen`, `input`, `features`, `manufacture`, `transfer` | Panel characteristics, size and aspect ratio, input interface, feature flags, identity, luminance transfer curves |
 | `signal` | What a source sends beside the mode and the encoding: the range (`SignalRange`), the colorimetry and which encodings it belongs to (`SignalColorimetry`), the transfer function (`Eotf`), how often each pixel is repeated (`PixelRepetition`), the audio stream as the link carries it (`AudioStream`), whether the refresh rate varies and between which rates (`Vrr`, `VrrRange`), and whether the sink is DVI or HDMI (`SinkInterface`) |
-| `link` | The link a source drives: TMDS or a Fixed Rate Link (`LinkMode`), the rate of the latter (`FrlRate`) and Display Stream Compression on it (`DscConfig`) |
+| `link` | The link a source drives: TMDS or a Fixed Rate Link (`LinkMode`), the rate of the latter (`FrlRate`) and Display Stream Compression on it (`DscConfig`); the TMDS character rate (`tmds_character_rate_khz`) |
 | `resolved` | `ResolvedDisplayConfig` |
 | `prelude` | `Vec`, `String`, `Box` and `Arc` from `alloc` or `std`, whichever the build has |
 

@@ -155,7 +155,7 @@ pub use signal::{
 };
 
 pub mod link;
-pub use link::{DscConfig, FrlRate, LinkMode, NotAnFrlRate};
+pub use link::{DscConfig, FrlRate, LinkMode, NotAnFrlRate, tmds_character_rate_khz};
 
 /// Resolved display configuration type, for use by drivers and InfoFrame encoders.
 pub mod resolved;
