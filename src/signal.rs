@@ -50,8 +50,9 @@ fn vic_of_sent_timing(mode: &VideoMode) -> Result<VicMatch, NoVic> {
 /// An InfoFrame that leaves its RGB range at "default" means the range this gives for an HDMI
 /// sink.
 ///
-/// The CE rule: torvalds/linux `4dce97c6c265` `drivers/gpu/drm/drm_edid.c:6062`–`:6069`, which
-/// `:7655`–`:7659` uses to say "default"; `OE4T/linux-tegra-4.9` `ea4853708c52`
+/// The CE rule: torvalds/linux `4dce97c6c265` `drivers/gpu/drm/drm_edid.c:6062`–`:6069` (its
+/// frame builder states a range equal to this one, and says "default" for a different one on a
+/// sink whose range is not selectable, `:7655`–`:7659`); `OE4T/linux-tegra-4.9` `ea4853708c52`
 /// `nvidia/drivers/video/tegra/dc/edid.c:924`–`:934`; `LineageOS/android_kernel_qcom_msm8998`
 /// `d152ec623891` `drivers/video/fbdev/msm/mdss_hdmi_util.c:589`–`:599`. Dissent:
 ///
