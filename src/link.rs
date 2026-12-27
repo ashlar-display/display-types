@@ -189,11 +189,11 @@ impl From<LinkMode> for HdmiForumFrl {
 ///   amdgpu sends no HDMI format above 12 bits (the encoder check above), nor does NVIDIA's
 ///   driver (open-gpu-kernel-modules `a4b95f6a2db0`
 ///   `src/nvidia-modeset/src/nvkms-dpy.c:3603`–`:3617`, `:3633`–`:3652`, `:3782`–`:3805`).
-///   Xilinx's sets 4:2:2 to 12 (`xv_hdmitx.c:735`–`:741`), and Amlogic's reads 8, 10 or 12 bits
-///   from the format a user sets
-///   (`drivers/media/vout/hdmitx_common/hdmitx_mode_set.c:335`–`:342`). The rate computations
-///   of amdgpu, Amlogic and Xilinx would give the pixel clock if asked; a caller gets that here
-///   by asking at 12 bits;
+///   Dissent: Amlogic's takes 16 bits for 4:2:2 and runs it at the pixel clock
+///   (`drivers/media/vout/hdmitx_common/hdmitx_format_para.c:12`–`:17`,
+///   `drivers/drm/meson_hdmi.c:1899`–`:1903`, `:1932`–`:1936`), and Xilinx's takes it, stores
+///   12 and gives the pixel clock (`xv_hdmitx.c:722`–`:725`, `:739`–`:741`). A caller gets that
+///   here by asking at 12 bits;
 /// - for a rate above `u32::MAX` kHz.
 #[must_use]
 pub const fn tmds_character_rate_khz(
