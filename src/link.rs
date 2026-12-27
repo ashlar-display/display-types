@@ -184,11 +184,14 @@ impl From<LinkMode> for HdmiForumFrl {
 ///   output below 8 bits or above its encoder's 12
 ///   (`drivers/gpu/drm/amd/display/dc/dio/dcn10/dcn10_link_encoder.c:632`–`:636`,
 ///   `dc/dce/dce_link_encoder.c:820`–`:824`, `dc/resource/dcn10/dcn10_resource.c:753`);
-/// - for YCbCr 4:2:2 at 16 bits. NVIDIA's driver sends it at 12 bits at most
-///   (open-gpu-kernel-modules `a4b95f6a2db0` `src/nvidia-modeset/src/nvkms-dpy.c:3603`–`:3617`,
-///   `:3633`–`:3652`), and Linux's helper refuses it (`drm_hdmi_helper.c:243`–`:244`). amdgpu,
-///   Amlogic's and Xilinx's drivers give the pixel clock, which a caller gets here by asking at
-///   12 bits;
+/// - for YCbCr 4:2:2 at 16 bits. Linux's helper refuses it (`drm_hdmi_helper.c:243`–`:244`).
+///   amdgpu sends no HDMI format above 12 bits (the encoder check above), nor does NVIDIA's
+///   driver (open-gpu-kernel-modules `a4b95f6a2db0`
+///   `src/nvidia-modeset/src/nvkms-dpy.c:3603`–`:3617`, `:3633`–`:3652`, `:3782`–`:3805`). Xilinx's sets 4:2:2 to 12
+///   (`xv_hdmitx.c:735`–`:741`), and Amlogic's reads 8, 10 or 12 bits from the format a user
+///   sets (`drivers/media/vout/hdmitx_common/hdmitx_mode_set.c:335`–`:342`). The rate
+///   computations of amdgpu, Amlogic and Xilinx would give the pixel clock if asked; a caller
+///   gets that here by asking at 12 bits;
 /// - for a rate above `u32::MAX` kHz.
 #[must_use]
 pub const fn tmds_character_rate_khz(
