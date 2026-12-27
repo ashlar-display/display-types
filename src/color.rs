@@ -301,7 +301,7 @@ impl ColorCapabilities {
 ///
 /// # RGB and YCbCr 4:4:4 depths
 ///
-/// The VSDB's deep color flags decide them, on an EDID 1.4 sink too: NVIDIA's
+/// Where there is a VSDB its deep color flags decide them, on an EDID 1.4 sink too: NVIDIA's
 /// `nvkms-dpy.c:3782`–`:3805` and HiSilicon's (`device_soc_hisilicon` `1ee91262fff0`
 /// `hi3516dv300/sdk_linux/drv/mpp/component/hdmi/src/mkp/drv_hdmi_intf.c:314`–`:323`).
 /// Dissent: Linux bounds them by the base block's depth there as well (`drm_edid.c:6991`–
