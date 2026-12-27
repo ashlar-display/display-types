@@ -427,6 +427,12 @@ pub fn repeated_form(mode: &VideoMode) -> VideoMode {
     form
 }
 
+/// The extra copies a source sends of each pixel of `mode` when none are stated: the fewest its
+/// VIC allows, and none for a mode with no VIC.
+pub(crate) fn default_pixel_repetition(mode: &VideoMode) -> PixelRepetition {
+    vic_of_sent_timing(mode).map_or(PixelRepetition(0), |found| vic_pixel_repetition(found.vic))
+}
+
 /// An audio stream, as the link carries it.
 ///
 /// For PCM ([`AudioFormat::Lpcm`]) that is the stream itself, and for L-PCM 3D Audio too, which

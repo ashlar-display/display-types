@@ -1,14 +1,22 @@
 //! Resolved display configuration type.
 
-use crate::cea861::HdmiForumFrl;
-use crate::{ColorBitDepth, ColorFormat, VideoMode};
+use crate::signal::default_pixel_repetition;
+use crate::{
+    ColorBitDepth, ColorFormat, Eotf, LinkMode, PixelRepetition, SignalColorimetry, SignalRange,
+    VideoMode, Vrr, repeated_form,
+};
 
 /// A resolved display configuration ready to program into hardware.
 ///
-/// `ResolvedDisplayConfig` contains the hardware-relevant fields produced by a
-/// display negotiation engine — the video mode, color encoding, transport
-/// settings, and compression flags that a DRM driver or InfoFrame encoder
-/// needs to configure the link.
+/// `ResolvedDisplayConfig` holds what a source sends: the video mode, the color encoding and bit
+/// depth, the link and its compression, how the pixels are to be read (range, colorimetry,
+/// transfer function, pixel repetition), and whether ALLM and a variable refresh rate are on.
+/// A negotiation engine produces it, or a caller builds it by hand; a driver and an InfoFrame
+/// encoder read it.
+///
+/// [`new`][Self::new] takes what has no safe default. The rest starts as standard colorimetry,
+/// SDR, no ALLM, no variable refresh rate and no stated pixel repetition, and is set with the
+/// `with_*` methods.
 ///
 /// # Design note
 ///
@@ -27,7 +35,9 @@ use crate::{ColorBitDepth, ColorFormat, VideoMode};
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedDisplayConfig {
-    /// The resolved video mode.
+    /// The video mode, as the link carries it: [`new`][Self::new] stores a pixel-repeated
+    /// format with its pixels repeated ([`repeated_form`]). A mode assigned to this field is
+    /// stored as given.
     pub mode: VideoMode,
 
     /// Color encoding format for this configuration.
@@ -36,74 +46,229 @@ pub struct ResolvedDisplayConfig {
     /// Color bit depth per channel.
     pub bit_depth: ColorBitDepth,
 
-    /// FRL rate tier, or [`HdmiForumFrl::NotSupported`] for TMDS transport.
-    pub frl_rate: HdmiForumFrl,
+    /// The link the video is sent on, with its rate and compression where it is FRL.
+    pub link: LinkMode,
 
-    /// Whether Display Stream Compression is required for this configuration.
-    pub dsc_required: bool,
+    /// The quantization range of what is sent.
+    pub range: SignalRange,
 
-    /// Whether Variable Refresh Rate is applicable for this configuration.
-    pub vrr_applicable: bool,
+    /// The colorimetry of what is sent.
+    pub colorimetry: SignalColorimetry,
+
+    /// The transfer function of what is sent.
+    pub transfer: Eotf,
+
+    /// Whether the sink is asked for its low latency mode (ALLM).
+    pub allm: bool,
+
+    /// Whether the refresh rate varies, and between which rates.
+    pub vrr: Vrr,
+
+    /// The extra copies of each pixel, or `None` where nothing states them:
+    /// [`effective_pixel_repetition`][Self::effective_pixel_repetition] gives the number that
+    /// applies.
+    pub pixel_repetition: Option<PixelRepetition>,
 }
 
 impl ResolvedDisplayConfig {
-    /// Constructs a `ResolvedDisplayConfig`.
+    /// A configuration of `mode` in `color_encoding` at `bit_depth` on `link`, in `range`.
+    ///
+    /// The range is an argument because a wrong one shows as crushed or washed-out blacks and
+    /// sources differ in what they send; [`format_default_range`][crate::format_default_range]
+    /// gives the usual one. `mode` is stored in its [`repeated_form`].
+    #[must_use]
     pub fn new(
         mode: VideoMode,
         color_encoding: ColorFormat,
         bit_depth: ColorBitDepth,
-        frl_rate: HdmiForumFrl,
-        dsc_required: bool,
-        vrr_applicable: bool,
+        link: LinkMode,
+        range: SignalRange,
     ) -> Self {
         Self {
-            mode,
+            mode: repeated_form(&mode),
             color_encoding,
             bit_depth,
-            frl_rate,
-            dsc_required,
-            vrr_applicable,
+            link,
+            range,
+            colorimetry: SignalColorimetry::Standard,
+            transfer: Eotf::TraditionalGammaSdr,
+            allm: false,
+            vrr: Vrr::No,
+            pixel_repetition: None,
         }
+    }
+
+    /// The same configuration in `colorimetry`.
+    #[must_use]
+    pub fn with_colorimetry(mut self, colorimetry: SignalColorimetry) -> Self {
+        self.colorimetry = colorimetry;
+        self
+    }
+
+    /// The same configuration with the transfer function `transfer`.
+    #[must_use]
+    pub fn with_transfer(mut self, transfer: Eotf) -> Self {
+        self.transfer = transfer;
+        self
+    }
+
+    /// The same configuration with ALLM asked for or not.
+    #[must_use]
+    pub fn with_allm(mut self, allm: bool) -> Self {
+        self.allm = allm;
+        self
+    }
+
+    /// The same configuration with the variable refresh rate `vrr`.
+    #[must_use]
+    pub fn with_vrr(mut self, vrr: Vrr) -> Self {
+        self.vrr = vrr;
+        self
+    }
+
+    /// The same configuration stating `pixel_repetition`.
+    #[must_use]
+    pub fn with_pixel_repetition(mut self, pixel_repetition: PixelRepetition) -> Self {
+        self.pixel_repetition = Some(pixel_repetition);
+        self
+    }
+
+    /// The extra copies of each pixel that apply: those stated, else the fewest the mode's VIC
+    /// allows ([`vic_pixel_repetition`][crate::vic_pixel_repetition]), else none.
+    ///
+    /// The VIC is the one [`repeated_form`] finds for the mode. A stated number is given as it
+    /// is, whether or not the VIC allows it.
+    #[must_use]
+    pub fn effective_pixel_repetition(&self) -> PixelRepetition {
+        self.pixel_repetition
+            .unwrap_or_else(|| default_pixel_repetition(&self.mode))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ColorBitDepth, ColorFormat, VideoMode};
+    use crate::cea861::vic_to_mode;
+    use crate::{FrlRate, VrrRange};
 
-    #[test]
-    fn new_roundtrips_all_fields() {
-        let mode = VideoMode::new(3840, 2160, 60u32, false);
-        let cfg = ResolvedDisplayConfig::new(
-            mode.clone(),
-            ColorFormat::Rgb444,
-            ColorBitDepth::Depth10,
-            HdmiForumFrl::Rate10Gbps4Lanes,
-            true,
-            false,
-        );
-        assert_eq!(cfg.mode, mode);
-        assert_eq!(cfg.color_encoding, ColorFormat::Rgb444);
-        assert_eq!(cfg.bit_depth, ColorBitDepth::Depth10);
-        assert_eq!(cfg.frl_rate, HdmiForumFrl::Rate10Gbps4Lanes);
-        assert!(cfg.dsc_required);
-        assert!(!cfg.vrr_applicable);
-    }
-
-    #[test]
-    fn tmds_config_uses_not_supported_frl() {
-        let mode = VideoMode::new(1920, 1080, 60u32, false);
-        let cfg = ResolvedDisplayConfig::new(
+    fn config(mode: VideoMode) -> ResolvedDisplayConfig {
+        ResolvedDisplayConfig::new(
             mode,
             ColorFormat::Rgb444,
             ColorBitDepth::Depth8,
-            HdmiForumFrl::NotSupported,
-            false,
-            true,
+            LinkMode::Tmds,
+            SignalRange::Full,
+        )
+    }
+
+    /// VIC 6, 1440x480i, as a caller holds it unrepeated: 720 wide at half the clock.
+    fn unrepeated_480i() -> VideoMode {
+        let mut mode = vic_to_mode(6).unwrap();
+        mode.width = 720;
+        mode.h_front_porch = 19;
+        mode.h_sync_width = 62;
+        mode.h_blank = Some(138);
+        mode.pixel_clock_khz = Some(13_500);
+        mode.source = None;
+        mode
+    }
+
+    #[test]
+    fn new_keeps_its_arguments_and_sets_the_rest_to_nothing() {
+        let mode = VideoMode::new(3840, 2160, 60u32, false);
+        let link = LinkMode::Frl {
+            rate: FrlRate::Rate10Gbps4Lanes,
+            dsc: None,
+        };
+        let cfg = ResolvedDisplayConfig::new(
+            mode.clone(),
+            ColorFormat::YCbCr444,
+            ColorBitDepth::Depth10,
+            link,
+            SignalRange::Limited,
         );
-        assert_eq!(cfg.frl_rate, HdmiForumFrl::NotSupported);
-        assert!(cfg.vrr_applicable);
-        assert!(!cfg.dsc_required);
+        assert_eq!(cfg.mode, mode);
+        assert_eq!(cfg.color_encoding, ColorFormat::YCbCr444);
+        assert_eq!(cfg.bit_depth, ColorBitDepth::Depth10);
+        assert_eq!(cfg.link, link);
+        assert_eq!(cfg.range, SignalRange::Limited);
+        assert_eq!(cfg.colorimetry, SignalColorimetry::Standard);
+        assert_eq!(cfg.transfer, Eotf::TraditionalGammaSdr);
+        assert!(!cfg.allm);
+        assert_eq!(cfg.vrr, Vrr::No);
+        assert_eq!(cfg.pixel_repetition, None);
+    }
+
+    #[test]
+    fn each_with_method_sets_its_own_field() {
+        let base = config(vic_to_mode(16).unwrap());
+        let vrr = Vrr::Enabled(VrrRange::new(48, 120));
+        let one = PixelRepetition::new(1).unwrap();
+
+        let mut expected = base.clone();
+        expected.colorimetry = SignalColorimetry::Bt2020;
+        assert_eq!(
+            base.clone().with_colorimetry(SignalColorimetry::Bt2020),
+            expected
+        );
+        let mut expected = base.clone();
+        expected.transfer = Eotf::Pq;
+        assert_eq!(base.clone().with_transfer(Eotf::Pq), expected);
+        let mut expected = base.clone();
+        expected.allm = true;
+        assert_eq!(base.clone().with_allm(true), expected);
+        assert_eq!(base.clone().with_allm(true).with_allm(false), base);
+        let mut expected = base.clone();
+        expected.vrr = vrr;
+        assert_eq!(base.clone().with_vrr(vrr), expected);
+        let mut expected = base.clone();
+        expected.pixel_repetition = Some(one);
+        assert_eq!(base.clone().with_pixel_repetition(one), expected);
+    }
+
+    #[test]
+    fn new_stores_a_pixel_repeated_mode_with_its_pixels_repeated() {
+        let cfg = config(unrepeated_480i());
+        assert_eq!(cfg.mode.width, 1440);
+        assert_eq!(cfg.mode.h_blank, Some(276));
+        assert_eq!(cfg.mode.pixel_clock_khz, Some(27_000));
+    }
+
+    #[test]
+    fn the_effective_repetition_is_the_vics_where_none_is_stated() {
+        let effective = |mode| config(mode).effective_pixel_repetition().get();
+        // VIC 6 is always sent twice; VIC 10 may be, and need not; VIC 16 never is.
+        assert_eq!(effective(vic_to_mode(6).unwrap()), 1);
+        assert_eq!(effective(vic_to_mode(10).unwrap()), 0);
+        assert_eq!(effective(vic_to_mode(16).unwrap()), 0);
+        // No VIC.
+        assert_eq!(effective(VideoMode::new(1234, 567, 60u32, false)), 0);
+    }
+
+    #[test]
+    fn a_mode_assigned_unrepeated_has_the_same_effective_repetition() {
+        let mut cfg = config(vic_to_mode(16).unwrap());
+        cfg.mode = unrepeated_480i();
+        assert_eq!(cfg.effective_pixel_repetition().get(), 1);
+    }
+
+    #[test]
+    fn a_stated_repetition_is_the_effective_one() {
+        let three = PixelRepetition::new(3).unwrap();
+        for vic in [6, 16] {
+            let cfg = config(vic_to_mode(vic).unwrap()).with_pixel_repetition(three);
+            assert_eq!(cfg.effective_pixel_repetition(), three, "VIC {vic}");
+        }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn a_configuration_loads_as_it_was_stored() {
+        let cfg = config(vic_to_mode(16).unwrap())
+            .with_transfer(Eotf::Hlg)
+            .with_vrr(Vrr::Permitted(VrrRange::new(48, 60)));
+        let json = serde_json::to_string(&cfg).unwrap();
+        let loaded: ResolvedDisplayConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded, cfg);
     }
 }

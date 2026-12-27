@@ -33,8 +33,10 @@ grouped unless the caller asks.
   modes, and the decoded CTA-861 and DisplayID blocks. A parser fills it; it is the input
   of negotiation.
 - **[`ResolvedDisplayConfig`]** — one configuration chosen to drive the sink: the video
-  mode, color encoding and bit depth, the FRL rate (or TMDS), and whether DSC and VRR
-  apply. A negotiation engine produces it; drivers and InfoFrame encoders consume it.
+  mode, color encoding and bit depth, the link (TMDS, or FRL with its rate and DSC), the
+  range, colorimetry, transfer function and pixel repetition, and whether ALLM and a variable
+  refresh rate are on. A negotiation engine produces it, or a caller builds it; drivers and
+  InfoFrame encoders consume it.
 
 Each model lives here rather than in the crate that produces it, so a consumer does not
 depend on the producer: negotiation does not depend on the parser, and a driver does not

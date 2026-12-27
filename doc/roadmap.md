@@ -37,6 +37,6 @@ What comes next for display-types. What has shipped is in [CHANGELOG.md](../CHAN
   accessors that exist in every build; `alloc` only adds methods.
 - **Group `DisplayCapabilities`** into modes, color, HDR, VRR and physical parts, instead
   of one flat struct.
-- **Link-agnostic types for DisplayPort.** `ResolvedDisplayConfig::frl_rate` is an HDMI
-  type; DisplayPort support (after HDMI is complete) needs a link description that covers
+- **Link-agnostic types for DisplayPort.** `ResolvedDisplayConfig::link` names HDMI's links
+  alone; DisplayPort support (after HDMI is complete) needs a link description that covers
   both.
