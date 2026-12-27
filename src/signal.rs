@@ -323,6 +323,9 @@ pub enum Vic35Repetitions {
 /// | 35–38 | 0, 1, 3; with [`Vic35Repetitions::OneTwoOrThree`], 0, 1, 2 |
 /// | any other number, 0 (no VIC) included | 0 |
 ///
+/// The copies are counted in the VIC's width and pixel clock, not added to them: VIC 6 is 1440
+/// wide at 27 000 kHz with a repetition of 1.
+///
 /// Sources: v4l-utils `d2e89246cefc` `utils/edid-decode/parse-if.cpp:527`–`:554`, which lists
 /// the repetitions above 0 that a VIC allows, and open-gpu-kernel-modules `a4b95f6a2db0`
 /// `src/common/modeset/timing/nvt_edidext_861.c:57`–`:115`, which has a mask for each VIC.
