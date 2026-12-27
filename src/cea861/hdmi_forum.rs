@@ -158,6 +158,9 @@ pub struct HdmiForumDsc {
     pub qms_tfr_min: bool,
     /// Supports DSC at any valid 1/16th-bit bits-per-pixel value (`DSC_All_BPC`).
     pub all_bpc: bool,
+    /// Supports 16 bpc DSC compressed video transport.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub bpc16: bool,
     /// Supports 12 bpc DSC compressed video transport.
     pub bpc12: bool,
     /// Supports 10 bpc DSC compressed video transport.
@@ -179,6 +182,7 @@ impl HdmiForumDsc {
         qms_tfr_max: bool,
         qms_tfr_min: bool,
         all_bpc: bool,
+        bpc16: bool,
         bpc12: bool,
         bpc10: bool,
         max_frl_rate: HdmiForumFrl,
@@ -191,6 +195,7 @@ impl HdmiForumDsc {
             qms_tfr_max,
             qms_tfr_min,
             all_bpc,
+            bpc16,
             bpc12,
             bpc10,
             max_frl_rate,
@@ -553,6 +558,7 @@ mod tests {
             f(4),
             f(5),
             f(6),
+            f(7),
             HdmiForumFrl::Rate6Gbps4Lanes,
             HdmiDscMaxSlices::Slices4,
             4096,
@@ -561,7 +567,7 @@ mod tests {
 
     #[test]
     fn dsc_new_keeps_each_flag_in_its_field() {
-        for index in 0..7 {
+        for index in 0..8 {
             let d = dsc_with_flag(index);
             let flags = [
                 d.dsc_1p2,
@@ -569,6 +575,7 @@ mod tests {
                 d.qms_tfr_max,
                 d.qms_tfr_min,
                 d.all_bpc,
+                d.bpc16,
                 d.bpc12,
                 d.bpc10,
             ];

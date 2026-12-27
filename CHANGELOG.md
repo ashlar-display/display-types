@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   block (`encoding` is `Some`), up to its depth and at most 12; without one, 8, 10 and 12.
 - `color_capabilities_from_edid` takes the depths of YCbCr 4:2:0 deep color (`dc_420`) in place
   of the HDMI Forum block, so that a caller with two Forum blocks can combine them.
+- `HdmiForumDsc` gains `bpc16`, DSC at 16 bits per component, and `HdmiForumDsc::new` takes it
+  as a new sixth argument, before `bpc12`. Serialized data without the field reads it as false.
 
 ### Added
 
