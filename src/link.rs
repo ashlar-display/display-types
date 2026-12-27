@@ -154,6 +154,10 @@ impl From<LinkMode> for HdmiForumFrl {
 /// The TMDS character rate, in kHz and rounded up, of video in `encoding` at `depth`.
 ///
 /// `pixel_clock_khz` is the clock as the link runs it, with any pixel repetition already in it.
+/// For 480i that is 27 000, where Linux lists a mode 720 pixels wide at 13 500 kHz with a
+/// double-clock flag (torvalds/linux `4dce97c6c265` `drivers/gpu/drm/drm_edid.c:842`–`:847`)
+/// and its helper doubles the clock itself (`drivers/gpu/drm/display/drm_hdmi_helper.c:264`–
+/// `:265`). This function takes no such flag.
 ///
 /// The rate is the pixel clock times the depth over 8 bits (×5/4 at 10 bits, ×3/2 at 12, ×2 at
 /// 16), halved for YCbCr 4:2:0. YCbCr 4:2:2 runs at the pixel clock at 8, 10 and 12 bits alike
