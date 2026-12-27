@@ -277,9 +277,10 @@ impl ColorCapabilities {
 ///   (`Cea861Capabilities::flags`): YCbCr 4:4:4 and
 ///   4:2:2.
 /// - `base_depth` — EDID base block byte `0x14` bits 6–4: native input bit depth.
-///   Gives the RGB depth when `hdmi_vsdb` is absent (non-HDMI or very old HDMI display), and
-///   bounds 4:2:2 on EDID 1.4.
-/// - `hdmi_vsdb` — HDMI 1.x VSDB flags: deep color depths for RGB and YCbCr 4:4:4.
+///   Gives the RGB depth when `hdmi_vsdb` is absent (a sink that is not HDMI), and bounds
+///   4:2:2 on EDID 1.4.
+/// - `hdmi_vsdb` — HDMI 1.x VSDB flags: deep color depths for RGB and YCbCr 4:4:4, and without
+///   EDID 1.4 how deep 4:2:2 goes.
 /// - `dc_420` — the deep color depths for YCbCr 4:2:0, from the HDMI Forum block or blocks
 ///   that count ([`HdmiForumSinkCap::dc_420`][crate::cea861::HdmiForumSinkCap::dc_420]).
 ///
@@ -293,11 +294,11 @@ impl ColorCapabilities {
 /// this leaves [`Cea861Flags::YCBCR_422`][crate::cea861::Cea861Flags::YCBCR_422] out for
 /// such a sink.
 ///
-/// Pass the flags of an extension of revision 2 or later. From an older one Amlogic's driver
-/// reads neither (`CoreELEC/common_drivers` `44c281f03228`
-/// `drivers/media/vout/hdmitx_common/hdmitx_edid_parse.c:1896`), and NVIDIA's, without an EDID
-/// 1.4 base block, no 4:2:2 (`nvkms-dpy.c:3640`–`:3641`). Dissent: Linux reads them at any
-/// revision (`drm_edid.c:6643`–`:6646`).
+/// Pass the flags of an extension of revision 2 or later. From an older one neither Amlogic's
+/// driver (`CoreELEC/common_drivers` `44c281f03228`
+/// `drivers/media/vout/hdmitx_common/hdmitx_edid_parse.c:1896`) nor NVIDIA's
+/// (`src/common/modeset/timing/nvt_edidext_861.c:1675`–`:1682`) reads either. Dissent: Linux
+/// reads them at any revision (`drm_edid.c:6643`–`:6646`).
 ///
 /// # RGB and YCbCr 4:4:4 depths
 ///
@@ -305,14 +306,15 @@ impl ColorCapabilities {
 /// `nvkms-dpy.c:3782`–`:3805` and HiSilicon's (`device_soc_hisilicon` `1ee91262fff0`
 /// `hi3516dv300/sdk_linux/drv/mpp/component/hdmi/src/mkp/drv_hdmi_intf.c:314`–`:323`).
 /// Dissent: Linux bounds them by the base block's depth there as well (`drm_edid.c:6991`–
-/// `:7012`, `drivers/gpu/drm/drm_atomic.c:581`–`:583`). A caller that wants this keeps the
-/// depths no deeper than `base_depth`.
+/// `:7012`, `drivers/gpu/drm/drm_atomic.c:581`–`:583`). A caller that wants this keeps, on such
+/// a sink, 8 and the depths no deeper than `base_depth`.
 ///
 /// 4:4:4 goes beyond 8 bits only where the VSDB sets `DC_Y444`, and then as deep as RGB:
 /// torvalds/linux `drm_edid.c:6448`–`:6450` and HiSilicon's `drv_hdmi_intf.c:321`–`:322`.
 /// Dissent: NVIDIA's driver takes the deep color flags for 4:4:4 without it
 /// (`nvkms-dpy.c:3795`–`:3805`). A caller that wants this sets
-/// [`ColorCapabilities::ycbcr444`] to `rgb444`'s depths.
+/// [`ColorCapabilities::ycbcr444`], where there is a VSDB and it is not empty, to `rgb444`'s
+/// depths.
 ///
 /// # YCbCr 4:2:2 depths
 ///
@@ -329,13 +331,13 @@ impl ColorCapabilities {
 ///   `drivers/drm/meson_hdmi.c:392`–`:399`).
 ///
 /// Dissent: drivers that take a deeper 4:2:2 than the sink declares. Amlogic's accepts any depth
-/// it is asked for (`drivers/media/vout/hdmitx_common/hdmitx_check_valid.c:423`–`:425`), and so
-/// does HiSilicon's (`device_soc_hisilicon` `1ee91262fff0`
-/// `hi3516dv300/sdk_linux/drv/mpp/component/hdmi/src/mkp/drv_hdmi_intf.c:329`–`:331`).
-/// NVIDIA's, without an EDID 1.4 base block, goes to its own limit, 10 unless raised to 12
+/// it is asked for (`drivers/media/vout/hdmitx_common/hdmitx_check_valid.c:423`–`:425`).
+/// HiSilicon's turns a 10 or 12 bit setting off for 4:2:2, and its comment says 4:2:2 goes out
+/// at 12 bits whatever the sink declares (`drv_hdmi_intf.c:592`–`:619`). NVIDIA's, without an
+/// EDID 1.4 base block, goes to its own limit, 10 unless raised to 12
 /// (`nvkms-dpy.c:3640`–`:3650`, open-gpu-kernel-modules
 /// `kernel-open/nvidia-modeset/nvidia-modeset-linux.c:95`). A caller that wants this sets
-/// [`ColorCapabilities::ycbcr422`] to the depths it allows.
+/// [`ColorCapabilities::ycbcr422`], where it is not empty, to the depths it allows.
 ///
 /// # Sinks that are not HDMI
 ///
