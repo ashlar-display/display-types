@@ -209,6 +209,12 @@ impl ColorBitDepths {
         Self(self.0 | Self::flag(depth).0)
     }
 
+    /// Returns a set with the depths of both.
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
     /// Returns `true` if `depth` is in this set.
     pub const fn supports(self, depth: ColorBitDepth) -> bool {
         self.0 & Self::flag(depth).0 != 0
@@ -274,7 +280,8 @@ impl ColorCapabilities {
 ///   Gives the RGB depth when `hdmi_vsdb` is absent (non-HDMI or very old HDMI display), and
 ///   bounds 4:2:2 on EDID 1.4.
 /// - `hdmi_vsdb` — HDMI 1.x VSDB flags: deep color depths for RGB and YCbCr 4:4:4.
-/// - `hdmi_forum` — HF-SCDB: deep color depths for YCbCr 4:2:0.
+/// - `dc_420` — the deep color depths for YCbCr 4:2:0, from the HDMI Forum block or blocks
+///   that count ([`HdmiForumSinkCap::dc_420`][crate::cea861::HdmiForumSinkCap::dc_420]).
 ///
 /// # YCbCr 4:4:4 and 4:2:2
 ///
@@ -303,21 +310,22 @@ impl ColorCapabilities {
 ///   (`drm_edid.c:6412`–`:6446`). A caller that wants this keeps the depths no deeper than
 ///   the deepest in [`ColorCapabilities::rgb444`].
 ///
-/// # YCbCr 4:2:0 at 8 bpc
+/// # YCbCr 4:2:0
 ///
-/// Plain 8 bpc YCbCr 4:2:0 support (without deep color) is declared in the CEA/CTA
-/// YCbCr 4:2:0 Video Data Block, which is not captured by these fields.
-/// This function infers 8 bpc YCbCr 4:2:0 support only when at least one deep color
-/// flag is set in `hdmi_forum`, since deep color implies baseline support.
-/// If a display supports 8 bpc YCbCr 4:2:0 but no deep color, supplement the returned
-/// value by adding [`ColorBitDepths::BPC_8`] to [`ColorCapabilities::ycbcr420`] after
-/// calling this function.
+/// [`ColorCapabilities::ycbcr420`] gives the depths at which the sink takes 4:2:0, not the modes
+/// it takes it for. Those are said per mode: the CTA-861 YCbCr 4:2:0 Video Data Block and
+/// Capability Map Data Block list them, and so does a declaration's
+/// [`VideoMode::y420`][crate::VideoMode::y420].
+///
+/// The depths are `dc_420`'s, with 8 added where it holds any. A sink that lists a mode takes
+/// 4:2:0 at 8 bits with no deep color too, so a caller adds [`ColorBitDepths::BPC_8`] to
+/// [`ColorCapabilities::ycbcr420`] when a list names one.
 pub fn color_capabilities_from_edid(
     encoding: Option<DigitalColorEncoding>,
     base_depth: Option<ColorBitDepth>,
     cta_flags: Option<crate::cea861::Cea861Flags>,
     hdmi_vsdb: Option<&crate::cea861::HdmiVsdb>,
-    hdmi_forum: Option<&crate::cea861::HdmiForumSinkCap>,
+    dc_420: ColorBitDepths,
 ) -> ColorCapabilities {
     use crate::cea861::{Cea861Flags, HdmiVsdbFlags};
 
@@ -379,26 +387,11 @@ pub fn color_capabilities_from_edid(
         }
     };
 
-    // YCbCr 4:2:0: deep color depths from HF-SCDB; 8 bpc implied by any deep color flag.
-    let ycbcr420 = if let Some(forum) = hdmi_forum {
-        let any_dc = forum.dc_30bit_420 || forum.dc_36bit_420 || forum.dc_48bit_420;
-        let mut d = if any_dc {
-            ColorBitDepths::BPC_8
-        } else {
-            ColorBitDepths::NONE
-        };
-        if forum.dc_30bit_420 {
-            d = d.with(ColorBitDepth::Depth10);
-        }
-        if forum.dc_36bit_420 {
-            d = d.with(ColorBitDepth::Depth12);
-        }
-        if forum.dc_48bit_420 {
-            d = d.with(ColorBitDepth::Depth16);
-        }
-        d
-    } else {
+    // YCbCr 4:2:0: the deep color depths, and 8 bpc where there is any.
+    let ycbcr420 = if dc_420.is_empty() {
         ColorBitDepths::NONE
+    } else {
+        dc_420.with(ColorBitDepth::Depth8)
     };
 
     ColorCapabilities {
@@ -486,7 +479,8 @@ mod tests {
         vsdb: Option<&HdmiVsdb>,
         forum: Option<&HdmiForumSinkCap>,
     ) -> ColorCapabilities {
-        color_capabilities_from_edid(encoding, base_depth, None, vsdb, forum)
+        let dc_420 = forum.map_or(ColorBitDepths::NONE, HdmiForumSinkCap::dc_420);
+        color_capabilities_from_edid(encoding, base_depth, None, vsdb, dc_420)
     }
 
     fn cta_caps(
@@ -494,7 +488,7 @@ mod tests {
         flags: Cea861Flags,
         vsdb: Option<&HdmiVsdb>,
     ) -> ColorCapabilities {
-        color_capabilities_from_edid(encoding, None, Some(flags), vsdb, None)
+        color_capabilities_from_edid(encoding, None, Some(flags), vsdb, ColorBitDepths::NONE)
     }
 
     #[test]
@@ -697,12 +691,24 @@ mod tests {
         let v = vsdb(HdmiVsdbFlags::empty());
         // Whatever the VSDB and the base block's depth say.
         for (base_depth, vsdb) in [(None, None), (Some(Depth8), Some(&v))] {
-            let c = color_capabilities_from_edid(None, base_depth, Some(flags), vsdb, None);
+            let dc_420 = ColorBitDepths::NONE;
+            let c = color_capabilities_from_edid(None, base_depth, Some(flags), vsdb, dc_420);
             assert_eq!(c.ycbcr422, depths(&[Depth8, Depth10, Depth12]));
         }
     }
 
     // --- YCbCr 4:2:0 ---
+
+    #[test]
+    fn the_420_depths_of_two_blocks_combine() {
+        use ColorBitDepth::{Depth8, Depth10, Depth12};
+        let first = hf_forum(true, false, false);
+        let second = hf_forum(false, true, false);
+        let dc_420 = first.dc_420().union(second.dc_420());
+        assert_eq!(dc_420, depths(&[Depth10, Depth12]));
+        let c = color_capabilities_from_edid(None, None, None, None, dc_420);
+        assert_eq!(c.ycbcr420, depths(&[Depth8, Depth10, Depth12]));
+    }
 
     #[test]
     fn ycbcr420_no_hf_scdb_gives_none() {

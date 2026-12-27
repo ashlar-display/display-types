@@ -1,3 +1,5 @@
+use crate::color::{ColorBitDepth, ColorBitDepths};
+
 /// Maximum Fixed Rate Link (FRL) bandwidth supported by a HDMI 2.1 sink.
 ///
 /// Variants are assigned the `Max_FRL_Rate` nibble values the SCDS carries (0–6), directly,
@@ -278,6 +280,24 @@ pub struct HdmiForumSinkCap {
 }
 
 impl HdmiForumSinkCap {
+    /// The depths above 8 bits at which this block's deep color flags say the sink takes YCbCr
+    /// 4:2:0. Where two blocks count ([`ForumBlocks::select`]), take the
+    /// [`union`][ColorBitDepths::union] of both.
+    #[must_use]
+    pub const fn dc_420(&self) -> ColorBitDepths {
+        let mut depths = ColorBitDepths::NONE;
+        if self.dc_30bit_420 {
+            depths = depths.with(ColorBitDepth::Depth10);
+        }
+        if self.dc_36bit_420 {
+            depths = depths.with(ColorBitDepth::Depth12);
+        }
+        if self.dc_48bit_420 {
+            depths = depths.with(ColorBitDepth::Depth16);
+        }
+        depths
+    }
+
     /// Constructs an `HdmiForumSinkCap`.
     #[allow(clippy::too_many_arguments)]
     pub fn new(

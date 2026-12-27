@@ -15,9 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was given neither.
 - `color_capabilities_from_edid` gives YCbCr 4:2:2 at more than 8 bits: with an EDID 1.4 base
   block (`encoding` is `Some`), up to its depth and at most 12; without one, 8, 10 and 12.
+- `color_capabilities_from_edid` takes the depths of YCbCr 4:2:0 deep color (`dc_420`) in place
+  of the HDMI Forum block, so that a caller with two Forum blocks can combine them.
 
 ### Added
 
+- `HdmiForumSinkCap::dc_420`, the depths of a block's YCbCr 4:2:0 deep color flags, and
+  `ColorBitDepths::union`.
 - The `signal` module, for what a source sends beside the mode and the encoding, so that a
   crate that chooses these values and one that writes them can share the types:
   `SignalRange` (full or limited), `SignalColorimetry` (with `fits`: whether a colorimetry
