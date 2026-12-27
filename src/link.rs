@@ -168,9 +168,9 @@ impl From<LinkMode> for HdmiForumFrl {
 /// (`drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c:846`–`:871`, called at
 /// `:985`–`:986`).
 ///
-/// Those three truncate or
-/// round to the nearest; this rounds up, so that a rate just above a limit, such as
-/// 340 000.5 kHz, is not taken as within it.
+/// Rounding up to the next kHz is chosen; none of the drivers above does it. Linux's helper and
+/// Xilinx's work in Hz, and amdgpu and Amlogic's truncate. Against a limit in whole kHz,
+/// rounding up gives the verdict the exact rate would: 340 000.5 kHz is above 340 000.
 ///
 /// `None`:
 ///
