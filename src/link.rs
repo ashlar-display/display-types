@@ -183,12 +183,13 @@ impl From<LinkMode> for HdmiForumFrl {
 ///   12 and 16 (`drivers/media/vout/hdmitx_common/hdmitx_format_para.c:12`–`:17`;
 ///   `xv_hdmitx.c:722`–`:725`);
 /// - for YCbCr 4:2:2 at 16 bits. Linux's helper refuses it (`drm_hdmi_helper.c:243`–`:244`),
-///   and amdgpu sends no HDMI format above 12 bits
+///   and neither amdgpu nor NVIDIA's driver sends an HDMI format above 12 bits
 ///   (`drivers/gpu/drm/amd/display/dc/dio/dcn10/dcn10_link_encoder.c:632`–`:633`,
-///   `dc/resource/dcn10/dcn10_resource.c:753`). Dissent: Amlogic's takes it
-///   (`drivers/drm/meson_hdmi.c:1899`–`:1903`, `:1932`–`:1936`), as does Xilinx's, which stores
-///   12 (`xv_hdmitx.c:739`–`:741`); both give the pixel clock, which asking at 12 bits gives
-///   here;
+///   `dc/resource/dcn10/dcn10_resource.c:753`; open-gpu-kernel-modules `a4b95f6a2db0`
+///   `src/nvidia-modeset/src/nvkms-dpy.c:3603`–`:3617`, `:3633`–`:3652`, `:3782`–`:3805`).
+///   Dissent: Amlogic's takes it (`drivers/drm/meson_hdmi.c:1899`–`:1903`, `:1932`–`:1936`), as
+///   does Xilinx's, which stores 12 (`xv_hdmitx.c:739`–`:741`); both give the pixel clock,
+///   which asking at 12 bits gives here;
 /// - for a rate above `u32::MAX` kHz.
 #[must_use]
 pub const fn tmds_character_rate_khz(
