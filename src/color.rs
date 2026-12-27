@@ -295,21 +295,26 @@ impl ColorCapabilities {
 ///
 /// # YCbCr 4:2:2 depths
 ///
-/// At most 12 (`drivers/gpu/drm/display/drm_hdmi_state_helper.c:511`–`:514`), and by the
-/// base block's version:
+/// At most 12 (`drivers/gpu/drm/display/drm_hdmi_state_helper.c:511`–`:514`), and no deeper
+/// than a bound that the base block's version decides:
 ///
-/// - **EDID 1.4** (`encoding` is `Some`): up to `base_depth`, 8 where that is `None`; the
-///   VSDB's deep color flags do not count. torvalds/linux `drm_edid.c:6991`–`:7012` and
+/// - **EDID 1.4** (`encoding` is `Some`): `base_depth`, 8 where that is `None`; the VSDB's deep
+///   color flags do not count. torvalds/linux `drm_edid.c:6991`–`:7012` and
 ///   `drivers/gpu/drm/drm_atomic.c:581`–`:583`; NVIDIA's `nvkms-dpy.c:3603`–`:3617` and
-///   `:3633`–`:3636`. Dissent: Amlogic's driver accepts any depth it is asked for
-///   (`CoreELEC/common_drivers` `44c281f03228`
-///   `drivers/media/vout/hdmitx_common/hdmitx_check_valid.c:423`–`:425`). A caller that wants
-///   this sets [`ColorCapabilities::ycbcr422`] to those depths.
-/// - **Otherwise**: 8, 10 and 12, whatever the sink declares. NVIDIA's driver bounds it by
-///   its own limit alone (`nvkms-dpy.c:3640`–`:3650`), and Amlogic's as above. Dissent:
-///   Linux takes the depths of the VSDB's deep color flags, 8 without any
-///   (`drm_edid.c:6412`–`:6446`). A caller that wants this keeps the depths no deeper than
-///   the deepest in [`ColorCapabilities::rgb444`].
+///   `:3633`–`:3636`.
+/// - **Otherwise**: the deepest in [`ColorCapabilities::rgb444`], so the VSDB's deep color flags
+///   where there is a VSDB: torvalds/linux `drm_edid.c:6412`–`:6446`, and what Amlogic's driver
+///   picks from them unasked, 10 at most (`CoreELEC/common_drivers` `44c281f03228`
+///   `drivers/drm/meson_hdmi.c:392`–`:399`).
+///
+/// Dissent: drivers that take a deeper 4:2:2 than the sink declares. Amlogic's accepts any depth
+/// it is asked for (`drivers/media/vout/hdmitx_common/hdmitx_check_valid.c:423`–`:425`), and so
+/// does HiSilicon's (`device_soc_hisilicon` `1ee91262fff0`
+/// `hi3516dv300/sdk_linux/drv/mpp/component/hdmi/src/mkp/drv_hdmi_intf.c:329`–`:331`).
+/// NVIDIA's, without an EDID 1.4 base block, goes to its own limit, 10 unless raised to 12
+/// (`nvkms-dpy.c:3640`–`:3650`, open-gpu-kernel-modules
+/// `kernel-open/nvidia-modeset/nvidia-modeset-linux.c:95`). A caller that wants this sets
+/// [`ColorCapabilities::ycbcr422`] to the depths it allows.
 ///
 /// # YCbCr 4:2:0
 ///
@@ -371,21 +376,16 @@ pub fn color_capabilities_from_edid(
         ColorBitDepths::NONE
     };
 
-    // YCbCr 4:2:2: an EDID 1.4 base block, the one with an `encoding`, bounds it by its depth.
-    let up_to_10 = ColorBitDepths::BPC_8.with(ColorBitDepth::Depth10);
-    let up_to_12 = up_to_10.with(ColorBitDepth::Depth12);
-    let ycbcr422 = if !ycbcr422_declared {
-        ColorBitDepths::NONE
-    } else if encoding.is_none() {
-        up_to_12
+    // YCbCr 4:2:2: no deeper than the base block's depth where it has an `encoding`, being
+    // EDID 1.4, and than RGB goes where it does not.
+    let ycbcr422 = if ycbcr422_declared {
+        let bound = match encoding {
+            Some(_) => base_depth.map_or(ColorBitDepths::BPC_8, |d| ColorBitDepths::BPC_8.with(d)),
+            None => rgb444,
+        };
+        ycbcr422_depths_within(bound)
     } else {
-        match base_depth {
-            Some(ColorBitDepth::Depth10) => up_to_10,
-            Some(ColorBitDepth::Depth12 | ColorBitDepth::Depth14 | ColorBitDepth::Depth16) => {
-                up_to_12
-            }
-            Some(ColorBitDepth::Depth6 | ColorBitDepth::Depth8) | None => ColorBitDepths::BPC_8,
-        }
+        ColorBitDepths::NONE
     };
 
     // YCbCr 4:2:0: the deep color depths, and 8 bpc where there is any.
@@ -401,6 +401,20 @@ pub fn color_capabilities_from_edid(
         ycbcr422,
         ycbcr420,
     }
+}
+
+/// The 4:2:2 depths under a `bound`: 8, and 10 and 12 where the bound goes at least that deep.
+fn ycbcr422_depths_within(bound: ColorBitDepths) -> ColorBitDepths {
+    use ColorBitDepth::{Depth10, Depth12, Depth14, Depth16};
+    let reaches = |any: &[ColorBitDepth]| any.iter().any(|&depth| bound.supports(depth));
+    let mut depths = ColorBitDepths::BPC_8;
+    if reaches(&[Depth10, Depth12, Depth14, Depth16]) {
+        depths = depths.with(Depth10);
+    }
+    if reaches(&[Depth12, Depth14, Depth16]) {
+        depths = depths.with(Depth12);
+    }
+    depths
 }
 
 /// DCM polynomial coefficients for a single primary colour, decoded from a `0xF9` descriptor.
@@ -496,14 +510,7 @@ mod tests {
     fn cta_flags_alone_declare_ycbcr444_and_422() {
         let c = cta_caps(None, Cea861Flags::from_bits_retain(0x30), None);
         assert_eq!(c.ycbcr444, ColorBitDepths::BPC_8);
-        assert_eq!(
-            c.ycbcr422,
-            depths(&[
-                ColorBitDepth::Depth8,
-                ColorBitDepth::Depth10,
-                ColorBitDepth::Depth12
-            ])
-        );
+        assert_eq!(c.ycbcr422, ColorBitDepths::BPC_8);
     }
 
     #[test]
@@ -513,14 +520,7 @@ mod tests {
         assert_eq!(c.ycbcr422, ColorBitDepths::NONE);
         let c = cta_caps(None, Cea861Flags::from_bits_retain(0x10), None);
         assert_eq!(c.ycbcr444, ColorBitDepths::NONE);
-        assert_eq!(
-            c.ycbcr422,
-            depths(&[
-                ColorBitDepth::Depth8,
-                ColorBitDepth::Depth10,
-                ColorBitDepth::Depth12
-            ])
-        );
+        assert_eq!(c.ycbcr422, ColorBitDepths::BPC_8);
     }
 
     #[test]
@@ -686,19 +686,24 @@ mod tests {
     }
 
     #[test]
-    fn ycbcr422_without_an_edid_1_4_base_block_goes_to_12() {
+    fn ycbcr422_without_an_edid_1_4_base_block_goes_as_deep_as_rgb() {
         use ColorBitDepth::{Depth8, Depth10, Depth12};
         let flags = Cea861Flags::from_bits_retain(0x10);
-        let v = vsdb(HdmiVsdbFlags::empty());
-        // Whatever the VSDB and the base block's depth say.
-        for (base_depth, vsdb) in [(None, None), (Some(Depth8), Some(&v))] {
-            let dc_420 = ColorBitDepths::NONE;
-            let c = color_capabilities_from_edid(None, base_depth, Some(flags), vsdb, dc_420);
-            assert_eq!(c.ycbcr422, depths(&[Depth8, Depth10, Depth12]));
+        for (dc, expected) in [
+            (HdmiVsdbFlags::empty(), depths(&[Depth8])),
+            (HdmiVsdbFlags::DC_30BIT, depths(&[Depth8, Depth10])),
+            (HdmiVsdbFlags::DC_36BIT, depths(&[Depth8, Depth10, Depth12])),
+            (HdmiVsdbFlags::DC_48BIT, depths(&[Depth8, Depth10, Depth12])),
+        ] {
+            let v = vsdb(dc);
+            let c = cta_caps(None, flags, Some(&v));
+            assert_eq!(c.ycbcr422, expected, "{dc:?}");
         }
+        // Without a VSDB, RGB takes the base block's depth, and 4:2:2 follows.
+        let none = ColorBitDepths::NONE;
+        let c = color_capabilities_from_edid(None, Some(Depth10), Some(flags), None, none);
+        assert_eq!(c.ycbcr422, depths(&[Depth8, Depth10]));
     }
-
-    // --- YCbCr 4:2:0 ---
 
     #[test]
     fn the_420_depths_of_two_blocks_combine() {
