@@ -178,14 +178,12 @@ impl From<LinkMode> for HdmiForumFrl {
 ///
 /// `None`:
 ///
-/// - for 6 and 14 bits, which TMDS does not carry. amdgpu takes 8, 10, 12 and 16 as the only
-///   depths valid for HDMI when it checks a sink's limit (`amdgpu_dm_connector.c:852`–`:866`)
-///   and refuses an HDMI output below 8
-///   (`drivers/gpu/drm/amd/display/dc/dio/dcn10/dcn10_link_encoder.c:635`–`:636`), and
-///   Amlogic's depths are those four
-///   (`include/linux/amlogic/media/vout/hdmitx_common/hdmitx_mode.h:318`–`:323`). Dissent:
-///   amdgpu's PHY clock has a factor for 14 bits and takes 6 as 8
-///   (`dc_resource.c:4073`–`:4085`), and Xilinx's driver takes both as 8 (`xv_hdmitx.c:425`–`:428`);
+/// - for 6 and 14 bits, which TMDS does not carry. Amlogic's depths are 8, 10, 12 and 16
+///   (`include/linux/amlogic/media/vout/hdmitx_common/hdmitx_mode.h:318`–`:323`), Xilinx's
+///   stream setup takes those four (`xv_hdmitx.c:722`–`:725`), and amdgpu refuses an HDMI
+///   output below 8 bits or above its encoder's 12
+///   (`drivers/gpu/drm/amd/display/dc/dio/dcn10/dcn10_link_encoder.c:632`–`:636`,
+///   `dc/dce/dce_link_encoder.c:820`–`:824`, `dc/resource/dcn10/dcn10_resource.c:753`);
 /// - for YCbCr 4:2:2 at 16 bits. NVIDIA's driver sends it at 12 bits at most
 ///   (open-gpu-kernel-modules `a4b95f6a2db0` `src/nvidia-modeset/src/nvkms-dpy.c:3603`–`:3617`,
 ///   `:3633`–`:3652`), and Linux's helper refuses it (`drm_hdmi_helper.c:243`–`:244`). amdgpu,
