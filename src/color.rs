@@ -708,6 +708,8 @@ mod tests {
         assert_eq!(dc_420, depths(&[Depth10, Depth12]));
         let c = color_capabilities_from_edid(None, None, None, None, dc_420);
         assert_eq!(c.ycbcr420, depths(&[Depth8, Depth10, Depth12]));
+        // A depth both sets have stays.
+        assert_eq!(dc_420.union(second.dc_420()), dc_420);
     }
 
     #[test]
