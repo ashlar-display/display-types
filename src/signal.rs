@@ -3,12 +3,13 @@
 //! them to.
 //!
 //! These are the values themselves. How each is written into an InfoFrame is the InfoFrame
-//! crate's, and which one to use is the negotiation engine's or the caller's.
+//! crate's, and which one to use is the negotiation engine's or the caller's, who start from
+//! [`format_default_range`] for the range.
 
 use core::fmt;
 
-use crate::ColorFormat;
-use crate::cea861::AudioFormat;
+use crate::cea861::{AudioFormat, mode_to_vic};
+use crate::{ColorFormat, VideoMode};
 
 /// The quantization range of the pixels on the link.
 ///
@@ -25,6 +26,60 @@ pub enum SignalRange {
     Full,
     /// Limited range: at 8 bits, 16 to 235 for RGB and luma, 16 to 240 for chroma.
     Limited,
+}
+
+/// The default quantization range of `mode` in `encoding` on a DVI or HDMI link: what to send
+/// when nobody chose a range.
+///
+/// - YCbCr is limited.
+/// - RGB to an HDMI sink is limited for a CE mode, one whose VIC is above 1, and full for any
+///   other. The VIC is the one [`mode_to_vic`] finds; a mode it finds none for, one without its
+///   full timing included, is not a CE mode here.
+/// - RGB to a DVI sink is full.
+///
+/// An InfoFrame that leaves its RGB range at "default" means the range this gives for an HDMI
+/// sink.
+///
+/// The CE rule: torvalds/linux `4dce97c6c265` `drivers/gpu/drm/drm_edid.c:6062`–`:6069`, which
+/// `:7655`–`:7659` uses to say "default"; `OE4T/linux-tegra-4.9` `ea4853708c52`
+/// `nvidia/drivers/video/tegra/dc/edid.c:924`–`:934`; `LineageOS/android_kernel_qcom_msm8998`
+/// `d152ec623891` `drivers/video/fbdev/msm/mdss_hdmi_util.c:589`–`:599`. Dissent: NVIDIA's
+/// driver sends full range for every RGB mode unless asked (open-gpu-kernel-modules
+/// `a4b95f6a2db0` `src/nvidia-modeset/src/nvkms-dpy.c:2706`–`:2707`,
+/// `nvkms-modeset.c:332`–`:336`), and Tegra's sends it for a CE mode too where the sink's RGB
+/// range is selectable (`edid.c:925`).
+///
+/// Full for DVI: `drivers/gpu/drm/display/drm_hdmi_state_helper.c:394`–`:397` and
+/// `drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c:749`–`:751`. Dissent: Tegra's
+/// driver does not ask whether the sink is DVI, and sends it a CE mode limited as it does an
+/// HDMI one (`edid.c:924`–`:934`,
+/// `nvidia/drivers/video/tegra/dc/hdmi2.0.c:1794`–`:1798`).
+///
+/// Limited for YCbCr: `drm_hdmi_state_helper.c:385`–`:386` and
+/// `src/nvidia-modeset/src/nvkms-evo.c:2666`–`:2670`. Dissent: Qualcomm's driver signals full
+/// range for a mode that is not CE (`drivers/video/fbdev/msm/mdss_hdmi_panel.c:216`–`:225`), and
+/// Tegra's sends it where the sink's YCbCr range is selectable (`edid.c:936`–`:938`).
+#[must_use]
+pub fn format_default_range(
+    mode: &VideoMode,
+    encoding: ColorFormat,
+    interface: SinkInterface,
+) -> SignalRange {
+    /// The highest VIC that is not a CE mode: VIC 1, 640x480.
+    const LAST_IT_VIC: u8 = 1;
+
+    let limited = match (encoding, interface) {
+        (ColorFormat::YCbCr444 | ColorFormat::YCbCr422 | ColorFormat::YCbCr420, _) => true,
+        (ColorFormat::Rgb444, SinkInterface::Dvi) => false,
+        (ColorFormat::Rgb444, SinkInterface::Hdmi) => {
+            mode_to_vic(mode).is_ok_and(|found| found.vic > LAST_IT_VIC)
+        }
+    };
+    if limited {
+        SignalRange::Limited
+    } else {
+        SignalRange::Full
+    }
 }
 
 /// The colorimetry of the pixels on the link.
@@ -319,6 +374,60 @@ pub enum Vrr {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cea861::vic_to_mode;
+    use crate::dmt::dmt_to_mode;
+    use crate::mode_source::DmtId;
+
+    fn rgb_range(mode: &VideoMode, interface: SinkInterface) -> SignalRange {
+        format_default_range(mode, ColorFormat::Rgb444, interface)
+    }
+
+    #[test]
+    fn rgb_on_hdmi_is_limited_for_a_ce_mode_only() {
+        // VICs 2 (480p), 16 (1080p) and 97 (2160p) are CE modes.
+        for vic in [2, 16, 97] {
+            let mode = vic_to_mode(vic).unwrap();
+            assert_eq!(rgb_range(&mode, SinkInterface::Hdmi), SignalRange::Limited);
+        }
+        // VIC 1 is 640x480; DMT 0x23 is 1280x1024, which no VIC has.
+        for mode in [
+            vic_to_mode(1).unwrap(),
+            dmt_to_mode(DmtId::new(0x23)).unwrap(),
+        ] {
+            assert_eq!(rgb_range(&mode, SinkInterface::Hdmi), SignalRange::Full);
+        }
+    }
+
+    #[test]
+    fn a_mode_without_its_timing_is_not_a_ce_mode() {
+        let mode = VideoMode::new(1920, 1080, 60_u16, false);
+        assert_eq!(rgb_range(&mode, SinkInterface::Hdmi), SignalRange::Full);
+    }
+
+    #[test]
+    fn rgb_on_dvi_is_full_for_every_mode() {
+        for vic in [1, 16] {
+            let mode = vic_to_mode(vic).unwrap();
+            assert_eq!(rgb_range(&mode, SinkInterface::Dvi), SignalRange::Full);
+        }
+    }
+
+    #[test]
+    fn ycbcr_is_limited_for_every_mode_and_sink() {
+        for vic in [1, 16] {
+            let mode = vic_to_mode(vic).unwrap();
+            for encoding in [
+                ColorFormat::YCbCr444,
+                ColorFormat::YCbCr422,
+                ColorFormat::YCbCr420,
+            ] {
+                for interface in [SinkInterface::Dvi, SinkInterface::Hdmi] {
+                    let range = format_default_range(&mode, encoding, interface);
+                    assert_eq!(range, SignalRange::Limited);
+                }
+            }
+        }
+    }
 
     #[test]
     fn an_audio_stream_keeps_the_values_given() {
