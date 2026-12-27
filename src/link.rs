@@ -167,14 +167,15 @@ impl From<LinkMode> for HdmiForumFrl {
 /// `drivers/media/vout/hdmitx_common/hdmitx_common.c:971`–`:995`; `Xilinx/embeddedsw`
 /// `5aebf0defbcc` `XilinxProcessorIPLib/drivers/v_hdmitx/src/xv_hdmitx.c:400`–`:432`).
 ///
-/// Dissent on 4:2:2: amdgpu programs that clock, and all the same checks a sink's TMDS limit
-/// against the 4:2:2 clock multiplied by the depth
-/// (`drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c:846`–`:871`, called at
-/// `:985`–`:986`).
+/// Dissent on 4:2:2: amdgpu programs that clock, and all the same its check of a sink's TMDS
+/// limit multiplies the 4:2:2 clock by the depth, so it lowers a depth that the clock itself
+/// would fit (`drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c:846`–`:871`, called
+/// at `:985`–`:986`). It refuses no mode for this.
 ///
 /// Rounding up to the next kHz is chosen; none of the drivers above does it. Linux's helper and
-/// Xilinx's work in Hz, and amdgpu and Amlogic's truncate. Against a limit in whole kHz,
-/// rounding up gives the verdict the exact rate would: 340 000.5 kHz is above 340 000.
+/// Xilinx's work in Hz (`xv_hdmitx.c:394`), and amdgpu and Amlogic's truncate. Against a limit
+/// in whole kHz, rounding up gives the verdict the exact rate would: 340 000.5 kHz is above
+/// 340 000.
 ///
 /// `None`:
 ///
@@ -187,11 +188,12 @@ impl From<LinkMode> for HdmiForumFrl {
 /// - for YCbCr 4:2:2 at 16 bits. Linux's helper refuses it (`drm_hdmi_helper.c:243`–`:244`).
 ///   amdgpu sends no HDMI format above 12 bits (the encoder check above), nor does NVIDIA's
 ///   driver (open-gpu-kernel-modules `a4b95f6a2db0`
-///   `src/nvidia-modeset/src/nvkms-dpy.c:3603`–`:3617`, `:3633`–`:3652`, `:3782`–`:3805`). Xilinx's sets 4:2:2 to 12
-///   (`xv_hdmitx.c:735`–`:741`), and Amlogic's reads 8, 10 or 12 bits from the format a user
-///   sets (`drivers/media/vout/hdmitx_common/hdmitx_mode_set.c:335`–`:342`). The rate
-///   computations of amdgpu, Amlogic and Xilinx would give the pixel clock if asked; a caller
-///   gets that here by asking at 12 bits;
+///   `src/nvidia-modeset/src/nvkms-dpy.c:3603`–`:3617`, `:3633`–`:3652`, `:3782`–`:3805`).
+///   Xilinx's sets 4:2:2 to 12 (`xv_hdmitx.c:735`–`:741`), and Amlogic's reads 8, 10 or 12 bits
+///   from the format a user sets
+///   (`drivers/media/vout/hdmitx_common/hdmitx_mode_set.c:335`–`:342`). The rate computations
+///   of amdgpu, Amlogic and Xilinx would give the pixel clock if asked; a caller gets that here
+///   by asking at 12 bits;
 /// - for a rate above `u32::MAX` kHz.
 #[must_use]
 pub const fn tmds_character_rate_khz(
