@@ -534,6 +534,17 @@ mod tests {
     }
 
     #[test]
+    fn the_range_comes_from_the_timing() {
+        // As a KMS or detailed timing holds a mode: with no VIC of its own.
+        let mut mode = vic_to_mode(16).unwrap();
+        mode.source = None;
+        assert_eq!(rgb_range(&mode, SinkInterface::Hdmi), SignalRange::Limited);
+        // 480i as Linux lists it, 720 wide.
+        let mode = horizontal(6, 720, 19, 62, 138, 13_500);
+        assert_eq!(rgb_range(&mode, SinkInterface::Hdmi), SignalRange::Limited);
+    }
+
+    #[test]
     fn a_mode_without_its_timing_is_not_a_ce_mode() {
         let mode = VideoMode::new(1920, 1080, 60_u16, false);
         assert_eq!(rgb_range(&mode, SinkInterface::Hdmi), SignalRange::Full);
