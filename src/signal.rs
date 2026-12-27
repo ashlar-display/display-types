@@ -327,9 +327,10 @@ pub enum Vic35Repetitions {
 /// the repetitions above 0 that a VIC allows, and open-gpu-kernel-modules `a4b95f6a2db0`
 /// `src/common/modeset/timing/nvt_edidext_861.c:57`–`:115`, which has a mask for each VIC.
 /// They agree on every VIC but 35 to 38, and neither allows any above 59. That the formats of
-/// the first row are never sent once is NVIDIA's masks and Linux's mode list, which flags the
-/// same VICs as double-clocked (torvalds/linux `4dce97c6c265`
-/// `drivers/gpu/drm/drm_edid.c:842`–`:1134`).
+/// the first row are never sent once is NVIDIA's masks, under which its driver refuses these
+/// modes, as it repeats no pixels (`src/nvidia-modeset/src/nvkms-dpy.c:2537`–`:2547`), and
+/// Linux's mode list, which flags the same VICs as double-clocked (torvalds/linux
+/// `4dce97c6c265` `drivers/gpu/drm/drm_edid.c:842`–`:1134`).
 ///
 /// VICs 35 to 38: edid-decode's four sends are the default, as in STMicroelectronics's table,
 /// which has two and four (`canalplus/r7oss` `fb30ac72c9e5`
@@ -389,9 +390,10 @@ pub const fn vic_pixel_repetition(vic: u8) -> PixelRepetition {
 ///
 /// Linux lists 480i as 720 pixels wide at 13 500 kHz with a double-clock flag, and doubles the
 /// clock itself (torvalds/linux `4dce97c6c265` `drivers/gpu/drm/drm_edid.c:842`–`:847`,
-/// `drivers/gpu/drm/display/drm_hdmi_helper.c:264`–`:265`). NVIDIA's table holds the same
-/// format 1440 wide at 27 000 kHz (open-gpu-kernel-modules `a4b95f6a2db0`
-/// `src/common/modeset/timing/nvt_edidext_861.c:62`). A rate computed from a mode, such as
+/// `drivers/gpu/drm/display/drm_hdmi_helper.c:264`–`:265`). STMicroelectronics's table holds
+/// the same format 1440 wide at 27 000 kHz (`canalplus/r7oss` `fb30ac72c9e5`
+/// `G5/src/stgfb-modules-3.1.0032.1_p16/stmfb-3.1_stm23_0032/Generic/Output.cpp:208`–`:210`).
+/// A rate computed from a mode, such as
 /// [`tmds_character_rate_khz`][crate::link::tmds_character_rate_khz], needs the second form.
 ///
 /// A mode is an unrepeated form when [`mode_to_vic`] matches it with
