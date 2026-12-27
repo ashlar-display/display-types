@@ -156,11 +156,19 @@ impl From<LinkMode> for HdmiForumFrl {
 /// `pixel_clock_khz` is the clock as the link runs it, with any pixel repetition already in it.
 ///
 /// The rate is the pixel clock times the depth over 8 bits (×5/4 at 10 bits, ×3/2 at 12, ×2 at
-/// 16), halved for YCbCr 4:2:0. YCbCr 4:2:2 runs at the pixel clock whatever its depth
+/// 16), halved for YCbCr 4:2:0. YCbCr 4:2:2 runs at the pixel clock at 8, 10 and 12 bits alike
 /// (torvalds/linux `4dce97c6c265` `drivers/gpu/drm/display/drm_hdmi_helper.c:235`–`:267` and
 /// `drivers/gpu/drm/amd/display/dc/core/dc_resource.c:4064`–`:4094`;
 /// `CoreELEC/common_drivers` `44c281f03228`
-/// `drivers/media/vout/hdmitx_common/hdmitx_common.c:971`–`:995`). Those three truncate or
+/// `drivers/media/vout/hdmitx_common/hdmitx_common.c:971`–`:995`; `Xilinx/embeddedsw`
+/// `5aebf0defbcc` `XilinxProcessorIPLib/drivers/v_hdmitx/src/xv_hdmitx.c:400`–`:432`).
+///
+/// Dissent on 4:2:2: amdgpu programs that clock, and all the same checks a sink's TMDS limit
+/// against the 4:2:2 clock multiplied by the depth
+/// (`drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c:846`–`:871`, called at
+/// `:985`–`:986`).
+///
+/// Those three truncate or
 /// round to the nearest; this rounds up, so that a rate just above a limit, such as
 /// 340 000.5 kHz, is not taken as within it.
 ///
