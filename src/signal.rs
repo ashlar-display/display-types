@@ -8,7 +8,7 @@
 
 use core::fmt;
 
-use crate::cea861::{AudioFormat, VicCaveat, mode_to_vic, vic_to_mode};
+use crate::cea861::{AudioFormat, NoVic, VicCaveat, VicMatch, mode_to_vic, vic_to_mode};
 use crate::{ColorFormat, VideoMode};
 
 /// The quantization range of the pixels on the link.
@@ -28,13 +28,23 @@ pub enum SignalRange {
     Limited,
 }
 
+/// [`mode_to_vic`] for the timing that would be sent: an interlace reading that the decoder
+/// assumed is taken as it is. `mode_to_vic` gives such a mode no VIC, which is right for naming
+/// the format and wrong here, since the values are the ones the link would carry.
+fn vic_of_sent_timing(mode: &VideoMode) -> Result<VicMatch, NoVic> {
+    let mut as_read = mode.clone();
+    as_read.interlace_reading = None;
+    mode_to_vic(&as_read)
+}
+
 /// The default quantization range of `mode` in `encoding` on a DVI or HDMI link: what to send
 /// when nobody chose a range.
 ///
 /// - YCbCr is limited.
 /// - RGB to an HDMI sink is limited for a CE mode, one whose VIC is above 1, and full for any
-///   other. The VIC is the one [`mode_to_vic`] finds; a mode it finds none for, one without its
-///   full timing included, is not a CE mode here.
+///   other. The VIC is the one [`mode_to_vic`] finds, with an interlace reading that the decoder
+///   assumed taken as it is; a mode it finds none for, one without its full timing included, is
+///   not a CE mode here.
 /// - RGB to a DVI sink is full.
 ///
 /// An InfoFrame that leaves its RGB range at "default" means the range this gives for an HDMI
@@ -72,7 +82,7 @@ pub fn format_default_range(
         (ColorFormat::YCbCr444 | ColorFormat::YCbCr422 | ColorFormat::YCbCr420, _) => true,
         (ColorFormat::Rgb444, SinkInterface::Dvi) => false,
         (ColorFormat::Rgb444, SinkInterface::Hdmi) => {
-            mode_to_vic(mode).is_ok_and(|found| found.vic > LAST_IT_VIC)
+            vic_of_sent_timing(mode).is_ok_and(|found| found.vic > LAST_IT_VIC)
         }
     };
     if limited {
@@ -372,13 +382,14 @@ pub const fn vic_pixel_repetition(vic: u8) -> PixelRepetition {
 /// [`tmds_character_rate_khz`][crate::link::tmds_character_rate_khz], needs the second form.
 ///
 /// A mode is an unrepeated form when [`mode_to_vic`] matches it with
-/// [`VicCaveat::PixelRepetitionImplied`] under its default options. Its width, its other
+/// [`VicCaveat::PixelRepetitionImplied`] under its default options, an interlace reading that
+/// the decoder assumed taken as it is. Its width, its other
 /// horizontal values and its pixel clock are then multiplied by the VIC's width over its own.
 /// The clock is the mode's own: 13 514 kHz becomes 27 028, not the VIC table's 27 000.
 #[must_use]
 pub fn repeated_form(mode: &VideoMode) -> VideoMode {
     let mut form = mode.clone();
-    let table = mode_to_vic(mode)
+    let table = vic_of_sent_timing(mode)
         .ok()
         .filter(|found| found.caveats().has(VicCaveat::PixelRepetitionImplied))
         .and_then(|found| vic_to_mode(found.vic));
@@ -500,6 +511,7 @@ mod tests {
     use crate::cea861::vic_to_mode;
     use crate::dmt::dmt_to_mode;
     use crate::mode_source::DmtId;
+    use crate::{DisplayIdInterlaceReading, InterlaceDecoding, InterlaceReading};
 
     fn rgb_range(mode: &VideoMode, interface: SinkInterface) -> SignalRange {
         format_default_range(mode, ColorFormat::Rgb444, interface)
@@ -703,6 +715,27 @@ mod tests {
         ] {
             assert_eq!(repeated_form(&mode), mode);
         }
+    }
+
+    #[test]
+    fn an_assumed_interlace_reading_changes_neither_rule() {
+        // As a parser gives a DisplayID interlaced timing when nothing settles how to read it.
+        let assumed = Some(InterlaceReading::Assumed(InterlaceDecoding::DisplayId(
+            DisplayIdInterlaceReading::FrameActive,
+        )));
+        // 1080i60 and 1080i50.
+        for vic in [5, 20] {
+            let mut mode = vic_to_mode(vic).unwrap();
+            mode.source = None;
+            mode.interlace_reading = assumed;
+            assert_eq!(rgb_range(&mode, SinkInterface::Hdmi), SignalRange::Limited);
+        }
+        let mut mode = horizontal(6, 720, 19, 62, 138, 13_500);
+        mode.interlace_reading = assumed;
+        let form = repeated_form(&mode);
+        assert_eq!((form.width, form.pixel_clock_khz), (1440, Some(27_000)));
+        // Only the lookup sets the reading aside.
+        assert_eq!(form.interlace_reading, assumed);
     }
 
     #[test]
