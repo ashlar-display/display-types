@@ -8,7 +8,7 @@
 
 use core::fmt;
 
-use crate::cea861::{AudioFormat, mode_to_vic};
+use crate::cea861::{AudioFormat, VicCaveat, mode_to_vic, vic_to_mode};
 use crate::{ColorFormat, VideoMode};
 
 /// The quantization range of the pixels on the link.
@@ -361,6 +361,45 @@ pub const fn vic_pixel_repetition(vic: u8) -> PixelRepetition {
     vic_pixel_repetitions(vic, Vic35Repetitions::OneTwoOrFour)[0]
 }
 
+/// `mode` as the link carries it: with its pixels repeated where `mode` is the unrepeated form
+/// of a pixel-repeated VIC, and unchanged otherwise.
+///
+/// Linux lists 480i as 720 pixels wide at 13 500 kHz with a double-clock flag, and doubles the
+/// clock itself (torvalds/linux `4dce97c6c265` `drivers/gpu/drm/drm_edid.c:842`–`:847`,
+/// `drivers/gpu/drm/display/drm_hdmi_helper.c:264`–`:265`). NVIDIA's table holds the same
+/// format 1440 wide at 27 000 kHz (open-gpu-kernel-modules `a4b95f6a2db0`
+/// `src/common/modeset/timing/nvt_edidext_861.c:62`). A rate computed from a mode, such as
+/// [`tmds_character_rate_khz`][crate::link::tmds_character_rate_khz], needs the second form.
+///
+/// A mode is an unrepeated form when [`mode_to_vic`] matches it with
+/// [`VicCaveat::PixelRepetitionImplied`] under its default options. Its width, its other
+/// horizontal values and its pixel clock are then multiplied by the VIC's width over its own.
+/// The clock is the mode's own: 13 514 kHz becomes 27 028, not the VIC table's 27 000.
+#[must_use]
+pub fn repeated_form(mode: &VideoMode) -> VideoMode {
+    let mut form = mode.clone();
+    let table = mode_to_vic(mode)
+        .ok()
+        .filter(|found| found.caveats().has(VicCaveat::PixelRepetitionImplied))
+        .and_then(|found| vic_to_mode(found.vic));
+    let Some(table) = table else {
+        return form;
+    };
+    // The match says the mode is narrower than the VIC by a whole factor.
+    let factor = table.width / mode.width;
+    form.width = table.width;
+    form.h_front_porch = mode.h_front_porch.saturating_mul(factor);
+    form.h_sync_width = mode.h_sync_width.saturating_mul(factor);
+    form.h_blank = mode.h_blank.map(|blank| blank.saturating_mul(factor));
+    form.h_border = mode
+        .h_border
+        .saturating_mul(u8::try_from(factor).unwrap_or(u8::MAX));
+    form.pixel_clock_khz = mode
+        .pixel_clock_khz
+        .map(|clock| clock.saturating_mul(u32::from(factor)));
+    form
+}
+
 /// An audio stream, as the link carries it.
 ///
 /// For PCM ([`AudioFormat::Lpcm`]) that is the stream itself, and for L-PCM 3D Audio too, which
@@ -584,6 +623,92 @@ mod tests {
                 assert_eq!(four, three, "VIC {vic}");
             }
         }
+    }
+
+    /// VIC `vic`'s mode with its horizontal values and clock replaced.
+    fn horizontal(vic: u8, width: u16, front: u16, sync: u16, blank: u16, khz: u32) -> VideoMode {
+        let mut mode = vic_to_mode(vic).unwrap();
+        mode.width = width;
+        mode.h_front_porch = front;
+        mode.h_sync_width = sync;
+        mode.h_blank = Some(blank);
+        mode.pixel_clock_khz = Some(khz);
+        // As a caller builds it, without the table's VIC.
+        mode.source = None;
+        mode
+    }
+
+    #[test]
+    fn an_unrepeated_form_is_repeated() {
+        // 480i and 576i as Linux lists them: 720 wide at half the clock.
+        for (vic, mode, repeated) in [
+            (
+                6,
+                horizontal(6, 720, 19, 62, 138, 13_500),
+                horizontal(6, 1440, 38, 124, 276, 27_000),
+            ),
+            (
+                21,
+                horizontal(21, 720, 12, 63, 144, 13_500),
+                horizontal(21, 1440, 24, 126, 288, 27_000),
+            ),
+        ] {
+            assert_eq!(repeated_form(&mode), repeated, "VIC {vic}");
+        }
+    }
+
+    #[test]
+    fn the_modes_own_clock_is_the_one_multiplied() {
+        // The 60 Hz variant of 480i, where the table holds the 59.94 Hz one.
+        let mut mode = horizontal(6, 720, 19, 62, 138, 13_514);
+        mode.refresh_rate = Some(60_u16.into());
+        assert_eq!(repeated_form(&mode).pixel_clock_khz, Some(27_028));
+    }
+
+    #[test]
+    fn a_mode_with_a_four_times_vic_is_repeated_four_times() {
+        // VIC 10 is 2880 wide; quartered it is VIC 6's form too, and only a mode that says it
+        // is VIC 10 takes VIC 10's width.
+        let mut mode = horizontal(6, 720, 19, 62, 138, 13_500);
+        mode.source = vic_to_mode(10).unwrap().source;
+        let form = repeated_form(&mode);
+        assert_eq!((form.width, form.pixel_clock_khz), (2880, Some(54_000)));
+        assert_eq!(
+            (form.h_front_porch, form.h_sync_width, form.h_blank),
+            (76, 248, Some(552))
+        );
+    }
+
+    #[test]
+    fn borders_are_repeated_too() {
+        // One pixel of border on each side comes out of the blanking.
+        let mut mode = horizontal(6, 720, 19, 62, 136, 13_500);
+        mode.h_border = 1;
+        let form = repeated_form(&mode);
+        assert_eq!(
+            (form.width, form.h_border, form.h_blank),
+            (1440, 2, Some(272))
+        );
+    }
+
+    #[test]
+    fn every_other_mode_is_unchanged() {
+        // 1080p; 480p, which is VIC 2 at its full width; 480i already repeated; a mode without
+        // its timing.
+        for mode in [
+            vic_to_mode(16).unwrap(),
+            vic_to_mode(2).unwrap(),
+            vic_to_mode(6).unwrap(),
+            VideoMode::new(720, 480, 60_u16, true),
+        ] {
+            assert_eq!(repeated_form(&mode), mode);
+        }
+    }
+
+    #[test]
+    fn repeating_twice_changes_nothing_more() {
+        let once = repeated_form(&horizontal(6, 720, 19, 62, 138, 13_500));
+        assert_eq!(repeated_form(&once), once);
     }
 
     #[test]

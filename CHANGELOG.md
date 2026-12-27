@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   HDMI link.
 - `vic_pixel_repetitions`: the pixel repetitions a VIC allows, with `Vic35Repetitions` for the
   one place implementations differ; `vic_pixel_repetition`: the one used when nobody chose.
+- `repeated_form`: a mode as the link carries it, for the 720-pixel-wide form of a format sent
+  with its pixels repeated.
 - The `link` module, for the link a source drives: `LinkMode` (TMDS, or FRL at a rate, with
   or without compression; it converts to `HdmiForumFrl`, `NotSupported` for TMDS), `FrlRate`,
   the rates of `HdmiForumFrl` without `NotSupported`, for a
