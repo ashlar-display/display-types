@@ -154,53 +154,41 @@ impl From<LinkMode> for HdmiForumFrl {
 /// The TMDS character rate of an HDMI link, in kHz and rounded up, for video in `encoding` at
 /// `depth`.
 ///
-/// For single-link DVI, RGB at 8 bits runs at the pixel clock, which is what this gives for it
-/// (torvalds/linux `4dce97c6c265` `drivers/gpu/drm/display/drm_hdmi_state_helper.c:425`–`:429`,
-/// `drivers/gpu/drm/amd/display/dc/core/dc_resource.c:4100`–`:4105`). The function describes no
-/// other DVI format.
-///
 /// `pixel_clock_khz` is the pixel clock with any pixel repetition in it, neither halved for
-/// YCbCr 4:2:0 nor scaled for the depth.
-/// For 480i that is 27 000, where Linux lists a mode 720 pixels wide at 13 500 kHz with a
-/// double-clock flag (torvalds/linux `4dce97c6c265` `drivers/gpu/drm/drm_edid.c:842`–`:847`)
-/// and its helper doubles the clock itself
-/// (`drivers/gpu/drm/display/drm_hdmi_helper.c:264`–`:265`). This function takes no such flag.
+/// YCbCr 4:2:0 nor scaled for the depth. For 480i it is 27 000, not the 13 500 that Linux's
+/// mode list holds beside a double-clock flag (torvalds/linux `4dce97c6c265`
+/// `drivers/gpu/drm/drm_edid.c:842`–`:847`).
 ///
 /// The rate is the pixel clock times the depth over 8 bits (×5/4 at 10 bits, ×3/2 at 12, ×2 at
-/// 16), halved for YCbCr 4:2:0. YCbCr 4:2:2 runs at the pixel clock at 8, 10 and 12 bits alike
-/// (torvalds/linux `4dce97c6c265` `drivers/gpu/drm/display/drm_hdmi_helper.c:235`–`:267` and
+/// 16), halved for YCbCr 4:2:0. YCbCr 4:2:2 runs at the pixel clock, at every depth that has a
+/// rate (torvalds/linux `drivers/gpu/drm/display/drm_hdmi_helper.c:235`–`:267` and
 /// `drivers/gpu/drm/amd/display/dc/core/dc_resource.c:4064`–`:4094`;
 /// `CoreELEC/common_drivers` `44c281f03228`
 /// `drivers/media/vout/hdmitx_common/hdmitx_common.c:971`–`:995`; `Xilinx/embeddedsw`
 /// `5aebf0defbcc` `XilinxProcessorIPLib/drivers/v_hdmitx/src/xv_hdmitx.c:400`–`:432`).
+/// Dissent: amdgpu's check of a sink's TMDS limit multiplies the 4:2:2 clock by the depth, and
+/// lowers the depth to fit
+/// (`drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c:846`–`:871`, `:985`–`:986`).
 ///
-/// Dissent on 4:2:2: amdgpu programs that clock, and all the same its check of a sink's TMDS
-/// limit multiplies the 4:2:2 clock by the depth, so it lowers a depth that the clock itself
-/// would fit (`drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c:846`–`:871`, called
-/// at `:985`–`:986`). It refuses no mode for this.
+/// Rounding up to the next kHz is chosen; none of the drivers above does it. Against a limit in
+/// whole kHz it gives the verdict the exact rate would: 340 000.5 kHz is above 340 000.
 ///
-/// Rounding up to the next kHz is chosen; none of the drivers above does it. Linux's helper and
-/// Xilinx's work in Hz (`xv_hdmitx.c:394`), and amdgpu and Amlogic's truncate. Against a limit
-/// in whole kHz, rounding up gives the verdict the exact rate would: 340 000.5 kHz is above
-/// 340 000.
+/// For single-link DVI, RGB at 8 bits runs at the pixel clock, which is what this gives for it
+/// (torvalds/linux `drivers/gpu/drm/display/drm_hdmi_state_helper.c:425`–`:429`,
+/// `dc_resource.c:4100`–`:4105`). The function describes no other DVI format.
 ///
 /// `None`:
 ///
-/// - for 6 and 14 bits, which HDMI does not carry. Amlogic's depths are 8, 10, 12 and 16
-///   (`include/linux/amlogic/media/vout/hdmitx_common/hdmitx_mode.h:318`–`:323`), Xilinx's
-///   stream setup takes those four (`xv_hdmitx.c:722`–`:725`), and amdgpu refuses an HDMI
-///   output below 8 bits or above its encoder's 12
-///   (`drivers/gpu/drm/amd/display/dc/dio/dcn10/dcn10_link_encoder.c:632`–`:636`,
-///   `dc/dce/dce_link_encoder.c:820`–`:824`, `dc/resource/dcn10/dcn10_resource.c:753`);
-/// - for YCbCr 4:2:2 at 16 bits. Linux's helper refuses it (`drm_hdmi_helper.c:243`–`:244`).
-///   amdgpu sends no HDMI format above 12 bits (the encoder check above), nor does NVIDIA's
-///   driver (open-gpu-kernel-modules `a4b95f6a2db0`
-///   `src/nvidia-modeset/src/nvkms-dpy.c:3603`–`:3617`, `:3633`–`:3652`, `:3782`–`:3805`).
-///   Dissent: Amlogic's takes 16 bits for 4:2:2 and runs it at the pixel clock
-///   (`drivers/media/vout/hdmitx_common/hdmitx_format_para.c:12`–`:17`,
-///   `drivers/drm/meson_hdmi.c:1899`–`:1903`, `:1932`–`:1936`), and Xilinx's takes it, stores
-///   12 and gives the pixel clock (`xv_hdmitx.c:722`–`:725`, `:739`–`:741`). A caller gets that
-///   here by asking at 12 bits;
+/// - for 6 and 14 bits, which HDMI does not carry: Amlogic's and Xilinx's drivers take 8, 10,
+///   12 and 16 (`drivers/media/vout/hdmitx_common/hdmitx_format_para.c:12`–`:17`;
+///   `xv_hdmitx.c:722`–`:725`);
+/// - for YCbCr 4:2:2 at 16 bits. Linux's helper refuses it (`drm_hdmi_helper.c:243`–`:244`),
+///   and amdgpu sends no HDMI format above 12 bits
+///   (`drivers/gpu/drm/amd/display/dc/dio/dcn10/dcn10_link_encoder.c:632`–`:633`,
+///   `dc/resource/dcn10/dcn10_resource.c:753`). Dissent: Amlogic's takes it
+///   (`drivers/drm/meson_hdmi.c:1899`–`:1903`, `:1932`–`:1936`), as does Xilinx's, which stores
+///   12 (`xv_hdmitx.c:739`–`:741`); both give the pixel clock, which asking at 12 bits gives
+///   here;
 /// - for a rate above `u32::MAX` kHz.
 #[must_use]
 pub const fn tmds_character_rate_khz(
