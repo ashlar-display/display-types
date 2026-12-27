@@ -592,6 +592,16 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "serde")]
+    #[test]
+    fn dsc_serialized_without_bpc16_loads_with_it_false() {
+        // Argument 5 is `bpc16`.
+        let mut json = serde_json::to_value(dsc_with_flag(5)).unwrap();
+        assert!(json.as_object_mut().unwrap().remove("bpc16").is_some());
+        let loaded: HdmiForumDsc = serde_json::from_value(json).unwrap();
+        assert!(!loaded.bpc16);
+    }
+
     #[test]
     fn lanes_of_every_rate() {
         let expected = [
