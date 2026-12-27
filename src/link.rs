@@ -276,8 +276,9 @@ mod tests {
     fn a_character_rate_is_rounded_up() {
         let rate =
             |clock, encoding| tmds_character_rate_khz(clock, encoding, ColorBitDepth::Depth10);
-        // 31 468.75 and 74 250.625 (a half of an odd clock, times 5/4).
-        assert_eq!(rate(25_175, ColorFormat::Rgb444), Some(31_469));
+        // 272 001.25, which rounding to the nearest would take down; 74 250.625 is a half of an
+        // odd clock, times 5/4.
+        assert_eq!(rate(217_601, ColorFormat::Rgb444), Some(272_002));
         assert_eq!(rate(118_801, ColorFormat::YCbCr420), Some(74_251));
     }
 
