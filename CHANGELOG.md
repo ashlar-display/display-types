@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ResolvedDisplayConfig::change_kind`, which says what differs between two configurations: a
+  `ChangeKind` of `Nothing`, `Packets`, `Pipeline` or `Link`, ordered as listed.
 - `HdmiForumSinkCap::dc_420`, the depths of a block's YCbCr 4:2:0 deep color flags, and
   `ColorBitDepths::union`.
 - The `signal` module, for what a source sends beside the mode and the encoding, so that a
