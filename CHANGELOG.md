@@ -13,10 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `supported_modes()`, `modes_order()`, `push_mode` and `sort_modes` are there in every build;
   without `alloc`, where no mode is kept, `modes_dropped()` counts those given. `set_modes` and
   `take_modes`, with `alloc`, replace and remove the list. Only `sort_modes` records an order:
-  `push_mode` and `set_modes` record the list as kept as given.
+  `push_mode`, `set_modes` and `take_modes` set it back to `OrderKind::List`, which says none
+  is recorded. Held modes can no longer be edited in place: take the list, edit it, set it, and
+  sort it again if an order is to be recorded.
 - The serialized form of `DisplayCapabilities` changes for these fields only without `alloc`:
-  they are now written, the list empty, and read, so data with a mode that build cannot parse
-  fails to load, where the field was ignored. Data such a build wrote earlier lacks them: in a
+  they are now written, the list empty, and read, so data with a mode or an order that build
+  cannot parse fails to load, where the fields were ignored. Data such a build wrote earlier lacks them: in a
   self-describing format such as JSON it loads, with `alloc` too; in a positional format it fails
   to load, or loads as other values without an error.
 - `DisplayIdStereoInterface::timing_codes` is no longer a public field: `timing_codes()` reads
