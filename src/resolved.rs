@@ -14,12 +14,14 @@ use crate::{
 /// A negotiation engine produces it, or a caller builds it by hand; a driver and an InfoFrame
 /// encoder read it.
 ///
-/// The mode is private so that it is always the one the link carries, whichever way the
-/// configuration came to be, loading it included.
+/// The mode is private so that a pixel-repeated format that [`repeated_form`] recognizes is
+/// stored as the link carries it, whichever way the configuration came to be, loading included.
+/// Recognizing one takes the mode's timing: a mode given with only part of it may be stored as
+/// given.
 ///
 /// [`new`][Self::new] takes what has no safe default. The rest starts as standard colorimetry,
-/// SDR, no ALLM, no variable refresh rate and no stated pixel repetition, and is set with the
-/// `with_*` methods.
+/// SDR, no ALLM, no variable refresh rate and, unless widening the mode needs one stated, no
+/// stated pixel repetition, and is set with the `with_*` methods.
 ///
 /// Neither checks one value against another: an encoding, depth, link, range, colorimetry,
 /// transfer function, variable refresh rate or pixel repetition that does not fit the rest is
@@ -106,14 +108,14 @@ impl ResolvedDisplayConfig {
         }
     }
 
-    /// The video mode, as the link carries it.
+    /// The video mode, in its [`repeated_form`].
     #[must_use]
     pub fn mode(&self) -> &VideoMode {
         &self.mode
     }
 
-    /// The same configuration of `mode`, stored in its [`repeated_form`]: a pixel-repeated
-    /// format with its pixels repeated.
+    /// The same configuration of `mode`, stored in its [`repeated_form`]: with its pixels
+    /// repeated where its timing shows it to be a pixel-repeated format held unrepeated.
     ///
     /// The pixel repetition belongs to the mode, so a stated one is dropped: state it again
     /// with [`with_pixel_repetition`][Self::with_pixel_repetition]. Where the widening added
@@ -163,13 +165,14 @@ impl ResolvedDisplayConfig {
     /// The extra copies of each pixel that apply: those stated, else the fewest the mode's VIC
     /// allows ([`vic_pixel_repetition`][crate::vic_pixel_repetition]), else none.
     ///
-    /// A stated number is given as it is, whether or not the VIC allows it. Whatever the number,
-    /// the mode's width and pixel clock are those of the link, the copies counted within them: a
-    /// rate computed from the mode is not multiplied by the repetition.
+    /// A stated number is given as it is, whether or not the VIC allows it. For a mode stored with
+    /// its full timing, its width and pixel clock are those of the link, the copies counted within
+    /// them: a rate computed from it is not multiplied by the repetition. A mode given with only
+    /// part of its timing may not be recognized ([`repeated_form`]): it is stored as given, and its
+    /// width and clock are then not known to be the link's.
     ///
-    /// The VIC is found by the mode's timing, as [`repeated_form`] finds it. A mode given without
-    /// its timing, as by size and rate alone, has none: it is stored as it is, and where nothing
-    /// states a repetition it has none.
+    /// The VIC is found by the mode's timing, as [`repeated_form`] finds it. A mode without its
+    /// timing that names no VIC has no repetition unless one is stated.
     #[must_use]
     pub fn effective_pixel_repetition(&self) -> PixelRepetition {
         self.pixel_repetition
