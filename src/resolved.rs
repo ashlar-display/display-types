@@ -1,5 +1,9 @@
 //! Resolved display configuration type.
 
+mod change;
+
+pub use change::ChangeKind;
+
 use crate::signal::default_pixel_repetition;
 use crate::{
     ColorBitDepth, ColorFormat, Eotf, LinkMode, PixelRepetition, SignalColorimetry, SignalRange,

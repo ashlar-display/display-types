@@ -57,7 +57,7 @@ depend on negotiation.
 | `panel`, `screen`, `input`, `features`, `manufacture`, `transfer` | Panel characteristics, size and aspect ratio, input interface, feature flags, identity, luminance transfer curves |
 | `signal` | What a source sends beside the mode and the encoding: the range (`SignalRange`), the colorimetry and which encodings it belongs to (`SignalColorimetry`), the transfer function (`Eotf`), how often each pixel is repeated (`PixelRepetition`), the audio stream as the link carries it (`AudioStream`), whether the refresh rate varies and between which rates (`Vrr`, `VrrRange`), and whether the sink is DVI or HDMI (`SinkInterface`); the default range of a mode and encoding (`format_default_range`); the pixel repetitions a VIC allows (`vic_pixel_repetitions`, `Vic35Repetitions`) and the one used when nobody chose (`vic_pixel_repetition`); a mode in the form the link carries it, pixels repeated (`repeated_form`) |
 | `link` | The link a source drives: TMDS or a Fixed Rate Link (`LinkMode`), the rate of the latter (`FrlRate`) and Display Stream Compression on it (`DscConfig`); the TMDS character rate (`tmds_character_rate_khz`) |
-| `resolved` | `ResolvedDisplayConfig` |
+| `resolved` | `ResolvedDisplayConfig`, and what differs between two of them (`ChangeKind`) |
 | `prelude` | `Vec`, `String`, `Box` and `Arc` from `alloc` or `std`, whichever the build has |
 
 ## Interlaced modes
@@ -205,7 +205,7 @@ transitive; each declaration is in exactly one group and every two members of a 
 match, so a declaration without a timing does not bring two differing timings together.
 A later group's leader differs from a member of every earlier group, and the rule's
 differences against it say why they are apart. The groups follow the list's order. The caller owns the
-storage, one `GroupSlot` per declaration (an array, a `Vec` or a slice); a list longer than
+storage, one `GroupSlot` per declaration (an array, a `Vec`, a slice, or the caller's own `GroupStorage`); a list longer than
 it is grouped up to the storage's length and the rest counted by `ungrouped()`, which is the
 grouping of the whole list restricted to that prefix. A group's `representative(&order)`
 is the member the order ranks first.

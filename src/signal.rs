@@ -31,7 +31,7 @@ pub enum SignalRange {
 /// [`mode_to_vic`] for the timing that would be sent: an interlace reading that the decoder
 /// assumed is taken as it is. `mode_to_vic` gives such a mode no VIC, which is right for naming
 /// the format and wrong here, since the values are the ones the link would carry.
-fn vic_of_sent_timing(mode: &VideoMode) -> Result<VicMatch, NoVic> {
+pub(crate) fn vic_of_sent_timing(mode: &VideoMode) -> Result<VicMatch, NoVic> {
     let mut as_read = mode.clone();
     as_read.interlace_reading = None;
     mode_to_vic(&as_read)

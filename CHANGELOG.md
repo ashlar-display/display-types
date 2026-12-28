@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- `group_modes` takes its storage through a new trait, `GroupStorage`, so that a slot can be
+  kept in a caller's own entry beside other things. Every type that is `AsRef<[GroupSlot]>` and
+  `AsMut<[GroupSlot]>` implements it. `Groups` and `ModeGroup` take the storage's type as a new
+  last parameter. Generic code that reads a `ModeGroups` under an `AsRef<[GroupSlot]>` bound
+  now needs `GroupStorage`. `Groups`, `ModeGroup` and `members()` borrow the storage itself, so
+  they are `Send` only where the storage is `Sync`.
 - `NoVic`'s variants with fields and `SvdByte::Vic` are `#[non_exhaustive]`: code outside the
   crate can no longer build them, and a pattern on one needs `..`.
 - The error of `ManufacturerId`'s `TryFrom<[u8; 3]>` is `NotAManufacturerId`, which holds the
@@ -37,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ResolvedDisplayConfig::change_kind`, which says what differs between two configurations: a
+  `ChangeKind` of `Nothing`, `Packets`, `Pipeline` or `Link`, ordered as listed.
 - `HdmiForumSinkCap::dc_420`, the depths of a block's YCbCr 4:2:0 deep color flags, and
   `ColorBitDepths::union`.
 - The `signal` module, for what a source sends beside the mode and the encoding, so that a

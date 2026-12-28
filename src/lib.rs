@@ -30,7 +30,7 @@
 //! - **`serde`** — derives `Serialize`/`Deserialize` for the data types (capabilities,
 //!   modes, their sources and codes, the policy kinds a result records), with or without
 //!   `alloc`. Not for what orders and groups a list of modes (the `ModeOrder` and
-//!   `ModeMatch` policies, `GroupSlot`, `ModeGroups` and the iterators over it), which is
+//!   `ModeMatch` policies, `GroupSlot`, `GroupStorage`, `ModeGroups` and the iterators over it), which is
 //!   behaviour or borrows the list rather than data.
 //!
 //! With neither `std` nor `alloc` the crate compiles in bare `no_std` mode. Everything that
@@ -87,8 +87,8 @@ pub use timing::{
 /// Ordering and grouping a list of modes.
 pub mod mode_list;
 pub use mode_list::{
-    DetailOrder, EEdidOrder, ExactTiming, GroupSlot, Groups, ListOrder, MatchKind, ModeGroup,
-    ModeGroups, ModeMatch, ModeMatchExt, ModeOrder, OrderKind, PolicyName, TimingFields,
+    DetailOrder, EEdidOrder, ExactTiming, GroupSlot, GroupStorage, Groups, ListOrder, MatchKind,
+    ModeGroup, ModeGroups, ModeMatch, ModeMatchExt, ModeOrder, OrderKind, PolicyName, TimingFields,
     group_modes, sort_modes,
 };
 
@@ -160,7 +160,7 @@ pub use link::{DscConfig, FrlRate, LinkMode, NotAnFrlRate, tmds_character_rate_k
 
 /// Resolved display configuration type, for use by drivers and InfoFrame encoders.
 pub mod resolved;
-pub use resolved::ResolvedDisplayConfig;
+pub use resolved::{ChangeKind, ResolvedDisplayConfig};
 
 // Compiles and runs the README's examples as doctests.
 #[cfg(doctest)]
