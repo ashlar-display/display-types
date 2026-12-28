@@ -35,8 +35,8 @@ use crate::{
 ///
 /// This type lives in `display-types` so that drivers, InfoFrame encoders, and
 /// compositors can consume negotiation output without a direct dependency on the
-/// negotiation engine. This mirrors how [`DisplayCapabilities`][crate::DisplayCapabilities] lives here so
-/// negotiation engines can consume parser output without depending on the parser.
+/// negotiation engine. This mirrors how [`DisplayCapabilities`][crate::DisplayCapabilities]
+/// lives here so negotiation engines can consume parser output without depending on the parser.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(from = "Stored"))]

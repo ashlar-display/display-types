@@ -480,7 +480,9 @@ pub struct LvdsAttributes {
 /// A Display Interface Data Block (DisplayID 1.3 §4.12, tag `0Fh`), decoded from its 10-byte
 /// payload by [`from_bytes`][Self::from_bytes].
 ///
-/// Stored in [`DisplayCapabilities::display_id_interface`][crate::DisplayCapabilities::display_id_interface].
+/// Stored in [`DisplayCapabilities::display_id_interface`][field].
+///
+/// [field]: crate::DisplayCapabilities::display_id_interface
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
