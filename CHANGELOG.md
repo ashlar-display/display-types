@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `NoVic`'s variants with fields and `SvdByte::Vic` are `#[non_exhaustive]`: code outside the
   crate can no longer build them, and a pattern on one needs `..`.
+- The error of `ManufacturerId`'s `TryFrom<[u8; 3]>` is `NotAManufacturerId`, which holds the
+  bytes and implements `Display` and `Error`, in place of a `&'static str`. The message is the
+  same.
 - `ResolvedDisplayConfig` holds more of the video signal a source is to send. `frl_rate` and
   `dsc_required` are now `link` (`LinkMode`), and `vrr_applicable` is `vrr` (`Vrr`, with the range
   of rates); `range`, `colorimetry`, `transfer`, `allm` and `pixel_repetition` are new. `mode` is

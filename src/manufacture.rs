@@ -84,13 +84,29 @@ impl ManufacturerId {
 }
 
 impl TryFrom<[u8; 3]> for ManufacturerId {
-    type Error = &'static str;
+    type Error = NotAManufacturerId;
 
     /// Checked construction; equivalent to [`ManufacturerId::from_ascii`].
     fn try_from(bytes: [u8; 3]) -> Result<Self, Self::Error> {
-        Self::from_ascii(bytes).ok_or("ManufacturerId bytes must be ASCII uppercase A-Z")
+        Self::from_ascii(bytes).ok_or(NotAManufacturerId { bytes })
     }
 }
+
+/// Bytes that are no [`ManufacturerId`]: not all three are ASCII uppercase letters.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct NotAManufacturerId {
+    /// The bytes as given.
+    pub bytes: [u8; 3],
+}
+
+impl core::fmt::Display for NotAManufacturerId {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("ManufacturerId bytes must be ASCII uppercase A-Z")
+    }
+}
+
+impl core::error::Error for NotAManufacturerId {}
 
 impl From<ManufacturerId> for [u8; 3] {
     fn from(id: ManufacturerId) -> Self {
@@ -188,7 +204,22 @@ mod tests {
             ManufacturerId::try_from(*b"GSM"),
             Ok(ManufacturerId(*b"GSM"))
         );
-        assert!(ManufacturerId::try_from([0xFF, 0x00, 0x00]).is_err());
+        assert_eq!(
+            ManufacturerId::try_from([0xFF, 0x00, 0x00]),
+            Err(NotAManufacturerId {
+                bytes: [0xFF, 0x00, 0x00]
+            })
+        );
+    }
+
+    #[test]
+    #[cfg(any(feature = "alloc", feature = "std"))]
+    fn not_a_manufacturer_id_says_what_is_required() {
+        let error: &dyn core::error::Error = &NotAManufacturerId { bytes: *b"del" };
+        assert_eq!(
+            error.to_string(),
+            "ManufacturerId bytes must be ASCII uppercase A-Z"
+        );
     }
 
     #[test]
