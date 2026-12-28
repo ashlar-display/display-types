@@ -252,7 +252,9 @@ with and without `alloc`.
   field can be added without a breaking release; small values that are complete by
   definition (a chromaticity point, a refresh rate, a manufacturer ID) are not. Crates
   outside this one (parsers, tests) build the non-exhaustive structs with a constructor,
-  or from `Default` and the public fields.
+  or from `Default` and the public fields. The same holds for the variants of an enum that
+  have named fields: one that only this crate builds is `#[non_exhaustive]`, and one that a
+  parser or a caller builds is not.
 - **Features are additive.** Enabling `alloc` or `std` should only add types and methods,
   never change a type that exists without it, because Cargo enables a feature for every
   crate in a build that one of them asks for. `DisplayCapabilities` does not meet this yet:
