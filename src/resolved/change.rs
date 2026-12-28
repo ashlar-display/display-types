@@ -16,10 +16,10 @@ use crate::{
 /// a link may stay up while the source changes over: Linux's i915 and amdgpu take the link down
 /// for a new timing, depth, encoding or picture aspect (torvalds/linux `4dce97c6c265`
 /// `drivers/gpu/drm/i915/display/intel_display.c:5450`–`:5451`, `:5469`, `:5544`–`:5545`,
-/// `:5563`; `drivers/gpu/drm/amd/display/dc/core/dc_resource.c:3884`–`:3898`,
-/// `drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c:5740`–`:5746`,
-/// `amdgpu_dm_connector.c:974`), which are [`Pipeline`][Self::Pipeline] and
-/// [`Packets`][Self::Packets] changes here.
+/// `:5563`; `drivers/gpu/drm/amd/display/dc/core/dc_resource.c:3884`–`:3898`, over the timing
+/// of `dc/dc_hw_types.h:1050`–`:1052`; `amdgpu_dm/amdgpu_dm.c:5740`–`:5746`,
+/// `amdgpu_dm/amdgpu_dm_connector.c:974`), though several of those are only
+/// [`Pipeline`][Self::Pipeline] or [`Packets`][Self::Packets] changes here.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
