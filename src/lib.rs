@@ -160,7 +160,7 @@ pub use link::{DscConfig, FrlRate, LinkMode, NotAnFrlRate, tmds_character_rate_k
 
 /// Resolved display configuration type, for use by drivers and InfoFrame encoders.
 pub mod resolved;
-pub use resolved::ResolvedDisplayConfig;
+pub use resolved::{ChangeKind, ResolvedDisplayConfig};
 
 // Compiles and runs the README's examples as doctests.
 #[cfg(doctest)]

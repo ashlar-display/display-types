@@ -57,7 +57,7 @@ depend on negotiation.
 | `panel`, `screen`, `input`, `features`, `manufacture`, `transfer` | Panel characteristics, size and aspect ratio, input interface, feature flags, identity, luminance transfer curves |
 | `signal` | What a source sends beside the mode and the encoding: the range (`SignalRange`), the colorimetry and which encodings it belongs to (`SignalColorimetry`), the transfer function (`Eotf`), how often each pixel is repeated (`PixelRepetition`), the audio stream as the link carries it (`AudioStream`), whether the refresh rate varies and between which rates (`Vrr`, `VrrRange`), and whether the sink is DVI or HDMI (`SinkInterface`); the default range of a mode and encoding (`format_default_range`); the pixel repetitions a VIC allows (`vic_pixel_repetitions`, `Vic35Repetitions`) and the one used when nobody chose (`vic_pixel_repetition`); a mode in the form the link carries it, pixels repeated (`repeated_form`) |
 | `link` | The link a source drives: TMDS or a Fixed Rate Link (`LinkMode`), the rate of the latter (`FrlRate`) and Display Stream Compression on it (`DscConfig`); the TMDS character rate (`tmds_character_rate_khz`) |
-| `resolved` | `ResolvedDisplayConfig` |
+| `resolved` | `ResolvedDisplayConfig`, and what differs between two of them (`ChangeKind`) |
 | `prelude` | `Vec`, `String`, `Box` and `Arc` from `alloc` or `std`, whichever the build has |
 
 ## Interlaced modes
