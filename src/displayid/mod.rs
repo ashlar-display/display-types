@@ -544,16 +544,18 @@ impl DisplayIdStereoInterface {
         self.timing_scope.has_timing_codes()
     }
 
-    /// The block's timing codes, in order. Empty when
-    /// [`has_timing_codes`][Self::has_timing_codes] is `false`, when the decoder was set not
-    /// to read them, and without `alloc`, where there is nowhere to keep them:
-    /// [`timing_codes_dropped`][Self::timing_codes_dropped] then says how many were given.
+    /// The block's timing codes, in order. Always empty without `alloc`, where there is
+    /// nowhere to keep them; with it, empty when nothing gave the value a code, as when
+    /// [`has_timing_codes`][Self::has_timing_codes] is `false` or the decoder was set not to
+    /// read them. An empty list does not say the block listed none: see
+    /// [`timing_codes_dropped`][Self::timing_codes_dropped].
     pub fn timing_codes(&self) -> &[StereoTimingCode] {
         self.timing_codes.as_slice()
     }
 
-    /// How many timing codes were given to this value and not kept: always 0 with `alloc`.
-    /// The count is not serialized.
+    /// How many timing codes were given to this value and not kept, up to `u16::MAX`: always
+    /// 0 with `alloc`. It counts what this value was given. It is not serialized, so a value
+    /// saved and loaded again has no record of what was dropped before.
     pub fn timing_codes_dropped(&self) -> u16 {
         self.timing_codes.dropped()
     }
