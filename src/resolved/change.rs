@@ -432,6 +432,57 @@ mod tests {
     }
 
     #[test]
+    fn a_part_of_the_timing_is_compared_by_its_value() {
+        type Change = fn(&mut VideoMode);
+        let pairs: [(Change, Change); 3] = [
+            (
+                |mode| mode.scan = Scan::Interlaced(FieldRule::SecondFieldLonger),
+                |mode| mode.scan = Scan::Interlaced(FieldRule::FieldsEqual),
+            ),
+            (
+                |mode| {
+                    mode.sync = Some(SyncDefinition::DigitalSeparate {
+                        v_sync_positive: true,
+                        h_sync_positive: true,
+                    });
+                },
+                |mode| {
+                    mode.sync = Some(SyncDefinition::DigitalSeparate {
+                        v_sync_positive: true,
+                        h_sync_positive: false,
+                    });
+                },
+            ),
+            (
+                |mode| mode.stereo = StereoMode::FieldSequentialRightFirst,
+                |mode| mode.stereo = StereoMode::FieldSequentialLeftFirst,
+            ),
+        ];
+        for (number, (one, other)) in pairs.into_iter().enumerate() {
+            let (one, other) = (with(&tmds(), one), with(&tmds(), other));
+            assert_eq!(kind(&one, &other), ChangeKind::Pipeline, "{number}");
+        }
+    }
+
+    #[test]
+    fn both_ends_of_an_enabled_refresh_range_are_compared() {
+        let enabled = |min, max| tmds().with_vrr(Vrr::Enabled(VrrRange::new(min, max)));
+        for other in [enabled(40, 60), enabled(48, 120)] {
+            assert_eq!(kind(&enabled(48, 60), &other), ChangeKind::Pipeline);
+        }
+    }
+
+    #[test]
+    fn the_repetition_compared_is_the_one_that_applies() {
+        // VIC 6 is always sent twice.
+        let repeated = tmds().with_mode(vic_to_mode(6).unwrap());
+        let stated = repeated
+            .clone()
+            .with_pixel_repetition(PixelRepetition::new(1).unwrap());
+        assert_eq!(kind(&repeated, &stated), ChangeKind::Nothing);
+    }
+
+    #[test]
     fn of_several_changes_the_furthest_reaching_counts() {
         assert!(ChangeKind::Nothing < ChangeKind::Packets);
         assert!(ChangeKind::Packets < ChangeKind::Pipeline);
