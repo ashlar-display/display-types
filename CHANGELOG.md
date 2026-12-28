@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- `group_modes` takes its storage through a new trait, `GroupStorage`, so that a slot can be
+  kept in a caller's own entry beside other things. Every type that is `AsRef<[GroupSlot]>` and
+  `AsMut<[GroupSlot]>` implements it. `Groups` and `ModeGroup` take the storage's type as a new
+  last parameter. Generic code that reads a `ModeGroups` under an `AsRef<[GroupSlot]>` bound
+  now needs `GroupStorage`. `Groups`, `ModeGroup` and `members()` borrow the storage itself, so
+  they are `Send` only where the storage is `Sync`.
 - `ResolvedDisplayConfig` holds more of the video signal a source is to send. `frl_rate` and
   `dsc_required` are now `link` (`LinkMode`), and `vrr_applicable` is `vrr` (`Vrr`, with the range
   of rates); `range`, `colorimetry`, `transfer`, `allm` and `pixel_repetition` are new. `mode` is

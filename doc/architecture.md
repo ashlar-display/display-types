@@ -205,7 +205,7 @@ transitive; each declaration is in exactly one group and every two members of a 
 match, so a declaration without a timing does not bring two differing timings together.
 A later group's leader differs from a member of every earlier group, and the rule's
 differences against it say why they are apart. The groups follow the list's order. The caller owns the
-storage, one `GroupSlot` per declaration (an array, a `Vec` or a slice); a list longer than
+storage, one `GroupSlot` per declaration (an array, a `Vec`, a slice, or the caller's own `GroupStorage`); a list longer than
 it is grouped up to the storage's length and the rest counted by `ungrouped()`, which is the
 grouping of the whole list restricted to that prefix. A group's `representative(&order)`
 is the member the order ranks first.
