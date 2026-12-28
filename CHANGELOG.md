@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- `NoVic`'s variants with fields and `SvdByte::Vic` are `#[non_exhaustive]`: code outside the
+  crate can no longer build them, and a pattern on one needs `..`.
 - `ResolvedDisplayConfig` holds more of the video signal a source is to send. `frl_rate` and
   `dsc_required` are now `link` (`LinkMode`), and `vrr_applicable` is `vrr` (`Vrr`, with the range
   of rates); `range`, `colorimetry`, `transfer`, `allm` and `pixel_repetition` are new. `mode` is

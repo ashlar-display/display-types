@@ -40,6 +40,7 @@ const FIRST_RESERVED_TOP: u8 = 254;
 pub enum SvdByte {
     /// The byte carries a VIC. Whether that VIC names a timing is
     /// [`vic_to_mode`][crate::cea861::vic_to_mode]'s question.
+    #[non_exhaustive]
     Vic {
         /// The Video Identification Code.
         vic: u8,
