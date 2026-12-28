@@ -1,14 +1,7 @@
 //! The shared display vocabulary: capability types, mode sources and the standards' timing
 //! tables, for parsing and negotiation.
 //!
-#![cfg_attr(
-    feature = "alloc",
-    doc = " Provides the [`DisplayCapabilities`] struct and all supporting types produced by"
-)]
-#![cfg_attr(
-    not(feature = "alloc"),
-    doc = " Provides the `DisplayCapabilities` struct and all supporting types produced by"
-)]
+//! Provides the [`DisplayCapabilities`] struct and all supporting types produced by
 //! display data parsers (e.g. EDID, DisplayID) and consumed by negotiation engines, and the
 //! values a source sends beside the mode and the encoding ([`signal`]) and the link it drives
 //! ([`link`]).
@@ -135,13 +128,14 @@ pub use displayid::{
 
 /// Consumer-facing capability types.
 pub mod capabilities;
+pub use capabilities::DisplayCapabilities;
 pub use capabilities::{
     AspectCode, CvtAlgorithm, DisplayIdInterlaceReading, DtdBorderReading, DtdInterlaceReading,
     EdidVersion, FieldRule, InterlaceDecoding, InterlaceReading, PictureAspect, RefreshRate, Scan,
     StereoMode, SyncDefinition, TypeIiiRate, TypeIxStereoMode, VideoMode,
 };
 #[cfg(any(feature = "alloc", feature = "std"))]
-pub use capabilities::{DisplayCapabilities, ExtensionData, ParseWarning};
+pub use capabilities::{ExtensionData, ParseWarning};
 pub use cea861::{HdmiForumFrl, HdmiLanes};
 pub use transfer::TransferPointEncoding;
 #[cfg(any(feature = "alloc", feature = "std"))]

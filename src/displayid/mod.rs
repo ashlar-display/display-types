@@ -59,14 +59,7 @@ pub struct Chromaticity12 {
 /// transmitted on-wire as IEEE 754 half-precision (`f16`) and converted to `f32`
 /// by the decoder before storage. The image size is in
 /// `DisplayIdCapabilities::image_size` (`alloc`/`std`), and the pixel count on
-#[cfg_attr(
-    feature = "alloc",
-    doc = " [`DisplayCapabilities`][crate::DisplayCapabilities] as `native_pixels`."
-)]
-#[cfg_attr(
-    not(feature = "alloc"),
-    doc = " `DisplayCapabilities` as `native_pixels`."
-)]
+/// [`DisplayCapabilities`][crate::DisplayCapabilities] as `native_pixels`.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Default)]

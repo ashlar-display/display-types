@@ -480,14 +480,9 @@ pub struct LvdsAttributes {
 /// A Display Interface Data Block (DisplayID 1.3 §4.12, tag `0Fh`), decoded from its 10-byte
 /// payload by [`from_bytes`][Self::from_bytes].
 ///
-#[cfg_attr(
-    feature = "alloc",
-    doc = " Stored in [`DisplayCapabilities::display_id_interface`][crate::DisplayCapabilities::display_id_interface]."
-)]
-#[cfg_attr(
-    not(feature = "alloc"),
-    doc = " Stored in `DisplayCapabilities::display_id_interface`."
-)]
+/// Stored in [`DisplayCapabilities::display_id_interface`][field].
+///
+/// [field]: crate::DisplayCapabilities::display_id_interface
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -649,14 +644,7 @@ impl TileBezelInfo {
 /// rectangular grid. Each tile reports its own position and dimensions; the host
 /// assembles the full image across all tiles.
 ///
-#[cfg_attr(
-    feature = "alloc",
-    doc = " Stored in [`DisplayCapabilities::tiled_topology`][crate::DisplayCapabilities::tiled_topology]."
-)]
-#[cfg_attr(
-    not(feature = "alloc"),
-    doc = " Stored in `DisplayCapabilities::tiled_topology`."
-)]
+/// Stored in [`DisplayCapabilities::tiled_topology`][crate::DisplayCapabilities::tiled_topology].
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
