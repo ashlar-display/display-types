@@ -42,9 +42,9 @@ pub enum ChangeKind {
     /// encoding, depth and pixel repetition are here too.
     Pipeline,
     /// The link is set up differently: TMDS against FRL, the FRL rate or compression. On TMDS,
-    /// also the pixel clock, encoding, depth or pixel repetition, which a PHY is set up from and
-    /// the character rate follows from. And any change of timing where either mode states no
-    /// pixel clock, since its rate is not known.
+    /// also the pixel clock, encoding, depth or pixel repetition: a PHY is set up from the four,
+    /// and the character rate follows from the first three. And any change of timing where
+    /// either mode states no pixel clock, since its rate is not known.
     Link,
 }
 
