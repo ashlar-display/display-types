@@ -1038,6 +1038,21 @@ mod tests {
     }
 
     #[test]
+    fn each_pair_of_declarations_is_compared_at_most_once() {
+        let mode = VideoMode::new(1920, 1080, 60u32, false);
+        let list = [mode.clone(), mode.clone(), mode.clone(), mode];
+        let compared = core::cell::Cell::new(0);
+        let rule = |_: &VideoMode, _: &VideoMode| {
+            compared.set(compared.get() + 1);
+            None::<()>
+        };
+        let groups = group_modes(&list, &rule, [GroupSlot::EMPTY; 4]);
+        assert_eq!(groups.len(), 1);
+        // Four declarations of one group make six pairs.
+        assert_eq!(compared.get(), 6);
+    }
+
+    #[test]
     fn the_iterators_show_the_slots_and_can_be_cloned() {
         extern crate std;
         let mode = VideoMode::new(1920, 1080, 60u32, false);
