@@ -883,6 +883,39 @@ mod tests {
         }
     }
 
+    /// The fields and their order are what a positional format reads, so they are the same
+    /// in every build: an empty list is written where none is kept.
+    #[test]
+    #[cfg(feature = "serde")]
+    fn a_stereo_block_writes_the_same_fields_in_every_build() {
+        use serde_test::{Token, assert_tokens};
+        assert_tokens(
+            &stereo_block(),
+            &[
+                Token::Struct {
+                    name: "DisplayIdStereoInterface",
+                    len: 4,
+                },
+                Token::Str("tag"),
+                Token::U8(0x10),
+                Token::Str("timing_scope"),
+                Token::UnitVariant {
+                    name: "StereoTimingScope",
+                    variant: "ListedTimingCodesOnly",
+                },
+                Token::Str("method"),
+                Token::UnitVariant {
+                    name: "StereoViewingMethod",
+                    variant: "Proprietary",
+                },
+                Token::Str("timing_codes"),
+                Token::Seq { len: Some(0) },
+                Token::SeqEnd,
+                Token::StructEnd,
+            ],
+        );
+    }
+
     #[test]
     #[cfg(feature = "serde")]
     fn a_stereo_block_loads_with_and_without_its_timing_codes() {
