@@ -21,4 +21,4 @@ jobs:
       issues: write # the mutants issue
     uses: ashlar-display/.github/.github/workflows/mutants.yml@1d5328d09418e99be2fdd7cd5ce9a23bd6f46b77 # v1.5.2
     with:
-      features: '["--all-features", "--no-default-features"]'
+      features: '["--all-features", "--no-default-features", "--no-default-features --features serde"]'
