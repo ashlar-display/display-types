@@ -111,7 +111,9 @@ impl<'de> serde::Deserialize<'de> for PolicyName {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum OrderKind {
-    /// [`ListOrder`], the default.
+    /// [`ListOrder`], the default. On
+    /// [`DisplayCapabilities`][crate::DisplayCapabilities::modes_order] it also stands for no
+    /// order recorded.
     #[default]
     List,
     /// [`EEdidOrder`].

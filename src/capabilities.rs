@@ -1270,7 +1270,7 @@ pub struct DisplayCapabilities {
     // `sort_modes`.
     #[cfg_attr(feature = "serde", serde(default))]
     supported_modes: CountedList<VideoMode>,
-    // Read through `modes_order`; only `sort_modes` records an order other than the list's.
+    // Read through `modes_order`; only `sort_modes` records an order.
     #[cfg_attr(feature = "serde", serde(default))]
     modes_order: crate::OrderKind,
     /// Non-fatal conditions collected from the parser and all handlers.
@@ -1292,8 +1292,9 @@ pub struct DisplayCapabilities {
 }
 
 impl DisplayCapabilities {
-    /// The video modes decoded from the display data, one entry per declaration, in the
-    /// order [`modes_order`][Self::modes_order] names. Always empty without `alloc`, where
+    /// The video modes decoded from the display data, one entry per declaration;
+    /// [`modes_order`][Self::modes_order] says what is recorded about their order. Always
+    /// empty without `alloc`, where
     /// there is nowhere to keep them. An empty list does not say the display declares no
     /// mode: see [`modes_dropped`][Self::modes_dropped].
     pub fn supported_modes(&self) -> &[VideoMode] {
@@ -1307,16 +1308,19 @@ impl DisplayCapabilities {
         self.supported_modes.dropped()
     }
 
-    /// The [`ModeOrder`][crate::ModeOrder] the list was last sorted by, so a result can say
-    /// how its list was ordered: [`OrderKind::List`][crate::OrderKind::List] (the default)
-    /// when it is kept as the modes were given. A serialized result without the field (from
+    /// The [`ModeOrder`][crate::ModeOrder] recorded for the list, so a result can say how
+    /// its list was ordered. [`OrderKind::List`][crate::OrderKind::List] (the default) says
+    /// that none is recorded: the list was never sorted, or was changed since by
+    /// [`push_mode`][Self::push_mode], `set_modes` or `take_modes`, and entries held may
+    /// still be in an earlier sort's order. A serialized result without the field (from
     /// before it existed) loads as [`OrderKind::List`][crate::OrderKind::List].
     pub fn modes_order(&self) -> crate::OrderKind {
         self.modes_order
     }
 
-    /// Adds a mode after those held, and records the list as kept as given. Without `alloc`
-    /// the mode is counted and not kept.
+    /// Adds a mode after those held, and sets [`modes_order`][Self::modes_order] back to
+    /// [`OrderKind::List`][crate::OrderKind::List]. Without `alloc` the mode is counted and
+    /// not kept.
     pub fn push_mode(&mut self, mode: VideoMode) {
         self.supported_modes.push(mode);
         self.modes_order = crate::OrderKind::List;
@@ -1332,14 +1336,16 @@ impl DisplayCapabilities {
 
 #[cfg(any(feature = "alloc", feature = "std"))]
 impl DisplayCapabilities {
-    /// Replaces the list, and records it as kept as given. With
+    /// Replaces the list, and sets [`modes_order`][Self::modes_order] back to
+    /// [`OrderKind::List`][crate::OrderKind::List]. With
     /// [`take_modes`][Self::take_modes] this is how held modes are edited.
     pub fn set_modes(&mut self, modes: crate::prelude::Vec<VideoMode>) {
         self.supported_modes.set(modes);
         self.modes_order = crate::OrderKind::List;
     }
 
-    /// Takes the list out, leaving an empty one recorded as kept as given.
+    /// Takes the list out, leaving an empty one, and sets
+    /// [`modes_order`][Self::modes_order] back to [`OrderKind::List`][crate::OrderKind::List].
     pub fn take_modes(&mut self) -> crate::prelude::Vec<VideoMode> {
         self.modes_order = crate::OrderKind::List;
         self.supported_modes.take()
