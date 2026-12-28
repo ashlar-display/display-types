@@ -193,9 +193,11 @@ fn as_carried(mode: &VideoMode) -> (VideoMode, Option<PixelRepetition>) {
 }
 
 /// A serialized configuration as read, before its mode is put in the form the link carries.
-#[cfg(feature = "serde")]
-#[derive(serde::Deserialize)]
-#[serde(rename = "ResolvedDisplayConfig")]
+///
+/// Compiled for the tests of every build too, so that they cover the conversion.
+#[cfg(any(feature = "serde", test))]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename = "ResolvedDisplayConfig"))]
 struct Stored {
     mode: VideoMode,
     color_encoding: ColorFormat,
@@ -209,7 +211,7 @@ struct Stored {
     pixel_repetition: Option<PixelRepetition>,
 }
 
-#[cfg(feature = "serde")]
+#[cfg(any(feature = "serde", test))]
 impl From<Stored> for ResolvedDisplayConfig {
     fn from(stored: Stored) -> Self {
         let (mode, added) = as_carried(&stored.mode);
@@ -411,6 +413,41 @@ mod tests {
             let cfg = config(vic_to_mode(vic).unwrap()).with_pixel_repetition(three);
             assert_eq!(cfg.effective_pixel_repetition(), three, "VIC {vic}");
         }
+    }
+
+    #[test]
+    fn a_configuration_as_read_is_the_one_the_constructor_makes() {
+        let link = LinkMode::Frl {
+            rate: FrlRate::Rate6Gbps4Lanes,
+            dsc: None,
+        };
+        let vrr = Vrr::Permitted(VrrRange::new(48, 60));
+        let one = PixelRepetition::new(1).unwrap();
+        let stored = Stored {
+            mode: unrepeated_480i(),
+            color_encoding: ColorFormat::YCbCr422,
+            bit_depth: ColorBitDepth::Depth12,
+            link,
+            range: SignalRange::Limited,
+            colorimetry: SignalColorimetry::Bt601,
+            transfer: Eotf::Hlg,
+            allm: true,
+            vrr,
+            pixel_repetition: Some(one),
+        };
+        let built = ResolvedDisplayConfig::new(
+            unrepeated_480i(),
+            ColorFormat::YCbCr422,
+            ColorBitDepth::Depth12,
+            link,
+            SignalRange::Limited,
+        )
+        .with_colorimetry(SignalColorimetry::Bt601)
+        .with_transfer(Eotf::Hlg)
+        .with_allm(true)
+        .with_vrr(vrr)
+        .with_pixel_repetition(one);
+        assert_eq!(ResolvedDisplayConfig::from(stored), built);
     }
 
     #[cfg(feature = "serde")]
