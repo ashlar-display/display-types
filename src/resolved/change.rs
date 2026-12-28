@@ -1,6 +1,7 @@
 //! What differs between two resolved configurations.
 
 use super::ResolvedDisplayConfig;
+use crate::signal::vic_of_sent_timing;
 use crate::{
     CvtAlgorithm, LinkMode, RefreshRate, Scan, StereoMode, SyncDefinition, VideoMode, Vrr, VrrRange,
 };
@@ -26,8 +27,9 @@ pub enum ChangeKind {
     /// Nothing that is sent differs. A variable refresh rate that is permitted and not enabled,
     /// and how a mode was declared or read, are not sent.
     Nothing,
-    /// Only what the packets beside the video say differs: the picture aspect, the transfer
-    /// function or ALLM.
+    /// Only what the packets beside the video say differs: the picture aspect, the VIC or
+    /// HDMI VIC that carries the mode ([`mode_to_vic`][crate::cea861::mode_to_vic], an assumed
+    /// interlace reading taken as it is), the transfer function or ALLM.
     Packets,
     /// The link is set up as before, and the video on it differs: the mode's timing, the range,
     /// the colorimetry, or whether and between which rates the refresh rate varies. On FRL, the
@@ -83,6 +85,7 @@ impl ResolvedDisplayConfig {
         {
             ChangeKind::Pipeline
         } else if mode.picture_aspect != new.mode.picture_aspect
+            || sent_codes(mode) != sent_codes(&new.mode)
             || *transfer != new.transfer
             || *allm != new.allm
         {
@@ -91,6 +94,14 @@ impl ResolvedDisplayConfig {
             ChangeKind::Nothing
         }
     }
+}
+
+/// The VIC and HDMI_VIC that carry `mode` as it is sent, which packets name. A mode's source can
+/// say which, where the timing alone does not.
+fn sent_codes(mode: &VideoMode) -> Option<(u8, Option<u8>)> {
+    vic_of_sent_timing(mode)
+        .ok()
+        .map(|found| (found.vic, found.hdmi_vic))
 }
 
 /// The range of rates the refresh rate varies between, where it does.
@@ -388,6 +399,30 @@ mod tests {
         let hdr = tmds().with_transfer(Eotf::Pq);
         assert_eq!(kind(&tmds(), &hdr), ChangeKind::Packets);
         assert_eq!(kind(&tmds(), &tmds().with_allm(true)), ChangeKind::Packets);
+    }
+
+    #[test]
+    fn another_vic_for_the_same_timing_is_a_packet_change() {
+        // VIC 2 and VIC 3 are one timing, at 4:3 and 16:9; neither mode states an aspect.
+        let named = |vic| {
+            let mut mode = vic_to_mode(vic).unwrap();
+            mode.picture_aspect = None;
+            tmds().with_mode(mode)
+        };
+        assert_eq!(kind(&named(2), &named(3)), ChangeKind::Packets);
+    }
+
+    #[test]
+    fn an_assumed_interlace_reading_is_carried_by_the_same_vic() {
+        // VIC 5, 1080i60, as a parser gives it when nothing settles how to read it.
+        let stated = tmds().with_mode(vic_to_mode(5).unwrap());
+        let assumed = with(&stated, |mode| {
+            mode.source = None;
+            mode.interlace_reading = Some(InterlaceReading::Assumed(InterlaceDecoding::Dtd(
+                crate::DtdInterlaceReading::FieldLines,
+            )));
+        });
+        assert_eq!(kind(&stated, &assumed), ChangeKind::Nothing);
     }
 
     #[test]
