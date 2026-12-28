@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `DisplayCapabilities` is re-exported at the crate root in every build, not only with `alloc`
   or `std`. Its fields that need `alloc` still do.
+- `cea861::Audio3dChannels` and `cea861::Audio3dSpeakerAllocation` likewise.
 - `ResolvedDisplayConfig::change_kind`, which says what differs between two configurations: a
   `ChangeKind` of `Nothing`, `Packets`, `Pipeline` or `Link`, ordered as listed.
 - `HdmiForumSinkCap::dc_420`, the depths of a block's YCbCr 4:2:0 deep color flags, and
