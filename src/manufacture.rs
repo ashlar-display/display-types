@@ -93,6 +93,7 @@ impl TryFrom<[u8; 3]> for ManufacturerId {
 }
 
 /// Bytes that are no [`ManufacturerId`]: not all three are ASCII uppercase letters.
+#[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NotAManufacturerId {
@@ -209,6 +210,18 @@ mod tests {
             Err(NotAManufacturerId {
                 bytes: [0xFF, 0x00, 0x00]
             })
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "serde")]
+    fn not_a_manufacturer_id_serde_wire_format_names_the_bytes() {
+        let error = NotAManufacturerId { bytes: *b"del" };
+        let json = serde_json::to_string(&error).unwrap();
+        assert_eq!(json, r#"{"bytes":[100,101,108]}"#);
+        assert_eq!(
+            serde_json::from_str::<NotAManufacturerId>(&json).unwrap(),
+            error
         );
     }
 
