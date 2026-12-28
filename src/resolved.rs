@@ -224,7 +224,9 @@ impl From<Stored> for ResolvedDisplayConfig {
 mod tests {
     use super::*;
     use crate::cea861::vic_to_mode;
-    use crate::{FrlRate, VrrRange};
+    use crate::{
+        DisplayIdInterlaceReading, FrlRate, InterlaceDecoding, InterlaceReading, VrrRange,
+    };
 
     fn config(mode: VideoMode) -> ResolvedDisplayConfig {
         ResolvedDisplayConfig::new(
@@ -383,6 +385,17 @@ mod tests {
     }
 
     #[test]
+    fn an_assumed_interlace_reading_does_not_lose_the_repetition() {
+        // As a parser gives a DisplayID interlaced timing when nothing settles how to read it.
+        let mut mode = vic_to_mode(6).unwrap();
+        mode.source = None;
+        mode.interlace_reading = Some(InterlaceReading::Assumed(InterlaceDecoding::DisplayId(
+            DisplayIdInterlaceReading::FrameActive,
+        )));
+        assert_eq!(config(mode).effective_pixel_repetition().get(), 1);
+    }
+
+    #[test]
     fn a_stated_repetition_is_the_effective_one() {
         let three = PixelRepetition::new(3).unwrap();
         for vic in [6, 16] {
@@ -393,12 +406,42 @@ mod tests {
 
     #[cfg(feature = "serde")]
     #[test]
-    fn a_configuration_loads_as_it_was_stored() {
-        let cfg = config(vic_to_mode(16).unwrap())
-            .with_transfer(Eotf::Hlg)
-            .with_vrr(Vrr::Permitted(VrrRange::new(48, 60)));
-        let json = serde_json::to_string(&cfg).unwrap();
-        let loaded: ResolvedDisplayConfig = serde_json::from_str(&json).unwrap();
+    fn the_stored_form_of_every_field_is_pinned() {
+        let cfg = ResolvedDisplayConfig::new(
+            vic_to_mode(16).unwrap(),
+            ColorFormat::YCbCr422,
+            ColorBitDepth::Depth12,
+            LinkMode::Frl {
+                rate: FrlRate::Rate6Gbps4Lanes,
+                dsc: Some(crate::DscConfig::new()),
+            },
+            SignalRange::Limited,
+        )
+        .with_colorimetry(SignalColorimetry::Bt2020)
+        .with_transfer(Eotf::Pq)
+        .with_allm(true)
+        .with_vrr(Vrr::Enabled(VrrRange::new(48, 120)))
+        .with_pixel_repetition(PixelRepetition::new(2).unwrap());
+
+        // Everything but the mode, whose form is `VideoMode`'s.
+        let mut stored = serde_json::to_value(&cfg).unwrap();
+        let mode = stored.as_object_mut().unwrap().remove("mode").unwrap();
+        let expected = serde_json::json!({
+            "color_encoding": "YCbCr422",
+            "bit_depth": "Depth12",
+            "link": {"Frl": {"rate": "Rate6Gbps4Lanes", "dsc": {}}},
+            "range": "Limited",
+            "colorimetry": "Bt2020",
+            "transfer": "Pq",
+            "allm": true,
+            "vrr": {"Enabled": {"min_hz": 48, "max_hz": 120}},
+            "pixel_repetition": 2,
+        });
+        assert_eq!(stored, expected);
+
+        let mut stored = expected;
+        stored["mode"] = mode;
+        let loaded: ResolvedDisplayConfig = serde_json::from_value(stored).unwrap();
         assert_eq!(loaded, cfg);
     }
 
