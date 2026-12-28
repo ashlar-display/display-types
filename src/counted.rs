@@ -54,6 +54,29 @@ impl<T> CountedList<T> {
     pub(crate) fn dropped(&self) -> u16 {
         self.dropped
     }
+
+    pub(crate) fn as_mut_slice(&mut self) -> &mut [T] {
+        #[cfg(any(feature = "alloc", feature = "std"))]
+        {
+            &mut self.items
+        }
+        #[cfg(not(any(feature = "alloc", feature = "std")))]
+        {
+            &mut []
+        }
+    }
+
+    /// Replaces the stored entries. The count is left as it is.
+    #[cfg(any(feature = "alloc", feature = "std"))]
+    pub(crate) fn set(&mut self, items: Vec<T>) {
+        self.items = items;
+    }
+
+    /// Takes the stored entries out. The count is left as it is.
+    #[cfg(any(feature = "alloc", feature = "std"))]
+    pub(crate) fn take(&mut self) -> Vec<T> {
+        core::mem::take(&mut self.items)
+    }
 }
 
 impl<T> Default for CountedList<T> {
@@ -146,6 +169,21 @@ mod tests {
     fn prints_as_a_slice() {
         use crate::alloc::format;
         assert_eq!(format!("{:?}", two()), "[7, 9]");
+    }
+
+    #[test]
+    #[cfg(any(feature = "alloc", feature = "std"))]
+    fn entries_are_changed_replaced_and_taken() {
+        use crate::alloc::vec;
+        let mut list = two();
+        list.as_mut_slice().reverse();
+        assert_eq!(list.as_slice(), [9, 7]);
+        list.dropped = 4;
+        list.set(vec![1]);
+        assert_eq!(list.as_slice(), [1]);
+        assert_eq!(list.take(), [1]);
+        assert!(list.as_slice().is_empty());
+        assert_eq!(list.dropped(), 4);
     }
 
     #[test]

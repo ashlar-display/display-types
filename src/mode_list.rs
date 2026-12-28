@@ -1386,15 +1386,13 @@ mod tests {
     fn display_capabilities_group_every_declaration() {
         use crate::DisplayCapabilities;
         use crate::cea861::vic_to_mode;
-        let mut caps = DisplayCapabilities {
-            supported_modes: crate::prelude::Vec::from([
-                vic_to_mode(16).unwrap(),
-                VideoMode::new(1920, 1080, 60u32, false), // VIC 16 known by size and rate
-                vic_to_mode(4).unwrap(),
-                vic_to_mode(16).unwrap(), // VIC 16 again
-            ]),
-            ..Default::default()
-        };
+        let mut caps = DisplayCapabilities::default();
+        caps.set_modes(crate::prelude::Vec::from([
+            vic_to_mode(16).unwrap(),
+            VideoMode::new(1920, 1080, 60u32, false), // VIC 16 known by size and rate
+            vic_to_mode(4).unwrap(),
+            vic_to_mode(16).unwrap(), // VIC 16 again
+        ]));
         let groups = caps.mode_groups(&ExactTiming);
         assert_eq!(
             (groups.len(), groups.grouped(), groups.ungrouped()),
@@ -1405,9 +1403,11 @@ mod tests {
         assert!(first.representative(&DetailOrder).pixel_clock_khz.is_some());
 
         // Storage for every declaration, however many.
-        caps.supported_modes = (0..300u16)
-            .map(|w| VideoMode::new(640 + w, 480, 60u32, false))
-            .collect();
+        caps.set_modes(
+            (0..300u16)
+                .map(|w| VideoMode::new(640 + w, 480, 60u32, false))
+                .collect(),
+        );
         let groups = caps.mode_groups(&ExactTiming);
         assert_eq!((groups.len(), groups.ungrouped()), (300, 0));
     }
@@ -1415,9 +1415,8 @@ mod tests {
     #[test]
     fn the_list_order_is_the_default_kind() {
         assert_eq!(OrderKind::default(), OrderKind::List);
-        #[cfg(any(feature = "alloc", feature = "std"))]
         assert_eq!(
-            crate::DisplayCapabilities::default().modes_order,
+            crate::DisplayCapabilities::default().modes_order(),
             OrderKind::List
         );
     }

@@ -85,8 +85,8 @@ assert!(found.caveats().is_empty());
 
 With neither `std` nor `alloc` the crate compiles in bare `no_std` mode. These are
 there: the timing tables and formulas, mode sources, ordering and
-grouping a list of modes (into storage the caller provides), and `DisplayCapabilities`
-without its list fields. `serde` builds with or without `alloc`.
+grouping a list of modes (into storage the caller provides), and `DisplayCapabilities`,
+which keeps no list there. `serde` builds with or without `alloc`.
 
 ## Stack position
 

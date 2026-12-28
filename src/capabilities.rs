@@ -1,3 +1,4 @@
+use crate::counted::CountedList;
 use crate::mode_source::ModeSource;
 
 /// A reference-counted, type-erased warning value.
@@ -1234,9 +1235,10 @@ pub struct DisplayCapabilities {
     /// preferred timing, the base block holds no timing descriptor, or the descriptor's
     /// geometry does not decode; the decoder reports the last two as warnings. Extension
     /// blocks never fill it. With `alloc` the same declaration is also in
-    /// `supported_modes`, with the same source, beside any other declaration of the mode.
+    /// [`supported_modes`][Self::supported_modes], with the same source, beside any other
+    /// declaration of the mode.
     ///
-    /// Available in every build, unlike `supported_modes`.
+    /// Available without `alloc` too, where no list is kept.
     ///
     /// Set by the base block's decoder, together with
     /// [`preferred_image_size_mm`][Self::preferred_image_size_mm], replacing earlier values.
@@ -1254,7 +1256,7 @@ pub struct DisplayCapabilities {
     ///
     /// Available in every build. A source is recorded whether or not its timing gave a mode
     /// (an undecodable descriptor, or one a full static mode list dropped), so a lookup of a
-    /// source in `supported_modes` (with `alloc`) can find nothing. A timing
+    /// source in [`supported_modes`][Self::supported_modes] can find nothing. A timing
     /// without an EDID block records nothing. Sources that did not fit are counted in
     /// [`dropped`][crate::SourceList::dropped]. Which timing
     /// [`preferred_timing`][Self::preferred_timing] names is not decided here.
@@ -1264,17 +1266,13 @@ pub struct DisplayCapabilities {
     pub timing_formula: Option<crate::timing::TimingFormula>,
     /// DCM polynomial coefficients.
     pub color_management: Option<crate::color::ColorManagementData>,
-    /// Video modes decoded from the display data, kept in the order
-    /// [`modes_order`][Self::modes_order] names.
-    #[cfg(any(feature = "alloc", feature = "std"))]
-    pub supported_modes: crate::prelude::Vec<VideoMode>,
-    /// The [`ModeOrder`][crate::ModeOrder] [`supported_modes`][Self::supported_modes] was
-    /// kept in, so a result can say how its list was ordered: [`OrderKind::List`][crate::OrderKind::List] (the
-    /// default) when the decoder kept it as the declarations come. A serialized result
-    /// without the field (from before it existed) loads as [`OrderKind::List`][crate::OrderKind::List].
-    #[cfg(any(feature = "alloc", feature = "std"))]
+    // Read through `supported_modes`, written through `push_mode`, `set_modes` and
+    // `sort_modes`.
     #[cfg_attr(feature = "serde", serde(default))]
-    pub modes_order: crate::OrderKind,
+    supported_modes: CountedList<VideoMode>,
+    // Read through `modes_order`; only `sort_modes` records an order other than the list's.
+    #[cfg_attr(feature = "serde", serde(default))]
+    modes_order: crate::OrderKind,
     /// Non-fatal conditions collected from the parser and all handlers.
     ///
     /// Not serialized — use a custom handler to map warnings to a serializable form.
@@ -1293,8 +1291,60 @@ pub struct DisplayCapabilities {
     pub extension_data: crate::prelude::Vec<(u8, crate::prelude::Arc<dyn ExtensionData>)>,
 }
 
+impl DisplayCapabilities {
+    /// The video modes decoded from the display data, one entry per declaration, in the
+    /// order [`modes_order`][Self::modes_order] names. Always empty without `alloc`, where
+    /// there is nowhere to keep them. An empty list does not say the display declares no
+    /// mode: see [`modes_dropped`][Self::modes_dropped].
+    pub fn supported_modes(&self) -> &[VideoMode] {
+        self.supported_modes.as_slice()
+    }
+
+    /// How many modes were given to this value and not kept, up to `u16::MAX`: always 0
+    /// with `alloc`. It counts what this value was given, which without `alloc` need not be
+    /// every mode the display declares. It is not serialized.
+    pub fn modes_dropped(&self) -> u16 {
+        self.supported_modes.dropped()
+    }
+
+    /// The [`ModeOrder`][crate::ModeOrder] the list was last sorted by, so a result can say
+    /// how its list was ordered: [`OrderKind::List`][crate::OrderKind::List] (the default)
+    /// when it is kept as the modes were given. A serialized result without the field (from
+    /// before it existed) loads as [`OrderKind::List`][crate::OrderKind::List].
+    pub fn modes_order(&self) -> crate::OrderKind {
+        self.modes_order
+    }
+
+    /// Adds a mode after those held, and records the list as kept as given. Without `alloc`
+    /// the mode is counted and not kept.
+    pub fn push_mode(&mut self, mode: VideoMode) {
+        self.supported_modes.push(mode);
+        self.modes_order = crate::OrderKind::List;
+    }
+
+    /// Sorts the list by `order`, stably, with [`sort_modes`][crate::sort_modes], and records
+    /// the order's kind.
+    pub fn sort_modes<O: crate::ModeOrder + ?Sized>(&mut self, order: &O) {
+        crate::sort_modes(self.supported_modes.as_mut_slice(), order);
+        self.modes_order = order.kind();
+    }
+}
+
 #[cfg(any(feature = "alloc", feature = "std"))]
 impl DisplayCapabilities {
+    /// Replaces the list, and records it as kept as given. With
+    /// [`take_modes`][Self::take_modes] this is how held modes are edited.
+    pub fn set_modes(&mut self, modes: crate::prelude::Vec<VideoMode>) {
+        self.supported_modes.set(modes);
+        self.modes_order = crate::OrderKind::List;
+    }
+
+    /// Takes the list out, leaving an empty one recorded as kept as given.
+    pub fn take_modes(&mut self) -> crate::prelude::Vec<VideoMode> {
+        self.modes_order = crate::OrderKind::List;
+        self.supported_modes.take()
+    }
+
     /// Groups [`supported_modes`][Self::supported_modes] into modes by `rule`, with
     /// [`group_modes`][crate::group_modes]: which declarations are one mode is the caller's
     /// rule ([`ExactTiming`][crate::ExactTiming] or its own), and each group's representative
@@ -1315,8 +1365,8 @@ impl DisplayCapabilities {
     ) -> crate::ModeGroups<core::slice::Iter<'_, VideoMode>, crate::prelude::Vec<crate::GroupSlot>>
     {
         let mut storage = crate::prelude::Vec::new();
-        storage.resize(self.supported_modes.len(), crate::GroupSlot::EMPTY);
-        crate::group_modes(&self.supported_modes, rule, storage)
+        storage.resize(self.supported_modes().len(), crate::GroupSlot::EMPTY);
+        crate::group_modes(self.supported_modes(), rule, storage)
     }
 
     /// Returns an iterator over all collected warnings.
@@ -1890,5 +1940,87 @@ mod aspect_tests {
         }
         assert_eq!(PictureAspect::from_size(0, 1080), None);
         assert_eq!(PictureAspect::from_size(1920, 0), None);
+    }
+}
+
+#[cfg(test)]
+mod mode_list_tests {
+    use super::*;
+    use crate::{DetailOrder, OrderKind};
+
+    fn mode(width: u16) -> VideoMode {
+        VideoMode::new(width, 480, 60u32, false)
+    }
+
+    fn kept(caps: &DisplayCapabilities) -> usize {
+        caps.supported_modes().len() + usize::from(caps.modes_dropped())
+    }
+
+    #[test]
+    fn a_pushed_mode_is_kept_or_counted() {
+        let mut caps = DisplayCapabilities::default();
+        caps.push_mode(mode(640));
+        assert_eq!(kept(&caps), 1);
+        let stored = usize::from(cfg!(any(feature = "alloc", feature = "std")));
+        assert_eq!(caps.supported_modes().len(), stored);
+    }
+
+    #[test]
+    fn only_sorting_records_an_order() {
+        let mut caps = DisplayCapabilities::default();
+        caps.push_mode(mode(640));
+        caps.sort_modes(&DetailOrder);
+        assert_eq!(caps.modes_order(), OrderKind::Detail);
+        caps.push_mode(mode(800));
+        assert_eq!(caps.modes_order(), OrderKind::List);
+    }
+
+    #[test]
+    #[cfg(any(feature = "alloc", feature = "std"))]
+    fn modes_are_sorted_taken_and_set() {
+        let mut caps = DisplayCapabilities::default();
+        caps.push_mode(mode(640));
+        caps.push_mode(mode(800));
+        let wider_first = |a: &VideoMode, b: &VideoMode| b.width.cmp(&a.width);
+        caps.sort_modes(&wider_first);
+        assert_eq!(caps.supported_modes(), [mode(800), mode(640)]);
+        assert_eq!(caps.modes_order(), OrderKind::Custom(None));
+        let mut modes = caps.take_modes();
+        assert_eq!(caps.modes_order(), OrderKind::List);
+        assert!(caps.supported_modes().is_empty());
+        modes.pop();
+        caps.sort_modes(&DetailOrder);
+        caps.set_modes(modes);
+        assert_eq!(caps.supported_modes(), [mode(800)]);
+        assert_eq!(caps.modes_order(), OrderKind::List);
+    }
+
+    /// The fields and their order are what a positional format reads, so they are the same
+    /// in every build: an empty list is written where none is kept.
+    #[test]
+    #[cfg(feature = "serde")]
+    fn the_list_and_its_order_are_written_in_every_build() {
+        let json = serde_json::to_string(&DisplayCapabilities::default()).unwrap();
+        let tail = r#""color_management":null,"supported_modes":[],"modes_order":"List""#;
+        assert!(json.contains(tail), "{json}");
+    }
+
+    /// Data a build without `alloc` wrote earlier has neither field, and a build without
+    /// `alloc` counts the modes of data that has them.
+    #[test]
+    #[cfg(feature = "serde")]
+    fn capabilities_load_with_and_without_the_list() {
+        let mut value = serde_json::to_value(DisplayCapabilities::default()).unwrap();
+        let fields = value.as_object_mut().unwrap();
+        fields["supported_modes"] = serde_json::json!([serde_json::to_value(mode(640)).unwrap()]);
+        let with: DisplayCapabilities = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(kept(&with), 1);
+
+        let fields = value.as_object_mut().unwrap();
+        fields.remove("supported_modes").unwrap();
+        fields.remove("modes_order").unwrap();
+        let without: DisplayCapabilities = serde_json::from_value(value).unwrap();
+        assert_eq!(kept(&without), 0);
+        assert_eq!(without.modes_order(), OrderKind::List);
     }
 }

@@ -130,7 +130,7 @@ pub struct Cea861Capabilities {
     ///
     /// Each entry is `(vic_number, is_native)`. VICs beyond the range of the
     /// built-in lookup table are included here but do not produce an entry in
-    /// `DisplayCapabilities::supported_modes`.
+    /// `DisplayCapabilities::supported_modes()`.
     ///
     /// Entries are in descriptor order, and a parser keeps one for a reserved byte
     /// ([`SvdByte::Reserved`][super::SvdByte::Reserved]) too, as the byte itself and not

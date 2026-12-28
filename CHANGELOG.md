@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- `DisplayCapabilities`' `supported_modes` and `modes_order` are no longer public fields.
+  `supported_modes()`, `modes_order()`, `push_mode` and `sort_modes` are there in every build;
+  without `alloc`, where no mode is kept, `modes_dropped()` counts those given. `set_modes` and
+  `take_modes`, with `alloc`, replace and remove the list. Only `sort_modes` records an order:
+  `push_mode` and `set_modes` record the list as kept as given.
+- The serialized form of `DisplayCapabilities` changes for these fields only without `alloc`:
+  they are now written, the list empty, and read, so data with a mode that build cannot parse
+  fails to load, where the field was ignored. Data such a build wrote earlier lacks them: in a
+  self-describing format such as JSON it loads, with `alloc` too; in a positional format it fails
+  to load, or loads as other values without an error.
 - `DisplayIdStereoInterface::timing_codes` is no longer a public field: `timing_codes()` reads
   the codes and `push_timing_code` adds one, in every build. Without `alloc`, where none is kept,
   `timing_codes_dropped()` counts them. The count is part of equality and is not serialized, so
