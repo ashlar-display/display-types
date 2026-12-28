@@ -33,8 +33,10 @@ grouped unless the caller asks.
   modes, and the decoded CTA-861 and DisplayID blocks. A parser fills it; it is the input
   of negotiation.
 - **[`ResolvedDisplayConfig`]** — one configuration chosen to drive the sink: the video
-  mode, color encoding and bit depth, the FRL rate (or TMDS), and whether DSC and VRR
-  apply. A negotiation engine produces it; drivers and InfoFrame encoders consume it.
+  mode, color encoding and bit depth, the link (TMDS, or FRL with its rate and DSC), the
+  range, colorimetry, transfer function and pixel repetition, and whether ALLM and a variable
+  refresh rate are on. A negotiation engine produces it, or a caller builds it; drivers and
+  InfoFrame encoders consume it.
 
 Each model lives here rather than in the crate that produces it, so a consumer does not
 depend on the producer: negotiation does not depend on the parser, and a driver does not
@@ -274,15 +276,15 @@ chosen and recorded as chosen.
 
 **What it answers, and what it leaves.** The lookup says which VIC and HDMI_VIC carry the
 mode's timing, and how sure it is. Which one to send (the AVI VIC or the HDMI_VIC, under the
-sink's capabilities, 3D or an HF-VSIF), which member of an aspect pair, and the pixel
-repetition a VIC requires are the InfoFrame builder's.
+sink's capabilities, 3D or an HF-VSIF) and which member of an aspect pair are the InfoFrame
+builder's.
 
-**Pixel repetition is a second VIC-indexed table, and it is the builder's.** Which VICs
-require repetition (the 1440-wide and 2880-wide ones) and which allow it is VIC data, like
-this crate's tables, but it is a claim about what a source must send, so it needs its own
-citations, and display-types does not hold it: the decision to put VIC facts here stops at
-what the lookup needs to match a timing. `vic_to_mode` gives the full-width, full-clock mode
-and says nothing about repetition.
+**Pixel repetition is a second VIC-indexed table, `vic_pixel_repetitions`.** Which VICs
+require repetition and which allow it is VIC data, like the mode tables, but it is a claim
+about what a source must send, so it has its own citations, on the function. The lookup does
+not use it: `vic_to_mode` gives the full-width, full-clock mode and says nothing about
+repetition. `ResolvedDisplayConfig::effective_pixel_repetition` gives the number that applies
+to a configuration.
 
 **What the move changes in piaf.** `hdmi_vic_to_mode` moves here and gives
 `source: Some(ModeSource::Table(TimingCode::HdmiVic(n)))`. piaf's own function left `source`
@@ -543,7 +545,7 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
   `PixelRepetitionImplied`. Another width is not an unrepeated form: a 2880-wide VIC halved to
   1440 would equal a 1440-wide VIC's own timing, and claim it when a setting had refused it.
   The match says the format, not what is sent: the factor is the VIC's width over 720, and
-  the repetition the link needs is the InfoFrame builder's (above). No source matches the unrepeated form from a descriptor:
+  how often each pixel is sent is a separate question (`vic_pixel_repetitions`, above). No source matches the unrepeated form from a descriptor:
   NVIDIA, Tegra and Qualcomm hold these VICs at full width [2][3][4], and Linux holds them at
   720 with `DBLCLK`, a flag no descriptor sets [1]. So the behaviour is chosen, recorded as
   chosen, with every source's as the setting: `repetition` is `Implied` (the default) or
