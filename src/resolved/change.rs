@@ -73,12 +73,11 @@ impl ResolvedDisplayConfig {
         let recoded = *color_encoding != new.color_encoding
             || *bit_depth != new.bit_depth
             || self.effective_pixel_repetition() != new.effective_pixel_repetition();
-        let unclocked = mode.pixel_clock_khz.is_none() || new.mode.pixel_clock_khz.is_none();
+        let unclocked = clock(mode).is_none() || clock(&new.mode).is_none();
 
         if *link != new.link
             || (retimed && unclocked)
-            || (*link == LinkMode::Tmds
-                && (recoded || mode.pixel_clock_khz != new.mode.pixel_clock_khz))
+            || (*link == LinkMode::Tmds && (recoded || clock(mode) != clock(&new.mode)))
         {
             ChangeKind::Link
         } else if retimed
@@ -100,6 +99,11 @@ impl ResolvedDisplayConfig {
             ChangeKind::Nothing
         }
     }
+}
+
+/// The pixel clock `mode` states; a clock of 0 states none, as for the VIC lookup.
+fn clock(mode: &VideoMode) -> Option<u32> {
+    mode.pixel_clock_khz.filter(|&khz| khz != 0)
 }
 
 /// The VIC and HDMI_VIC that carry `mode` as it is sent, which packets name. A mode's source can
@@ -154,7 +158,7 @@ impl From<&VideoMode> for Timing {
             interlace_reading: _,
             stereo,
             sync,
-            pixel_clock_khz,
+            pixel_clock_khz: _,
             source: _,
             cvt_algorithm,
             // What a declaration says the timing can also be sent as.
@@ -164,6 +168,7 @@ impl From<&VideoMode> for Timing {
             // Stated in a packet, not part of the timing.
             picture_aspect: _,
         } = *mode;
+        let pixel_clock_khz = clock(mode);
         let in_full = pixel_clock_khz.is_some() && h_blank.is_some() && v_blank.is_some();
         Self {
             width,
@@ -480,6 +485,21 @@ mod tests {
             .clone()
             .with_pixel_repetition(PixelRepetition::new(1).unwrap());
         assert_eq!(kind(&repeated, &stated), ChangeKind::Nothing);
+    }
+
+    #[test]
+    fn a_clock_of_zero_states_none() {
+        let zero = with(&frl(), |mode| mode.pixel_clock_khz = Some(0));
+        let none = with(&frl(), |mode| mode.pixel_clock_khz = None);
+        assert_eq!(kind(&zero, &none), ChangeKind::Nothing);
+        let zero = with(&tmds(), |mode| mode.pixel_clock_khz = Some(0));
+        let none = with(&tmds(), |mode| mode.pixel_clock_khz = None);
+        assert_eq!(kind(&zero, &none), ChangeKind::Nothing);
+        for change in [(|mode| mode.width += 1) as fn(&mut VideoMode), |mode| {
+            mode.refresh_rate = None
+        }] {
+            assert_eq!(kind(&zero, &with(&zero, change)), ChangeKind::Link);
+        }
     }
 
     #[test]
