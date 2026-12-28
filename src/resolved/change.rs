@@ -10,7 +10,9 @@ use crate::{
 /// [`change_kind`][ResolvedDisplayConfig::change_kind] finds it.
 ///
 /// The kinds are ordered from [`Nothing`][Self::Nothing] to [`Link`][Self::Link], so the largest
-/// of several changes is the one that reaches furthest.
+/// of several changes is the one that reaches furthest. A kind does not say that nothing of a
+/// lower one differs: at [`Pipeline`][Self::Pipeline] and [`Link`][Self::Link], take what the
+/// packets say to have changed too.
 ///
 /// A kind says what differs, not what a source has to do about it. In particular none says that
 /// a link may stay up while the source changes over: Linux's i915 and amdgpu take the link down
