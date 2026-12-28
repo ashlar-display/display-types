@@ -1309,10 +1309,10 @@ impl DisplayCapabilities {
     }
 
     /// The [`ModeOrder`][crate::ModeOrder] recorded for the list, so a result can say how
-    /// its list was ordered. [`OrderKind::List`][crate::OrderKind::List] (the default) says
-    /// that none is recorded: the list was never sorted, or was changed since by
-    /// [`push_mode`][Self::push_mode], `set_modes` or `take_modes`, and entries held may
-    /// still be in an earlier sort's order. A serialized result without the field (from
+    /// its list was ordered. [`OrderKind::List`][crate::OrderKind::List] (the default)
+    /// records no order beyond the list's own: nothing sorted it by another,
+    /// [`push_mode`][Self::push_mode], `set_modes` or `take_modes` changed it since, or a
+    /// later sort panicked. Entries held may still be in an earlier sort's order. A serialized result without the field (from
     /// before it existed) loads as [`OrderKind::List`][crate::OrderKind::List].
     pub fn modes_order(&self) -> crate::OrderKind {
         self.modes_order
