@@ -177,17 +177,20 @@ impl NearMiss {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NoVic {
     /// The timing is no VIC's. `nearest` says how near it came.
+    #[non_exhaustive]
     NotACtaTiming {
         /// The VIC that differs in the fewest compared fields, and those fields.
         nearest: NearMiss,
     },
     /// The mode lacks what a match needs.
+    #[non_exhaustive]
     Undetermined {
         /// What is lacking.
         missing: VicMissing,
     },
     /// The mode says it is VIC `vic` (or that VIC's HDMI_VIC), and its timing is no VIC's;
     /// without a detailed timing, its width, height, scan or rate differ from `vic`'s.
+    #[non_exhaustive]
     SourceVicMismatch {
         /// The VIC the mode carries.
         vic: u8,
@@ -196,6 +199,7 @@ pub enum NoVic {
     },
     /// The timing is VIC `vic`'s, and the mode's `picture_aspect` is neither its nor its
     /// pair's, under `AspectRule::Strict`.
+    #[non_exhaustive]
     AspectMismatch {
         /// The VIC whose timing the mode has.
         vic: u8,

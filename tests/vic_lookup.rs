@@ -273,12 +273,10 @@ fn every_failure_is_reached_and_read() {
     let mut off = bare(16);
     off.h_front_porch += 1;
     let err = mode_to_vic(&off).unwrap_err();
-    assert_eq!(
-        err,
-        NoVic::NotACtaTiming {
-            nearest: NearMiss::new(16, TimingFields::H_FRONT_PORCH)
-        }
-    );
+    let NoVic::NotACtaTiming { nearest, .. } = err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(nearest, NearMiss::new(16, TimingFields::H_FRONT_PORCH));
     // Undetermined, with what is missing.
     let mut sparse = bare(16);
     sparse.h_blank = None;
@@ -286,7 +284,8 @@ fn every_failure_is_reached_and_read() {
     assert!(matches!(
         mode_to_vic(&sparse).unwrap_err(),
         NoVic::Undetermined {
-            missing: VicMissing::DetailedTiming | VicMissing::Porches
+            missing: VicMissing::DetailedTiming | VicMissing::Porches,
+            ..
         }
     ));
     // SourceVicMismatch: a carried VIC whose timing is nobody's.
@@ -300,10 +299,10 @@ fn every_failure_is_reached_and_read() {
     let mut aspect = bare(2);
     aspect.picture_aspect = Some(PictureAspect::R16_10);
     let strict = options.with_aspect_rule(display_types::cea861::AspectRule::Strict);
-    assert_eq!(
+    assert!(matches!(
         mode_to_vic_with(&VicQuery::new(&aspect), &strict).unwrap_err(),
-        NoVic::AspectMismatch { vic: 2 }
-    );
+        NoVic::AspectMismatch { vic: 2, .. }
+    ));
     // Rejections the settings make: borders under `Reject`.
     let mut bordered = bare(16);
     bordered.h_border = 8;
@@ -352,7 +351,7 @@ fn leaving_the_scan_flag_out_does_not_make_the_blanking_agree() {
     for rule in [InterlaceRule::Report, InterlaceRule::Ignore] {
         let options = VicMatchOptions::new().with_interlace(rule);
         let miss = mode_to_vic_with(&VicQuery::new(&mode), &options).unwrap_err();
-        let NoVic::NotACtaTiming { nearest } = miss else {
+        let NoVic::NotACtaTiming { nearest, .. } = miss else {
             panic!("{rule:?}: {miss:?}");
         };
         assert_eq!(
