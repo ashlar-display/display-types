@@ -9,16 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
-- `ResolvedDisplayConfig` holds the whole of what a source sends. `frl_rate` and `dsc_required`
-  are now `link` (`LinkMode`), and `vrr_applicable` is `vrr` (`Vrr`, with the range of rates);
-  `range`, `colorimetry`, `transfer`, `allm` and `pixel_repetition` are new. `mode` is no
-  longer a public field: `mode()` reads it and `with_mode()` sets it, and a pixel-repeated mode
-  is stored with its pixels repeated, on loading too.
-  `ResolvedDisplayConfig::new` takes the mode, encoding, bit depth, link and range;
-  the other fields have `with_*` methods, and
-  `effective_pixel_repetition` gives the repetition that applies. In a self-describing format
-  such as JSON, data serialized by an earlier release does not load; a positional format may
-  read it as another configuration without an error.
+- `ResolvedDisplayConfig` holds more of the video signal a source is to send. `frl_rate` and
+  `dsc_required` are now `link` (`LinkMode`), and `vrr_applicable` is `vrr` (`Vrr`, with the range
+  of rates); `range`, `colorimetry`, `transfer`, `allm` and `pixel_repetition` are new. `mode` is
+  no longer a public field: `mode()` reads it and `with_mode()` sets it, and a pixel-repeated mode
+  is stored with its pixels repeated, on loading too. `ResolvedDisplayConfig::new` takes the mode,
+  encoding, bit depth, link and range; the other fields have `with_*` methods, and
+  `effective_pixel_repetition` gives the repetition that applies. In a self-describing format such
+  as JSON, data serialized by an earlier release does not load; a positional format may read it as
+  another configuration without an error.
 - `color_capabilities_from_edid` takes the CTA extension's flags (`Cea861Flags`) as a new
   third argument, and gives YCbCr 4:4:4 and 4:2:2 where either they or the base block declare
   them. Before, the flags were not read, so a sink that declares these encodings there alone
