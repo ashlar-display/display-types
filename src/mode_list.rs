@@ -637,7 +637,7 @@ impl Default for GroupSlot {
 /// struct Entries<'a>(&'a mut [Entry]);
 ///
 /// impl GroupStorage for Entries<'_> {
-///     fn capacity(&self) -> usize {
+///     fn slot_count(&self) -> usize {
 ///         self.0.len()
 ///     }
 ///     fn slot(&self, position: usize) -> GroupSlot {
@@ -658,18 +658,19 @@ impl Default for GroupSlot {
 /// assert!(entries[1].preferred);
 /// ```
 pub trait GroupStorage {
-    /// The number of declarations it has a slot for.
-    fn capacity(&self) -> usize;
+    /// The number of slots, one for each declaration it can group: for a `Vec`, its length,
+    /// not its capacity.
+    fn slot_count(&self) -> usize;
 
-    /// The slot at `position`, which is below [`capacity`][Self::capacity].
+    /// The slot at `position`, which is below [`slot_count`][Self::slot_count].
     fn slot(&self, position: usize) -> GroupSlot;
 
-    /// Stores `slot` at `position`, which is below [`capacity`][Self::capacity].
+    /// Stores `slot` at `position`, which is below [`slot_count`][Self::slot_count].
     fn set_slot(&mut self, position: usize, slot: GroupSlot);
 }
 
 impl<S: AsRef<[GroupSlot]> + AsMut<[GroupSlot]> + ?Sized> GroupStorage for S {
-    fn capacity(&self) -> usize {
+    fn slot_count(&self) -> usize {
         self.as_ref().len()
     }
 
@@ -694,7 +695,7 @@ impl<S: AsRef<[GroupSlot]> + AsMut<[GroupSlot]> + ?Sized> GroupStorage for S {
 ///
 /// `modes` is walked again for each group's members, so it must be cloneable (a slice's
 /// iterator, piaf's `iter_modes()`). `storage` holds one [`GroupSlot`] per declaration.
-/// **When the list is longer than the storage** the first [`capacity`][GroupStorage::capacity]
+/// **When the list is longer than the storage** the first [`slot_count`][GroupStorage::slot_count]
 /// declarations are
 /// grouped and the rest counted by [`ModeGroups::ungrouped`]: the groups are then exactly
 /// those of the whole list restricted to that prefix (the grouping rule looks only back),
@@ -725,7 +726,7 @@ where
     S: GroupStorage,
 {
     let modes = modes.into_iter();
-    let capacity = storage.capacity().min(GroupSlot::MAX_CAPACITY);
+    let capacity = storage.slot_count().min(GroupSlot::MAX_CAPACITY);
     let (mut grouped, mut ungrouped) = (0, 0);
     for (i, mode) in modes.clone().enumerate() {
         if i >= capacity {
@@ -987,7 +988,7 @@ mod tests {
     struct Entries<const N: usize>([(u8, GroupSlot); N]);
 
     impl<const N: usize> GroupStorage for Entries<N> {
-        fn capacity(&self) -> usize {
+        fn slot_count(&self) -> usize {
             N
         }
         fn slot(&self, position: usize) -> GroupSlot {
