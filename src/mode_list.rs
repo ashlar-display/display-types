@@ -620,8 +620,12 @@ impl Default for GroupSlot {
 
 /// The storage of a grouping: one [`GroupSlot`] for each declaration.
 ///
-/// Arrays, `Vec`s and slices of `GroupSlot` are storage already. Implement it to keep each
-/// slot in an entry that holds more, such as something looked up once for each declaration.
+/// Every type that is `AsRef<[GroupSlot]>` and `AsMut<[GroupSlot]>` is storage already:
+/// arrays, `Vec`s, slices, `&mut` to them and others. Implement it to keep each slot in an
+/// entry that holds more, such as something looked up once for each declaration.
+///
+/// [`group_modes`] takes its storage by value, and `&mut` to your own implementation is not
+/// storage: to lend entries, implement this for a type that holds the `&mut`, as below.
 /// [`slot`][Self::slot] must give back what [`set_slot`][Self::set_slot] last stored at that
 /// position: storage that does not gives wrong groups.
 ///
