@@ -14,6 +14,9 @@ use crate::{
 /// A negotiation engine produces it, or a caller builds it by hand; a driver and an InfoFrame
 /// encoder read it.
 ///
+/// The mode is private so that it is always the one the link carries, whichever way the
+/// configuration came to be, loading it included.
+///
 /// [`new`][Self::new] takes what has no safe default. The rest starts as standard colorimetry,
 /// SDR, no ALLM, no variable refresh rate and no stated pixel repetition, and is set with the
 /// `with_*` methods.
@@ -33,12 +36,11 @@ use crate::{
 /// negotiation engines can consume parser output without depending on the parser.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(from = "Stored"))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedDisplayConfig {
-    /// The video mode, as the link carries it: [`new`][Self::new] stores a pixel-repeated
-    /// format with its pixels repeated ([`repeated_form`]). A mode assigned to this field is
-    /// stored as given.
-    pub mode: VideoMode,
+    /// In its [`repeated_form`].
+    mode: VideoMode,
 
     /// Color encoding format for this configuration.
     pub color_encoding: ColorFormat,
@@ -75,7 +77,7 @@ impl ResolvedDisplayConfig {
     ///
     /// The range is an argument because a wrong one shows as crushed or washed-out blacks and
     /// sources differ in what they send; [`format_default_range`][crate::format_default_range]
-    /// gives the usual one. `mode` is stored in its [`repeated_form`].
+    /// gives the usual one. `mode` is stored as [`with_mode`][Self::with_mode] stores it.
     #[must_use]
     pub fn new(
         mode: VideoMode,
@@ -96,6 +98,20 @@ impl ResolvedDisplayConfig {
             vrr: Vrr::No,
             pixel_repetition: None,
         }
+    }
+
+    /// The video mode, as the link carries it.
+    #[must_use]
+    pub fn mode(&self) -> &VideoMode {
+        &self.mode
+    }
+
+    /// The same configuration of `mode`, stored in its [`repeated_form`]: a pixel-repeated
+    /// format with its pixels repeated.
+    #[must_use]
+    pub fn with_mode(mut self, mode: VideoMode) -> Self {
+        self.mode = repeated_form(&mode);
+        self
     }
 
     /// The same configuration in `colorimetry`.
@@ -145,6 +161,42 @@ impl ResolvedDisplayConfig {
     }
 }
 
+/// A serialized configuration as read, before its mode is put in the form the link carries.
+#[cfg(feature = "serde")]
+#[derive(serde::Deserialize)]
+#[serde(rename = "ResolvedDisplayConfig")]
+struct Stored {
+    mode: VideoMode,
+    color_encoding: ColorFormat,
+    bit_depth: ColorBitDepth,
+    link: LinkMode,
+    range: SignalRange,
+    colorimetry: SignalColorimetry,
+    transfer: Eotf,
+    allm: bool,
+    vrr: Vrr,
+    pixel_repetition: Option<PixelRepetition>,
+}
+
+#[cfg(feature = "serde")]
+impl From<Stored> for ResolvedDisplayConfig {
+    fn from(stored: Stored) -> Self {
+        // Every field is named, so that one added to the configuration cannot be left unread.
+        Self {
+            mode: repeated_form(&stored.mode),
+            color_encoding: stored.color_encoding,
+            bit_depth: stored.bit_depth,
+            link: stored.link,
+            range: stored.range,
+            colorimetry: stored.colorimetry,
+            transfer: stored.transfer,
+            allm: stored.allm,
+            vrr: stored.vrr,
+            pixel_repetition: stored.pixel_repetition,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,7 +239,7 @@ mod tests {
             link,
             SignalRange::Limited,
         );
-        assert_eq!(cfg.mode, mode);
+        assert_eq!(*cfg.mode(), mode);
         assert_eq!(cfg.color_encoding, ColorFormat::YCbCr444);
         assert_eq!(cfg.bit_depth, ColorBitDepth::Depth10);
         assert_eq!(cfg.link, link);
@@ -229,9 +281,9 @@ mod tests {
     #[test]
     fn new_stores_a_pixel_repeated_mode_with_its_pixels_repeated() {
         let cfg = config(unrepeated_480i());
-        assert_eq!(cfg.mode.width, 1440);
-        assert_eq!(cfg.mode.h_blank, Some(276));
-        assert_eq!(cfg.mode.pixel_clock_khz, Some(27_000));
+        assert_eq!(cfg.mode().width, 1440);
+        assert_eq!(cfg.mode().h_blank, Some(276));
+        assert_eq!(cfg.mode().pixel_clock_khz, Some(27_000));
     }
 
     #[test]
@@ -246,10 +298,9 @@ mod tests {
     }
 
     #[test]
-    fn a_mode_assigned_unrepeated_has_the_same_effective_repetition() {
-        let mut cfg = config(vic_to_mode(16).unwrap());
-        cfg.mode = unrepeated_480i();
-        assert_eq!(cfg.effective_pixel_repetition().get(), 1);
+    fn with_mode_stores_the_mode_as_new_does() {
+        let cfg = config(vic_to_mode(16).unwrap()).with_mode(unrepeated_480i());
+        assert_eq!(cfg, config(unrepeated_480i()));
     }
 
     #[test]
@@ -270,5 +321,14 @@ mod tests {
         let json = serde_json::to_string(&cfg).unwrap();
         let loaded: ResolvedDisplayConfig = serde_json::from_str(&json).unwrap();
         assert_eq!(loaded, cfg);
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn a_stored_unrepeated_mode_loads_with_its_pixels_repeated() {
+        let mut json = serde_json::to_value(config(vic_to_mode(16).unwrap())).unwrap();
+        json["mode"] = serde_json::to_value(unrepeated_480i()).unwrap();
+        let loaded: ResolvedDisplayConfig = serde_json::from_value(json).unwrap();
+        assert_eq!(loaded, config(unrepeated_480i()));
     }
 }
