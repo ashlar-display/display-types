@@ -1327,8 +1327,9 @@ impl DisplayCapabilities {
     }
 
     /// Sorts the list by `order`, stably, with [`sort_modes`][crate::sort_modes], and records
-    /// the order's kind.
+    /// the order's kind. If `order` panics, no order is left recorded.
     pub fn sort_modes<O: crate::ModeOrder + ?Sized>(&mut self, order: &O) {
+        self.modes_order = crate::OrderKind::List;
         crate::sort_modes(self.supported_modes.as_mut_slice(), order);
         self.modes_order = order.kind();
     }
@@ -1998,6 +1999,21 @@ mod mode_list_tests {
         caps.sort_modes(&DetailOrder);
         caps.set_modes(modes);
         assert_eq!(caps.supported_modes(), [mode(800)]);
+        assert_eq!(caps.modes_order(), OrderKind::List);
+    }
+
+    #[test]
+    #[cfg(feature = "std")]
+    fn a_sort_that_panics_leaves_no_order_recorded() {
+        let mut caps = DisplayCapabilities::default();
+        caps.push_mode(mode(640));
+        caps.push_mode(mode(800));
+        caps.sort_modes(&DetailOrder);
+        let panics = |_: &VideoMode, _: &VideoMode| -> core::cmp::Ordering { panic!("order") };
+        let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            caps.sort_modes(&panics);
+        }));
+        assert!(unwound.is_err());
         assert_eq!(caps.modes_order(), OrderKind::List);
     }
 
