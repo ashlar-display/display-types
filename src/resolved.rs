@@ -21,6 +21,10 @@ use crate::{
 /// SDR, no ALLM, no variable refresh rate and no stated pixel repetition, and is set with the
 /// `with_*` methods.
 ///
+/// Neither checks one value against another: an encoding, depth, link, range, colorimetry,
+/// transfer function, variable refresh rate or pixel repetition that does not fit the rest is
+/// kept as given, and whoever builds the configuration answers for how they fit.
+///
 /// # Design note
 ///
 /// This type lives in `display-types` so that drivers, InfoFrame encoders, and
@@ -159,8 +163,13 @@ impl ResolvedDisplayConfig {
     /// The extra copies of each pixel that apply: those stated, else the fewest the mode's VIC
     /// allows ([`vic_pixel_repetition`][crate::vic_pixel_repetition]), else none.
     ///
-    /// The VIC is the one [`repeated_form`] finds for the mode. A stated number is given as it
-    /// is, whether or not the VIC allows it.
+    /// A stated number is given as it is, whether or not the VIC allows it. Whatever the number,
+    /// the mode's width and pixel clock are those of the link, the copies counted within them: a
+    /// rate computed from the mode is not multiplied by the repetition.
+    ///
+    /// The VIC is found by the mode's timing, as [`repeated_form`] finds it. A mode given without
+    /// its timing, as by size and rate alone, has none: it is stored as it is, and where nothing
+    /// states a repetition it has none.
     #[must_use]
     pub fn effective_pixel_repetition(&self) -> PixelRepetition {
         self.pixel_repetition
