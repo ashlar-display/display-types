@@ -5,6 +5,7 @@
 //! modes, and the presets here are the orders a caller is likely to want.
 
 use core::cmp::Ordering;
+use core::fmt;
 
 use crate::{ModeSource, VideoMode};
 
@@ -592,8 +593,9 @@ impl ModeMatch for ExactTiming {
 /// One entry of a grouping's table: storage the caller owns, its contents private.
 ///
 /// [`group_modes`] records each declaration's group in one slot, so it needs as many slots
-/// as declarations: `[GroupSlot::EMPTY; N]`, `vec![GroupSlot::EMPTY; n]` or a
-/// `&mut [GroupSlot]`. What a slot holds is not part of the API.
+/// as declarations: `[GroupSlot::EMPTY; N]`, `vec![GroupSlot::EMPTY; n]`, a
+/// `&mut [GroupSlot]`, or slots kept in a caller's own entries ([`GroupStorage`]). What a
+/// slot holds is not part of the API.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct GroupSlot(u16);
 
@@ -616,6 +618,70 @@ impl Default for GroupSlot {
     }
 }
 
+/// The storage of a grouping: one [`GroupSlot`] for each declaration.
+///
+/// Arrays, `Vec`s and slices of `GroupSlot` are storage already. Implement it to keep each
+/// slot in an entry that holds more, such as something looked up once for each declaration.
+/// [`slot`][Self::slot] must give back what [`set_slot`][Self::set_slot] last stored at that
+/// position: storage that does not gives wrong groups.
+///
+/// ```
+/// use display_types::{ExactTiming, GroupSlot, GroupStorage, VideoMode, group_modes};
+///
+/// #[derive(Clone, Copy)]
+/// struct Entry {
+///     group: GroupSlot,
+///     preferred: bool,
+/// }
+///
+/// struct Entries<'a>(&'a mut [Entry]);
+///
+/// impl GroupStorage for Entries<'_> {
+///     fn capacity(&self) -> usize {
+///         self.0.len()
+///     }
+///     fn slot(&self, position: usize) -> GroupSlot {
+///         self.0[position].group
+///     }
+///     fn set_slot(&mut self, position: usize, slot: GroupSlot) {
+///         self.0[position].group = slot;
+///     }
+/// }
+///
+/// let mode = VideoMode::new(1920, 1080, 60u32, false);
+/// let list = [mode.clone(), mode];
+/// let mut entries = [Entry { group: GroupSlot::EMPTY, preferred: false }; 2];
+/// entries[1].preferred = true;
+/// let groups = group_modes(&list, &ExactTiming, Entries(&mut entries));
+/// assert_eq!(groups.len(), 1);
+/// drop(groups);
+/// assert!(entries[1].preferred);
+/// ```
+pub trait GroupStorage {
+    /// The number of declarations it has a slot for.
+    fn capacity(&self) -> usize;
+
+    /// The slot at `position`, which is below [`capacity`][Self::capacity].
+    fn slot(&self, position: usize) -> GroupSlot;
+
+    /// Stores `slot` at `position`, which is below [`capacity`][Self::capacity].
+    fn set_slot(&mut self, position: usize, slot: GroupSlot);
+}
+
+impl<S: AsRef<[GroupSlot]> + AsMut<[GroupSlot]> + ?Sized> GroupStorage for S {
+    fn capacity(&self) -> usize {
+        self.as_ref().len()
+    }
+
+    fn slot(&self, position: usize) -> GroupSlot {
+        self.as_ref()[position]
+    }
+
+    fn set_slot(&mut self, position: usize, slot: GroupSlot) {
+        self.as_mut()[position] = slot;
+    }
+}
+
 /// Groups a list of declarations by a [`ModeMatch`], in one pass, without allocating.
 ///
 /// **The grouping rule:** each declaration, in the list's order, joins the first group all
@@ -628,7 +694,8 @@ impl Default for GroupSlot {
 ///
 /// `modes` is walked again for each group's members, so it must be cloneable (a slice's
 /// iterator, piaf's `iter_modes()`). `storage` holds one [`GroupSlot`] per declaration.
-/// **When the list is longer than the storage** the first `storage.len()` declarations are
+/// **When the list is longer than the storage** the first [`capacity`][GroupStorage::capacity]
+/// declarations are
 /// grouped and the rest counted by [`ModeGroups::ungrouped`]: the groups are then exactly
 /// those of the whole list restricted to that prefix (the grouping rule looks only back),
 /// so they are incomplete but never wrong. At most one comparison for each pair of
@@ -655,11 +722,10 @@ where
     I: IntoIterator<Item = &'a VideoMode>,
     I::IntoIter: Clone,
     M: ModeMatch + ?Sized,
-    S: AsRef<[GroupSlot]> + AsMut<[GroupSlot]>,
+    S: GroupStorage,
 {
     let modes = modes.into_iter();
-    let slots = storage.as_mut();
-    let capacity = slots.len().min(GroupSlot::MAX_CAPACITY);
+    let capacity = storage.capacity().min(GroupSlot::MAX_CAPACITY);
     let (mut grouped, mut ungrouped) = (0, 0);
     for (i, mode) in modes.clone().enumerate() {
         if i >= capacity {
@@ -672,17 +738,17 @@ where
         let leader = earlier
             .clone()
             .find(|&(j, first)| {
-                slots[j].leads(j)
+                storage.slot(j).leads(j)
                     && rule.same(first, mode)
                     && earlier
                         .clone()
                         .skip(j + 1)
-                        .filter(|&(k, _)| usize::from(slots[k].0) == j)
+                        .filter(|&(k, _)| usize::from(storage.slot(k).0) == j)
                         .all(|(_, member)| rule.same(member, mode))
             })
             .map_or(i, |(j, _)| j);
         // `leader <= i < capacity <= u16::MAX`, so it fits and is never `EMPTY`.
-        slots[i] = GroupSlot(leader as u16);
+        storage.set_slot(i, GroupSlot(leader as u16));
         grouped += 1;
     }
     ModeGroups {
@@ -712,14 +778,15 @@ pub struct ModeGroups<I, S> {
 impl<'a, I, S> ModeGroups<I, S>
 where
     I: Iterator<Item = &'a VideoMode> + Clone,
-    S: AsRef<[GroupSlot]>,
+    S: GroupStorage,
 {
     /// The groups, in the order of their leaders in the list.
-    pub fn iter(&self) -> Groups<'_, I> {
+    pub fn iter(&self) -> Groups<'_, I, S> {
         Groups {
             positions: self.modes.clone().take(self.grouped).enumerate(),
             modes: self.modes.clone(),
-            slots: &self.storage.as_ref()[..self.grouped],
+            storage: &self.storage,
+            grouped: self.grouped,
         }
     }
 
@@ -753,36 +820,71 @@ where
 impl<'g, 'a, I, S> IntoIterator for &'g ModeGroups<I, S>
 where
     I: Iterator<Item = &'a VideoMode> + Clone,
-    S: AsRef<[GroupSlot]>,
+    S: GroupStorage,
 {
-    type Item = ModeGroup<'g, 'a, I>;
-    type IntoIter = Groups<'g, I>;
+    type Item = ModeGroup<'g, 'a, I, S>;
+    type IntoIter = Groups<'g, I, S>;
 
-    fn into_iter(self) -> Groups<'g, I> {
+    fn into_iter(self) -> Groups<'g, I, S> {
         self.iter()
     }
 }
 
 /// The groups of a [`ModeGroups`], in the order of their leaders.
-#[derive(Debug, Clone)]
-pub struct Groups<'g, I> {
+pub struct Groups<'g, I, S> {
     positions: core::iter::Enumerate<core::iter::Take<I>>,
     modes: I,
-    slots: &'g [GroupSlot],
+    storage: &'g S,
+    grouped: usize,
 }
 
-impl<'g, 'a, I> Iterator for Groups<'g, I>
+// Written out, as deriving would ask the borrowed storage to be `Clone` and `Debug` too.
+impl<I: Clone, S> Clone for Groups<'_, I, S> {
+    fn clone(&self) -> Self {
+        Self {
+            positions: self.positions.clone(),
+            modes: self.modes.clone(),
+            storage: self.storage,
+            grouped: self.grouped,
+        }
+    }
+}
+
+impl<I: fmt::Debug, S: GroupStorage> fmt::Debug for Groups<'_, I, S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Groups")
+            .field("positions", &self.positions)
+            .field("modes", &self.modes)
+            .field("slots", &Slots(self.storage, self.grouped))
+            .finish()
+    }
+}
+
+/// The slots a grouping filled, for `Debug`.
+struct Slots<'g, S>(&'g S, usize);
+
+impl<S: GroupStorage> fmt::Debug for Slots<'_, S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list()
+            .entries((0..self.1).map(|position| self.0.slot(position)))
+            .finish()
+    }
+}
+
+impl<'g, 'a, I, S> Iterator for Groups<'g, I, S>
 where
     I: Iterator<Item = &'a VideoMode> + Clone,
+    S: GroupStorage,
 {
-    type Item = ModeGroup<'g, 'a, I>;
+    type Item = ModeGroup<'g, 'a, I, S>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let slots = self.slots;
-        let (position, leader) = self.positions.find(|&(i, _)| slots[i].leads(i))?;
+        let storage = self.storage;
+        let (position, leader) = self.positions.find(|&(i, _)| storage.slot(i).leads(i))?;
         Some(ModeGroup {
             modes: self.modes.clone(),
-            slots,
+            storage,
+            grouped: self.grouped,
             position,
             leader,
         })
@@ -790,17 +892,41 @@ where
 }
 
 /// One group: a leader and the declarations that joined it.
-#[derive(Debug, Clone)]
-pub struct ModeGroup<'g, 'a, I> {
+pub struct ModeGroup<'g, 'a, I, S> {
     modes: I,
-    slots: &'g [GroupSlot],
+    storage: &'g S,
+    grouped: usize,
     position: usize,
     leader: &'a VideoMode,
 }
 
-impl<'a, I> ModeGroup<'_, 'a, I>
+impl<I: Clone, S> Clone for ModeGroup<'_, '_, I, S> {
+    fn clone(&self) -> Self {
+        Self {
+            modes: self.modes.clone(),
+            storage: self.storage,
+            grouped: self.grouped,
+            position: self.position,
+            leader: self.leader,
+        }
+    }
+}
+
+impl<I: fmt::Debug, S: GroupStorage> fmt::Debug for ModeGroup<'_, '_, I, S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ModeGroup")
+            .field("modes", &self.modes)
+            .field("slots", &Slots(self.storage, self.grouped))
+            .field("position", &self.position)
+            .field("leader", &self.leader)
+            .finish()
+    }
+}
+
+impl<'a, I, S> ModeGroup<'_, 'a, I, S>
 where
     I: Iterator<Item = &'a VideoMode> + Clone,
+    S: GroupStorage,
 {
     /// The declaration that started the group: its first member in the list.
     pub fn leader(&self) -> &'a VideoMode {
@@ -814,13 +940,14 @@ where
 
     /// The members, the leader first, in the list's order.
     pub fn members(&self) -> impl Iterator<Item = &'a VideoMode> + Clone {
-        let (slots, leader) = (self.slots, self.position);
+        let (storage, leader) = (self.storage, self.position);
+        // A shared reference, so the closure is `Clone` whatever the storage is.
         self.modes
             .clone()
-            .take(slots.len())
+            .take(self.grouped)
             .enumerate()
             .skip(leader)
-            .filter(move |&(i, _)| usize::from(slots[i].0) == leader)
+            .filter(move |&(i, _)| usize::from(storage.slot(i).0) == leader)
             .map(|(_, mode)| mode)
     }
 
@@ -855,6 +982,85 @@ mod tests {
         CvtRate, DescriptorPlace, DisplayIdContainer, DisplayIdTiming, DmtId, DtdArea,
         EstablishedIiiTiming, EstablishedTiming, TimingCode, Vic,
     };
+
+    /// Storage in entries that hold more than their slot.
+    struct Entries<const N: usize>([(u8, GroupSlot); N]);
+
+    impl<const N: usize> GroupStorage for Entries<N> {
+        fn capacity(&self) -> usize {
+            N
+        }
+        fn slot(&self, position: usize) -> GroupSlot {
+            self.0[position].1
+        }
+        fn set_slot(&mut self, position: usize, slot: GroupSlot) {
+            self.0[position].1 = slot;
+        }
+    }
+
+    /// Each declaration's group, as the position of its leader.
+    fn leaders<'a, S: GroupStorage>(
+        groups: &ModeGroups<core::slice::Iter<'a, VideoMode>, S>,
+        list: &'a [VideoMode],
+    ) -> [usize; 6] {
+        let mut leaders = [usize::MAX; 6];
+        for group in groups {
+            for member in group.members() {
+                let position = list.iter().position(|mode| core::ptr::eq(mode, member));
+                leaders[position.unwrap()] = group.position();
+            }
+        }
+        leaders
+    }
+
+    #[test]
+    fn a_callers_own_storage_groups_as_slots_do() {
+        let large = VideoMode::new(1920, 1080, 60u32, false);
+        let small = VideoMode::new(1280, 720, 60u32, false);
+        let list = [
+            large.clone(),
+            small.clone(),
+            large.clone(),
+            small.clone(),
+            large,
+            small,
+        ];
+        let slots = group_modes(&list, &ExactTiming, [GroupSlot::EMPTY; 6]);
+        let entries = group_modes(&list, &ExactTiming, Entries([(7, GroupSlot::EMPTY); 6]));
+        assert_eq!(leaders(&slots, &list), [0, 1, 0, 1, 0, 1]);
+        assert_eq!(leaders(&entries, &list), [0, 1, 0, 1, 0, 1]);
+        assert_eq!((entries.len(), entries.ungrouped()), (2, 0));
+
+        // A shorter storage groups the first declarations and counts the rest.
+        let short = group_modes(&list, &ExactTiming, Entries([(7, GroupSlot::EMPTY); 4]));
+        assert_eq!((short.grouped(), short.ungrouped()), (4, 2));
+        assert_eq!(leaders(&short, &list)[..4], [0, 1, 0, 1]);
+    }
+
+    #[test]
+    fn the_iterators_show_the_slots_and_can_be_cloned() {
+        extern crate std;
+        let mode = VideoMode::new(1920, 1080, 60u32, false);
+        let list = [mode.clone(), mode];
+        // Entries are neither `Debug` nor `Clone`, and nothing asks them to be.
+        let groups = group_modes(&list, &ExactTiming, Entries([(7, GroupSlot::EMPTY); 3]));
+        let mut iter = groups.iter();
+        let shown = std::format!("{iter:?}");
+        assert!(
+            shown.contains("slots: [GroupSlot(0), GroupSlot(0)]"),
+            "{shown}"
+        );
+        let mut again = iter.clone();
+        let group = iter.next().unwrap();
+        assert_eq!(again.next().unwrap().position(), group.position());
+        let shown = std::format!("{:?}", group.clone());
+        assert!(
+            shown.contains("slots: [GroupSlot(0), GroupSlot(0)]"),
+            "{shown}"
+        );
+        assert!(shown.contains("position: 0"), "{shown}");
+        assert_eq!(group.clone().len(), 2);
+    }
 
     fn mode(source: Option<ModeSource>) -> VideoMode {
         let mode = VideoMode::new(1920, 1080, 60u32, false);

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- `group_modes` takes its storage through a new trait, `GroupStorage`, so that a slot can be
+  kept in a caller's own entry beside other things. Arrays, `Vec`s and slices of `GroupSlot`
+  implement it. `Groups` and `ModeGroup` take the storage's type as a new last parameter.
 - `ResolvedDisplayConfig` holds more of the video signal a source is to send. `frl_rate` and
   `dsc_required` are now `link` (`LinkMode`), and `vrr_applicable` is `vrr` (`Vrr`, with the range
   of rates); `range`, `colorimetry`, `transfer`, `allm` and `pixel_repetition` are new. `mode` is
