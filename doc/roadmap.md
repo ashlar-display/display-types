@@ -4,10 +4,6 @@ What comes next for display-types. What has shipped is in [CHANGELOG.md](../CHAN
 
 ## Additive
 
-- **`DisplayCapabilities` at the crate root in every build.** The type exists without
-  `alloc` (only some of its fields need it), but the root re-export is `alloc`-only, so a
-  public path depends on a feature. Re-export it unconditionally; meanwhile it is
-  reachable as `display_types::capabilities::DisplayCapabilities`.
 - **Image size per detailed timing.** `preferred_image_size_mm` comes from the preferred
   timing, so an EDID 1.3 or earlier without the preferred-timing bit reports no size even
   when its first timing descriptor gives one. Each descriptor's own size closes the gap.
