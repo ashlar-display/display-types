@@ -236,6 +236,9 @@ impl From<Stored> for ResolvedDisplayConfig {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "serde")]
+    extern crate std;
+
     use super::*;
     use crate::cea861::vic_to_mode;
     use crate::{
@@ -472,26 +475,34 @@ mod tests {
         .with_vrr(Vrr::Enabled(VrrRange::new(48, 120)))
         .with_pixel_repetition(PixelRepetition::new(2).unwrap());
 
-        // Everything but the mode, whose form is `VideoMode`'s.
-        let mut stored = serde_json::to_value(&cfg).unwrap();
-        let mode = stored.as_object_mut().unwrap().remove("mode").unwrap();
-        let expected = serde_json::json!({
-            "color_encoding": "YCbCr422",
-            "bit_depth": "Depth12",
-            "link": {"Frl": {"rate": "Rate6Gbps4Lanes", "dsc": {}}},
-            "range": "Limited",
-            "colorimetry": "Bt2020",
-            "transfer": "Pq",
-            "allm": true,
-            "vrr": {"Enabled": {"min_hz": 48, "max_hz": 120}},
-            "pixel_repetition": 2,
-        });
-        assert_eq!(stored, expected);
+        // The mode's form is `VideoMode`'s. The others are pinned in their order, which a
+        // positional format reads them by.
+        let mode = serde_json::to_string(cfg.mode()).unwrap();
+        let fields = [
+            ("color_encoding", r#""YCbCr422""#),
+            ("bit_depth", r#""Depth12""#),
+            ("link", r#"{"Frl":{"rate":"Rate6Gbps4Lanes","dsc":{}}}"#),
+            ("range", r#""Limited""#),
+            ("colorimetry", r#""Bt2020""#),
+            ("transfer", r#""Pq""#),
+            ("allm", "true"),
+            ("vrr", r#"{"Enabled":{"min_hz":48,"max_hz":120}}"#),
+            ("pixel_repetition", "2"),
+        ];
+        let mut named = std::format!(r#"{{"mode":{mode}"#);
+        let mut positional = std::format!("[{mode}");
+        for (name, value) in fields {
+            named += &std::format!(r#","{name}":{value}"#);
+            positional += &std::format!(",{value}");
+        }
+        named.push('}');
+        positional.push(']');
 
-        let mut stored = expected;
-        stored["mode"] = mode;
-        let loaded: ResolvedDisplayConfig = serde_json::from_value(stored).unwrap();
-        assert_eq!(loaded, cfg);
+        assert_eq!(serde_json::to_string(&cfg).unwrap(), named);
+        for stored in [named, positional] {
+            let loaded: ResolvedDisplayConfig = serde_json::from_str(&stored).unwrap();
+            assert_eq!(loaded, cfg);
+        }
     }
 
     #[cfg(feature = "serde")]
