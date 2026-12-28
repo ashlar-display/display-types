@@ -260,7 +260,7 @@ with and without `alloc`.
 - **Features are additive.** Enabling `alloc` or `std` should only add types and methods,
   never change a type that exists without it, because Cargo enables a feature for every
   crate in a build that one of them asks for. `DisplayCapabilities` does not meet this yet:
-  its supported modes, warnings, extension data and DisplayID transfer characteristic are
+  its warnings, extension data and DisplayID transfer characteristic are
   public fields that exist only with `alloc`. Moving them behind accessors is on the
   roadmap.
 - **Extensible without forking.** A parser's custom handler stores its own typed data in
