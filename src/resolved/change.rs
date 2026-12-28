@@ -33,9 +33,13 @@ pub enum ChangeKind {
     /// HDMI VIC that carries the mode ([`mode_to_vic`][crate::cea861::mode_to_vic], an assumed
     /// interlace reading taken as it is), the transfer function, ALLM, or whether and between
     /// which rates a variable refresh rate is permitted and not enabled. That last one is
-    /// counted because a source can say so to the sink: amdgpu's FreeSync packet does
-    /// (torvalds/linux `4dce97c6c265` `drivers/gpu/drm/amd/display/modules/freesync/freesync.c:599`–`:601`,
-    /// `amdgpu_dm/amdgpu_dm_freesync.c:158`).
+    /// counted because a source may tell the sink part of it: amdgpu's FreeSync packet then
+    /// still marks the feature supported, and its version 3 carries the range, where versions 1
+    /// and 2 carry the maximum rate as both ends. What it sends a sink with HDMI VRR alone, a
+    /// VTEM, says nothing of a range that is not enabled (torvalds/linux `4dce97c6c265`
+    /// `drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c:158`, `:280`–`:285`;
+    /// `modules/freesync/freesync.c:599`–`:601`, `:621`–`:631`, `:682`–`:691`;
+    /// `modules/info_packet/info_packet.c:672`–`:677`, `:715`–`:718`).
     Packets,
     /// The link is set up as before, and the video on it differs: the mode's timing, the range,
     /// the colorimetry, or whether and between which rates the refresh rate varies. On FRL, the
