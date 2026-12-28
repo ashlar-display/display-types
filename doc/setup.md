@@ -113,6 +113,7 @@ version produced.
 cargo install cargo-mutants --locked
 cargo mutants --all-features
 cargo mutants --no-default-features
+cargo mutants --no-default-features --features serde
 ```
 
 The results go to `mutants.out/`. See [testing.md](testing.md#mutation-testing).

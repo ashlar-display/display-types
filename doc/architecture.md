@@ -223,11 +223,12 @@ plain code: grouping makes O(n²) comparisons and walks the list again for each 
 |---|---|
 | `std` (default) | Everything |
 | `alloc` | Everything; heap types come from `alloc` |
-| neither | The types that hold no lists (enums, flags and plain structs such as `VideoMode`, `RefreshRate` and `ResolvedDisplayConfig`), `DisplayCapabilities` without its list fields, the tables, the mode → VIC lookup and the formulas, mode sources and their decoding, and ordering and grouping a list of modes (into storage the caller provides) |
+| neither | The types that need no heap (enums, flags and plain structs such as `VideoMode`, `RefreshRate` and `ResolvedDisplayConfig`), `DisplayCapabilities` without its list fields, the tables, the mode → VIC lookup and the formulas, mode sources and their decoding, and ordering and grouping a list of modes (into storage the caller provides) |
 
 Without `alloc`, `DisplayCapabilities` has no supported modes, warnings, extension data or
-DisplayID transfer characteristic, and the block types that hold lists do not exist. A
-parser without `alloc` keeps those in fixed-capacity storage of its own. `serde` derives
+DisplayID transfer characteristic, and the block types built on `Vec` do not exist.
+`DisplayIdStereoInterface` does: it keeps no timing codes there and counts those it is given. A
+parser without `alloc` keeps lists in fixed-capacity storage of its own. `serde` derives
 `Serialize` and `Deserialize` on the public types, in every build: serde is taken without
 its default features, and `alloc` turns on serde's `alloc`. CI builds it for a bare target
 with and without `alloc`.

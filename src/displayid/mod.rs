@@ -2,6 +2,7 @@
 
 #[cfg(any(feature = "alloc", feature = "std"))]
 use crate::Vec;
+use crate::counted::CountedList;
 
 /// DisplayID 1.x and 2.x data block tag constants.
 pub mod tag;
@@ -399,14 +400,7 @@ pub enum DualInterfaceMirroring {
 /// Which timings a Stereo Display Interface block applies to (DisplayID 1.3 Table 4-64; 2.x
 /// `27h` the same): bits 7:6 of the block's revision byte. Bit 6 set means the block lists
 /// timing codes, decoded into
-#[cfg_attr(
-    feature = "alloc",
-    doc = " [`DisplayIdStereoInterface::timing_codes`]."
-)]
-#[cfg_attr(
-    not(feature = "alloc"),
-    doc = " `DisplayIdStereoInterface::timing_codes`."
-)]
+/// [`DisplayIdStereoInterface::timing_codes`].
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -529,11 +523,9 @@ pub struct DisplayIdStereoInterface {
     pub timing_scope: StereoTimingScope,
     /// The stereo interface method and its parameters.
     pub method: StereoViewingMethod,
-    /// The block's timing codes, in order (alloc builds only). Empty when
-    /// [`has_timing_codes`][Self::has_timing_codes] is `false`, or when the decoder was set
-    /// not to read them.
-    #[cfg(any(feature = "alloc", feature = "std"))]
-    pub timing_codes: crate::prelude::Vec<StereoTimingCode>,
+    // Read through `timing_codes`, written through `push_timing_code`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    timing_codes: CountedList<StereoTimingCode>,
 }
 
 impl DisplayIdStereoInterface {
@@ -543,14 +535,34 @@ impl DisplayIdStereoInterface {
             tag,
             timing_scope,
             method,
-            #[cfg(any(feature = "alloc", feature = "std"))]
-            timing_codes: crate::prelude::Vec::new(),
+            timing_codes: CountedList::new(),
         }
     }
 
     /// Whether the block lists timing codes: [`StereoTimingScope::has_timing_codes`].
     pub fn has_timing_codes(&self) -> bool {
         self.timing_scope.has_timing_codes()
+    }
+
+    /// The block's timing codes, in order. Always empty without `alloc`, where there is
+    /// nowhere to keep them; with it, empty when nothing gave the value a code, as when
+    /// [`has_timing_codes`][Self::has_timing_codes] is `false` or the decoder was set not to
+    /// read them. An empty list does not say the block listed none: see
+    /// [`timing_codes_dropped`][Self::timing_codes_dropped].
+    pub fn timing_codes(&self) -> &[StereoTimingCode] {
+        self.timing_codes.as_slice()
+    }
+
+    /// How many timing codes were given to this value and not kept, up to `u16::MAX`: always
+    /// 0 with `alloc`. It counts what this value was given. It is not serialized, so a value
+    /// saved and loaded again has no record of what was dropped before.
+    pub fn timing_codes_dropped(&self) -> u16 {
+        self.timing_codes.dropped()
+    }
+
+    /// Adds a timing code after those held. Without `alloc` it is counted and not kept.
+    pub fn push_timing_code(&mut self, code: StereoTimingCode) {
+        self.timing_codes.push(code);
     }
 }
 
@@ -849,5 +861,79 @@ mod tests {
         // Bit 5 is reserved for subsampled; from_bits_truncate drops it.
         let depths = ColorDepthsSubsampled::from_bits_truncate(0b0011_1111);
         assert_eq!(depths.bits(), 0b0001_1111);
+    }
+
+    fn stereo_block() -> DisplayIdStereoInterface {
+        DisplayIdStereoInterface::new(
+            0x10,
+            StereoTimingScope::ListedTimingCodesOnly,
+            StereoViewingMethod::Proprietary,
+        )
+    }
+
+    #[test]
+    fn a_pushed_timing_code_is_kept_or_counted() {
+        let code = StereoTimingCode::new(StereoTimingCodeType::Vic, 16);
+        let mut block = stereo_block();
+        block.push_timing_code(code);
+        if cfg!(any(feature = "alloc", feature = "std")) {
+            assert_eq!(block.timing_codes(), [code]);
+            assert_eq!(block.timing_codes_dropped(), 0);
+        } else {
+            assert_eq!(block.timing_codes(), []);
+            assert_eq!(block.timing_codes_dropped(), 1);
+        }
+    }
+
+    /// The fields and their order are what a positional format reads, so they are the same
+    /// in every build: an empty list is written where none is kept.
+    #[test]
+    #[cfg(feature = "serde")]
+    fn a_stereo_block_writes_the_same_fields_in_every_build() {
+        use serde_test::{Token, assert_tokens};
+        assert_tokens(
+            &stereo_block(),
+            &[
+                Token::Struct {
+                    name: "DisplayIdStereoInterface",
+                    len: 4,
+                },
+                Token::Str("tag"),
+                Token::U8(0x10),
+                Token::Str("timing_scope"),
+                Token::UnitVariant {
+                    name: "StereoTimingScope",
+                    variant: "ListedTimingCodesOnly",
+                },
+                Token::Str("method"),
+                Token::UnitVariant {
+                    name: "StereoViewingMethod",
+                    variant: "Proprietary",
+                },
+                Token::Str("timing_codes"),
+                Token::Seq { len: Some(0) },
+                Token::SeqEnd,
+                Token::StructEnd,
+            ],
+        );
+    }
+
+    #[test]
+    #[cfg(feature = "serde")]
+    fn a_stereo_block_loads_with_and_without_its_timing_codes() {
+        let with = r#"{"tag":16,"timing_scope":"ListedTimingCodesOnly","method":"Proprietary",
+            "timing_codes":[{"code_type":"Vic","code":16}]}"#;
+        let mut expected = stereo_block();
+        expected.push_timing_code(StereoTimingCode::new(StereoTimingCodeType::Vic, 16));
+        assert_eq!(
+            serde_json::from_str::<DisplayIdStereoInterface>(with).unwrap(),
+            expected
+        );
+        // As a build without `alloc` wrote it before this field was in every build.
+        let without = r#"{"tag":16,"timing_scope":"ListedTimingCodesOnly","method":"Proprietary"}"#;
+        assert_eq!(
+            serde_json::from_str::<DisplayIdStereoInterface>(without).unwrap(),
+            stereo_block()
+        );
     }
 }
