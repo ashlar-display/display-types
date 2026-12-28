@@ -178,6 +178,16 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "serde")]
+    fn anything_but_a_sequence_is_refused_by_name() {
+        use serde_test::{Token, assert_de_tokens_error};
+        assert_de_tokens_error::<CountedList<u8>>(
+            &[Token::U8(7)],
+            "invalid type: integer `7`, expected a sequence",
+        );
+    }
+
+    #[test]
     #[cfg(all(feature = "serde", any(feature = "alloc", feature = "std")))]
     fn is_written_and_read_as_a_sequence() {
         use serde_test::{Token, assert_tokens};
