@@ -83,8 +83,8 @@ assert!(found.caveats().is_empty());
 | `alloc` | no      | Enables heap-allocated types (`Vec`, `Arc`, `String`) without full `std`. |
 | `serde` | no      | Derives `Serialize`/`Deserialize` for all public types.                   |
 
-With neither `std` nor `alloc` the crate compiles in bare `no_std` mode. Everything that
-needs no heap is there: the timing tables and formulas, mode sources, ordering and
+With neither `std` nor `alloc` the crate compiles in bare `no_std` mode. These are
+there: the timing tables and formulas, mode sources, ordering and
 grouping a list of modes (into storage the caller provides), and `DisplayCapabilities`
 without its list fields. `serde` builds with or without `alloc`.
 

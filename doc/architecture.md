@@ -223,7 +223,7 @@ plain code: grouping makes O(n²) comparisons and walks the list again for each 
 |---|---|
 | `std` (default) | Everything |
 | `alloc` | Everything; heap types come from `alloc` |
-| neither | The types that hold no lists (enums, flags and plain structs such as `VideoMode`, `RefreshRate` and `ResolvedDisplayConfig`), `DisplayCapabilities` without its list fields, the tables, the mode → VIC lookup and the formulas, mode sources and their decoding, and ordering and grouping a list of modes (into storage the caller provides) |
+| neither | The types that need no heap (enums, flags and plain structs such as `VideoMode`, `RefreshRate` and `ResolvedDisplayConfig`), `DisplayCapabilities` without its list fields, the tables, the mode → VIC lookup and the formulas, mode sources and their decoding, and ordering and grouping a list of modes (into storage the caller provides) |
 
 Without `alloc`, `DisplayCapabilities` has no supported modes, warnings, extension data or
 DisplayID transfer characteristic, and the block types built on `Vec` do not exist.
