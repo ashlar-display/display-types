@@ -201,6 +201,8 @@ fn as_carried(mode: &VideoMode) -> (VideoMode, Option<PixelRepetition>) {
 #[cfg(any(feature = "serde", test))]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename = "ResolvedDisplayConfig"))]
+// What an error about data that is no configuration names.
+#[cfg_attr(feature = "serde", serde(expecting = "struct ResolvedDisplayConfig"))]
 struct Stored {
     mode: VideoMode,
     color_encoding: ColorFormat,
@@ -503,6 +505,14 @@ mod tests {
             let loaded: ResolvedDisplayConfig = serde_json::from_str(&stored).unwrap();
             assert_eq!(loaded, cfg);
         }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn a_load_error_names_the_configuration() {
+        let error = serde_json::from_str::<ResolvedDisplayConfig>("3").unwrap_err();
+        let error = std::string::ToString::to_string(&error);
+        assert!(error.contains("struct ResolvedDisplayConfig"), "{error}");
     }
 
     #[cfg(feature = "serde")]
