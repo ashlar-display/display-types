@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- `DisplayIdStereoInterface::timing_codes` is no longer a public field: `timing_codes()` reads
+  the codes and `push_timing_code` adds one, in every build. Without `alloc`, where none is kept,
+  `timing_codes_dropped()` counts them. The serialized form with `alloc` is unchanged; without
+  `alloc` the field is now written, empty, so data a build without `alloc` wrote in a positional
+  format before does not load.
 - `group_modes` takes its storage through a new trait, `GroupStorage`, so that a slot can be
   kept in a caller's own entry beside other things. Every type that is `AsRef<[GroupSlot]>` and
   `AsMut<[GroupSlot]>` implements it. `Groups` and `ModeGroup` take the storage's type as a new

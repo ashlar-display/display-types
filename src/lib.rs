@@ -41,6 +41,7 @@ extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;
 
+mod counted;
 /// Re-exports of `alloc`/`std` collection types used across the crate.
 pub mod prelude;
 #[cfg(any(feature = "alloc", feature = "std"))]
