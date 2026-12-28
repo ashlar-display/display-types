@@ -68,7 +68,8 @@ pub struct ResolvedDisplayConfig {
 
     /// The extra copies of each pixel, or `None` where nothing states them:
     /// [`effective_pixel_repetition`][Self::effective_pixel_repetition] gives the number that
-    /// applies.
+    /// applies. It is stated for a mode that was widened by more copies than its VIC has
+    /// unstated, so that the number matches the mode.
     pub pixel_repetition: Option<PixelRepetition>,
 }
 
@@ -86,8 +87,9 @@ impl ResolvedDisplayConfig {
         link: LinkMode,
         range: SignalRange,
     ) -> Self {
+        let (mode, pixel_repetition) = as_carried(&mode);
         Self {
-            mode: repeated_form(&mode),
+            mode,
             color_encoding,
             bit_depth,
             link,
@@ -96,7 +98,7 @@ impl ResolvedDisplayConfig {
             transfer: Eotf::TraditionalGammaSdr,
             allm: false,
             vrr: Vrr::No,
-            pixel_repetition: None,
+            pixel_repetition,
         }
     }
 
@@ -108,9 +110,14 @@ impl ResolvedDisplayConfig {
 
     /// The same configuration of `mode`, stored in its [`repeated_form`]: a pixel-repeated
     /// format with its pixels repeated.
+    ///
+    /// The pixel repetition belongs to the mode, so a stated one is dropped: state it again
+    /// with [`with_pixel_repetition`][Self::with_pixel_repetition]. Where the widening added
+    /// more copies than the VIC has unstated, as for a mode that names a VIC whose repetition
+    /// is a choice, that number is stated.
     #[must_use]
     pub fn with_mode(mut self, mode: VideoMode) -> Self {
-        self.mode = repeated_form(&mode);
+        (self.mode, self.pixel_repetition) = as_carried(&mode);
         self
     }
 
@@ -161,6 +168,21 @@ impl ResolvedDisplayConfig {
     }
 }
 
+/// `mode` as the link carries it, and the pixel repetition to state with it: the copies the
+/// widening added, where they are not what applies unstated.
+fn as_carried(mode: &VideoMode) -> (VideoMode, Option<PixelRepetition>) {
+    let form = repeated_form(mode);
+    let added = form
+        .width
+        .checked_div(mode.width)
+        .and_then(|factor| factor.checked_sub(1))
+        .filter(|&copies| copies > 0)
+        .and_then(|copies| u8::try_from(copies).ok())
+        .and_then(PixelRepetition::new)
+        .filter(|&copies| copies != default_pixel_repetition(&form));
+    (form, added)
+}
+
 /// A serialized configuration as read, before its mode is put in the form the link carries.
 #[cfg(feature = "serde")]
 #[derive(serde::Deserialize)]
@@ -181,9 +203,10 @@ struct Stored {
 #[cfg(feature = "serde")]
 impl From<Stored> for ResolvedDisplayConfig {
     fn from(stored: Stored) -> Self {
+        let (mode, added) = as_carried(&stored.mode);
         // Every field is named, so that one added to the configuration cannot be left unread.
         Self {
-            mode: repeated_form(&stored.mode),
+            mode,
             color_encoding: stored.color_encoding,
             bit_depth: stored.bit_depth,
             link: stored.link,
@@ -192,7 +215,7 @@ impl From<Stored> for ResolvedDisplayConfig {
             transfer: stored.transfer,
             allm: stored.allm,
             vrr: stored.vrr,
-            pixel_repetition: stored.pixel_repetition,
+            pixel_repetition: stored.pixel_repetition.or(added),
         }
     }
 }
@@ -301,6 +324,62 @@ mod tests {
     fn with_mode_stores_the_mode_as_new_does() {
         let cfg = config(vic_to_mode(16).unwrap()).with_mode(unrepeated_480i());
         assert_eq!(cfg, config(unrepeated_480i()));
+    }
+
+    /// A mode 720 wide that names `vic`, a format 1440 or 2880 wide whose repetition is a
+    /// choice.
+    fn unrepeated_naming(vic: u8) -> VideoMode {
+        let mut mode = vic_to_mode(vic).unwrap();
+        let factor = mode.width / 720;
+        mode.width = 720;
+        mode.h_front_porch /= factor;
+        mode.h_sync_width /= factor;
+        mode.h_blank = mode.h_blank.map(|blank| blank / factor);
+        mode.pixel_clock_khz = mode.pixel_clock_khz.map(|khz| khz / u32::from(factor));
+        mode
+    }
+
+    #[test]
+    fn widening_by_more_than_the_vics_own_repetition_states_it() {
+        // 2880x480i, sent once to ten times, and 1440x480p, once or twice.
+        for (vic, width, copies) in [(10, 2880, 3), (14, 1440, 1)] {
+            let cfg = config(unrepeated_naming(vic));
+            assert_eq!(cfg.mode().width, width, "VIC {vic}");
+            assert_eq!(cfg.pixel_repetition.map(PixelRepetition::get), Some(copies));
+            assert_eq!(cfg.effective_pixel_repetition().get(), copies);
+        }
+        // The same format held at its own width states nothing.
+        assert_eq!(config(vic_to_mode(10).unwrap()).pixel_repetition, None);
+    }
+
+    #[test]
+    fn widening_by_the_vics_own_repetition_states_nothing() {
+        assert_eq!(config(unrepeated_480i()).pixel_repetition, None);
+    }
+
+    #[test]
+    fn with_mode_replaces_a_stated_repetition() {
+        let three = PixelRepetition::new(3).unwrap();
+        let stated = config(vic_to_mode(10).unwrap()).with_pixel_repetition(three);
+        let mode = vic_to_mode(16).unwrap();
+        assert_eq!(stated.clone().with_mode(mode).pixel_repetition, None);
+        assert_eq!(
+            stated.with_mode(unrepeated_naming(14)).pixel_repetition,
+            PixelRepetition::new(1)
+        );
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn a_stored_widened_mode_loads_with_the_repetition_it_needs() {
+        let mut json = serde_json::to_value(config(vic_to_mode(16).unwrap())).unwrap();
+        json["mode"] = serde_json::to_value(unrepeated_naming(10)).unwrap();
+        let loaded: ResolvedDisplayConfig = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(loaded, config(unrepeated_naming(10)));
+        // A stored number stays.
+        json["pixel_repetition"] = serde_json::json!(1);
+        let loaded: ResolvedDisplayConfig = serde_json::from_value(json).unwrap();
+        assert_eq!(loaded.pixel_repetition, PixelRepetition::new(1));
     }
 
     #[test]
