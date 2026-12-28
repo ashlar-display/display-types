@@ -24,12 +24,16 @@ use crate::{
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ChangeKind {
-    /// Nothing that is sent differs. A variable refresh rate that is permitted and not enabled,
-    /// and how a mode was declared or read, are not sent.
+    /// Nothing that is sent differs: the two differ at most in how a mode was declared or read,
+    /// or in one stating the pixel repetition that applies to the other unstated.
     Nothing,
     /// Only what the packets beside the video say differs: the picture aspect, the VIC or
     /// HDMI VIC that carries the mode ([`mode_to_vic`][crate::cea861::mode_to_vic], an assumed
-    /// interlace reading taken as it is), the transfer function or ALLM.
+    /// interlace reading taken as it is), the transfer function, ALLM, or whether and between
+    /// which rates a variable refresh rate is permitted and not enabled. That last one is
+    /// counted because a source can say so to the sink: amdgpu's FreeSync packet does
+    /// (torvalds/linux `4dce97c6c265` `drivers/gpu/drm/amd/display/modules/freesync/freesync.c:599`–`:601`,
+    /// `amdgpu_dm/amdgpu_dm_freesync.c:158`).
     Packets,
     /// The link is set up as before, and the video on it differs: the mode's timing, the range,
     /// the colorimetry, or whether and between which rates the refresh rate varies. On FRL, the
@@ -88,6 +92,8 @@ impl ResolvedDisplayConfig {
             || sent_codes(mode) != sent_codes(&new.mode)
             || *transfer != new.transfer
             || *allm != new.allm
+            // What is enabled is compared above; this is what is permitted.
+            || *vrr != new.vrr
         {
             ChangeKind::Packets
         } else {
@@ -373,14 +379,14 @@ mod tests {
     }
 
     #[test]
-    fn only_an_enabled_refresh_range_is_a_change() {
+    fn a_permitted_refresh_range_changes_the_packets_and_an_enabled_one_the_video() {
         let (narrow, wide) = (VrrRange::new(48, 60), VrrRange::new(40, 60));
         let permitted = tmds().with_vrr(Vrr::Permitted(narrow));
         let enabled = tmds().with_vrr(Vrr::Enabled(narrow));
-        assert_eq!(kind(&tmds(), &permitted), ChangeKind::Nothing);
+        assert_eq!(kind(&tmds(), &permitted), ChangeKind::Packets);
         assert_eq!(
             kind(&permitted, &tmds().with_vrr(Vrr::Permitted(wide))),
-            ChangeKind::Nothing
+            ChangeKind::Packets
         );
         assert_eq!(kind(&tmds(), &enabled), ChangeKind::Pipeline);
         assert_eq!(kind(&permitted, &enabled), ChangeKind::Pipeline);
