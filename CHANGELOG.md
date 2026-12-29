@@ -13,7 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `iter_warnings()`, `push_warning`, `add_warnings_dropped` and `warnings_dropped()` are there
   in every build; without `alloc` no warning is kept, and each is counted. With `alloc`,
   `warnings()`, `append_warnings` and `take_warnings` replace direct use of the list, and
-  `iter_extension_data()` and `remove_extension_data` of the extension data.
+  `iter_extension_data()` and `remove_extension_data` of the extension data. Its `Arc`s are no
+  longer reachable, so an entry cannot be moved or shared into another value: clone the whole
+  value.
 - `iter_warnings()` yields `&(dyn Error + Send + Sync + 'static)` instead of `&ParseWarning`:
   downcast with `w.downcast_ref()`, where `(**w).downcast_ref()` no longer compiles, and clone
   the `Arc`s from `warnings()`.
