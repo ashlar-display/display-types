@@ -708,6 +708,9 @@ impl<S: AsRef<[GroupSlot]> + AsMut<[GroupSlot]> + ?Sized> GroupStorage for S {
 /// so they are incomplete but never wrong. At most one comparison for each pair of
 /// declarations.
 ///
+/// Storage that is lent (`&mut slots[..]`) keeps the grouping after the result is dropped, and
+/// [`ModeGroups::from_filled`] reads it again without the rule.
+///
 /// ```
 /// use display_types::{DetailOrder, ExactTiming, GroupSlot, VideoMode, group_modes};
 /// use display_types::cea861::vic_to_mode;
@@ -768,6 +771,7 @@ where
 }
 
 /// A list of declarations grouped by [`group_modes`]: its groups, by [`iter`][Self::iter].
+/// [`from_filled`][Self::from_filled] reads one back from the storage.
 ///
 /// Why two declarations are in different groups is the rule's to say, on the fly: a later
 /// group's leader differs from at least one earlier member of every earlier group, so the
@@ -787,6 +791,52 @@ where
     I: Iterator<Item = &'a VideoMode> + Clone,
     S: GroupStorage,
 {
+    /// The groups [`group_modes`] left in `storage`, read back without grouping again.
+    ///
+    /// Given the list it grouped, the storage it filled and its rule's
+    /// [`kind`][ModeMatch::kind], the result is what it returned, [`rule`][Self::rule]
+    /// included. Nothing is compared, and `kind` is recorded as given.
+    ///
+    /// The declarations grouped are the leading run of slots that are not
+    /// [`GroupSlot::EMPTY`], within the list and [`GroupSlot::MAX_CAPACITY`]; the rest of the
+    /// list is counted by [`ungrouped`][Self::ungrouped]. So slots never filled group nothing.
+    ///
+    /// Slots filled for another list, or changed since, give wrong groups, in which a
+    /// declaration can be in none, and never a panic.
+    ///
+    /// ```
+    /// use display_types::{ExactTiming, GroupSlot, ModeGroups, ModeMatch, VideoMode, group_modes};
+    ///
+    /// let mode = VideoMode::new(1920, 1080, 60u32, false);
+    /// let list = [mode.clone(), mode];
+    /// let mut slots = [GroupSlot::EMPTY; 8];
+    /// group_modes(&list, &ExactTiming, &mut slots[..]);
+    ///
+    /// let groups = ModeGroups::from_filled(&list, slots, ExactTiming.kind());
+    /// assert_eq!((groups.len(), groups.grouped()), (1, 2));
+    /// ```
+    pub fn from_filled<L>(modes: L, storage: S, kind: MatchKind) -> Self
+    where
+        L: IntoIterator<Item = &'a VideoMode, IntoIter = I>,
+    {
+        let modes = modes.into_iter();
+        let capacity = storage.slot_count().min(GroupSlot::MAX_CAPACITY);
+        let grouped = modes
+            .clone()
+            .take(capacity)
+            .enumerate()
+            .take_while(|&(i, _)| storage.slot(i) != GroupSlot::EMPTY)
+            .count();
+        let ungrouped = modes.clone().skip(grouped).count();
+        Self {
+            modes,
+            storage,
+            grouped,
+            ungrouped,
+            rule: kind,
+        }
+    }
+
     /// The groups, in the order of their leaders in the list.
     pub fn iter(&self) -> Groups<'_, I, S> {
         Groups {
@@ -802,9 +852,10 @@ where
         self.iter().count()
     }
 
-    /// Whether there are no groups: an empty list, or storage of length 0.
+    /// Whether there are no groups: an empty list, storage of length 0, or slots never
+    /// filled ([`from_filled`][Self::from_filled]).
     pub fn is_empty(&self) -> bool {
-        self.grouped == 0
+        self.iter().next().is_none()
     }
 
     /// The number of declarations grouped.
@@ -1781,6 +1832,102 @@ mod tests {
         }
     }
 
+    /// The members of each group of `groups`, as positions in `list`; unused entries are 9.
+    fn positions<'a, S: GroupStorage>(
+        groups: &ModeGroups<core::slice::Iter<'a, VideoMode>, S>,
+        list: &'a [VideoMode],
+    ) -> [[usize; 4]; 4] {
+        let mut found = [[9; 4]; 4];
+        for (g, group) in groups.iter().enumerate() {
+            for (k, m) in group.members().enumerate() {
+                found[g][k] = at(list, m);
+            }
+        }
+        found
+    }
+
+    fn filled<const N: usize>(leaders: [u16; N]) -> [GroupSlot; N] {
+        leaders.map(GroupSlot)
+    }
+
+    #[test]
+    fn from_filled_groups_an_empty_list_and_unfilled_slots_as_nothing() {
+        let empty: [VideoMode; 0] = [];
+        let stale = filled([0, 0]);
+        let groups = ModeGroups::from_filled(&empty, stale, MatchKind::ExactTiming);
+        assert_eq!(
+            (groups.grouped(), groups.ungrouped(), groups.len()),
+            (0, 0, 0)
+        );
+        assert!(groups.is_empty());
+
+        let list = [vic(16), vic(4)];
+        let never = [GroupSlot::EMPTY; 4];
+        let groups = ModeGroups::from_filled(&list, never, MatchKind::ExactTiming);
+        assert_eq!(
+            (groups.grouped(), groups.ungrouped(), groups.len()),
+            (0, 2, 0)
+        );
+        assert!(groups.is_empty());
+
+        let groups = ModeGroups::from_filled(&list, filled([]), MatchKind::ExactTiming);
+        assert_eq!((groups.grouped(), groups.ungrouped()), (0, 2));
+    }
+
+    #[test]
+    fn from_filled_takes_the_leading_run_of_filled_slots() {
+        let list = [vic(16), vic(4), vic(1), vic(2)];
+        let slots = [GroupSlot(0), GroupSlot(1), GroupSlot::EMPTY, GroupSlot(0)];
+        let kind = MatchKind::Custom(Some(PolicyName::new("mine")));
+        let groups = ModeGroups::from_filled(&list, slots, kind);
+        assert_eq!((groups.grouped(), groups.ungrouped()), (2, 2));
+        assert_eq!(groups.rule(), kind);
+        assert!(!groups.is_empty());
+        // The slot past the gap does not count, so VIC 2 is not with VIC 16.
+        let none = [9; 4];
+        assert_eq!(
+            positions(&groups, &list),
+            [[0, 9, 9, 9], [1, 9, 9, 9], none, none]
+        );
+    }
+
+    /// Slots of another list, or changed ones: wrong groups, and no panic.
+    #[test]
+    fn from_filled_takes_slots_that_point_forward_or_past_the_end() {
+        let list = [vic(16), vic(4), vic(1), vic(2)];
+        let none = [9; 4];
+
+        let groups =
+            ModeGroups::from_filled(&list, filled([3, 1, 0, 9000]), MatchKind::ExactTiming);
+        assert_eq!(
+            (groups.grouped(), groups.ungrouped(), groups.len()),
+            (4, 0, 1)
+        );
+        // Only position 1 leads itself. Position 2 points at 0, which leads no group.
+        assert_eq!(positions(&groups, &list), [[1, 9, 9, 9], none, none, none]);
+
+        // No slot leads: there are declarations grouped and no group.
+        let groups = ModeGroups::from_filled(&list, filled([1, 2, 3, 4]), MatchKind::ExactTiming);
+        assert_eq!((groups.grouped(), groups.len()), (4, 0));
+        assert!(groups.is_empty());
+        assert_eq!(positions(&groups, &list), [none; 4]);
+    }
+
+    #[test]
+    fn from_filled_groups_at_most_max_capacity() {
+        const N: usize = GroupSlot::MAX_CAPACITY + 1;
+        let one = vic(16);
+        let groups = ModeGroups::from_filled(
+            core::iter::repeat_n(&one, N),
+            [GroupSlot(0); N],
+            MatchKind::ExactTiming,
+        );
+        assert_eq!(
+            (groups.len(), groups.grouped(), groups.ungrouped()),
+            (1, GroupSlot::MAX_CAPACITY, 1)
+        );
+    }
+
     /// A deterministic list of `N` declarations from `seed`: table modes, their DTD twins,
     /// size-only twins, 59.94 Hz variants and a changed porch, so lists hold duplicates,
     /// near-duplicates and declarations without a timing.
@@ -1866,6 +2013,33 @@ mod tests {
         }
         assert!(leader_of.iter().all(|l| *l != usize::MAX), "a partition");
         assert_eq!(groups.len(), count);
+
+        // Read back from the slots, with storage as long as the list, longer, and shorter.
+        for k in 0..=22 {
+            let mut slots = [GroupSlot::EMPTY; 22];
+            let filled = group_modes(list, rule, &mut slots[..k]);
+            let counts = (filled.grouped(), filled.ungrouped(), filled.len());
+            let mut leaders = [[usize::MAX; 20]; 2];
+            for group in &filled {
+                for m in group.members() {
+                    leaders[0][at(list, m)] = group.position();
+                }
+            }
+            let kind = filled.rule();
+            let read = ModeGroups::from_filled(list, &mut slots[..k], kind);
+            assert_eq!(read.rule(), rule.kind(), "k = {k}");
+            assert_eq!(
+                (read.grouped(), read.ungrouped(), read.len()),
+                counts,
+                "k = {k}"
+            );
+            for group in &read {
+                for m in group.members() {
+                    leaders[1][at(list, m)] = group.position();
+                }
+            }
+            assert_eq!(leaders[0], leaders[1], "k = {k}");
+        }
 
         // Prefix stability: grouping the first k is the whole grouping restricted to them.
         for k in 0..=20 {

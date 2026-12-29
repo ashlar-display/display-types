@@ -95,6 +95,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ModeGroups::from_filled` reads a grouping back from the slots `group_modes` filled, without
+  grouping again.
 - `DisplayCapabilities::base_color_bit_depth`, the base block's colour depth beside what a
   later block may put in `color_bit_depth`, and `Cea861Capabilities::revision`, the
   extension's revision. Both are for a negotiator's sink facts; a parser fills them.

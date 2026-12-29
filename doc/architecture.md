@@ -210,6 +210,11 @@ it is grouped up to the storage's length and the rest counted by `ungrouped()`, 
 grouping of the whole list restricted to that prefix. A group's `representative(&order)`
 is the member the order ranks first.
 
+`ModeGroups::from_filled` reads a grouping back from storage that `group_modes` filled, so a
+caller can group in one call and read the groups in another. It takes the leading run of slots
+that are not `EMPTY`, compares nothing, and records the `MatchKind` it is given. Slots that do
+not belong to the list give wrong groups and never a panic.
+
 `OrderKind` and `MatchKind` name the order or rule a result was made with, for a trace or a
 dump to record: the presets name themselves, a caller's own type can give a `PolicyName`,
 and a closure is `Custom(None)`.
