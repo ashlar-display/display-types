@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- `DisplayCapabilities::transfer_characteristic` is no longer a public field: with `alloc`,
+  `transfer_characteristic()` reads it and `set_transfer_characteristic` sets or removes it.
+  Without `alloc`, where none is kept, `transfer_characteristic_dropped()` says that loaded data
+  had one.
+- The serialized form of `DisplayCapabilities` is unchanged for this field with `alloc`. Without
+  `alloc` it is now written, as none, and read: a self-describing format skips a characteristic
+  and remembers it, and a positional format holding one fails to load. Data such a build wrote
+  earlier in a positional format lacks the field.
 - `DisplayCapabilities`' `supported_modes` and `modes_order` are no longer public fields.
   `supported_modes()`, `modes_order()`, `push_mode` and `sort_modes` are there in every build;
   without `alloc`, where no mode is kept, `modes_dropped()` counts those given. `set_modes` and

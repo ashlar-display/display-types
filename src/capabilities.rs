@@ -1,5 +1,6 @@
 use crate::counted::CountedList;
 use crate::mode_source::ModeSource;
+use crate::transfer_slot::TransferSlot;
 
 /// A reference-counted, type-erased warning value.
 ///
@@ -1165,10 +1166,9 @@ pub struct DisplayCapabilities {
     /// The power sequence delays of an Interface Power Sequencing Data Block (DisplayID 1.3
     /// §4.10). `None` when the block is absent or its payload is not 6 bytes.
     pub power_sequencing: Option<crate::panel::PowerSequencing>,
-    /// Display luminance transfer function.
-    /// `None` when the Transfer Characteristics Block is absent.
-    #[cfg(any(feature = "alloc", feature = "std"))]
-    pub transfer_characteristic: Option<crate::transfer::DisplayIdTransferCharacteristic>,
+    // Read through `transfer_characteristic` and `transfer_characteristic_dropped`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    transfer_characteristic: TransferSlot,
     /// A Display Interface Data Block (DisplayID 1.3 §4.12). `None` when the block is absent
     /// or its payload is not 10 bytes.
     pub display_id_interface: Option<crate::panel::DisplayIdInterface>,
@@ -1292,6 +1292,13 @@ pub struct DisplayCapabilities {
 }
 
 impl DisplayCapabilities {
+    /// Whether a transfer characteristic was given to this value and not kept: always
+    /// `false` with `alloc`. Without it, where there is nowhere to keep one, only loading
+    /// serialized data that has one sets this. It is not serialized.
+    pub fn transfer_characteristic_dropped(&self) -> bool {
+        self.transfer_characteristic.dropped()
+    }
+
     /// The video modes decoded from the display data, one entry per declaration;
     /// [`modes_order`][Self::modes_order] says what is recorded about their order. Always
     /// empty without `alloc`, where
@@ -1337,6 +1344,22 @@ impl DisplayCapabilities {
 
 #[cfg(any(feature = "alloc", feature = "std"))]
 impl DisplayCapabilities {
+    /// The display's luminance transfer function. `None` when the Transfer Characteristics
+    /// Block is absent.
+    pub fn transfer_characteristic(
+        &self,
+    ) -> Option<&crate::transfer::DisplayIdTransferCharacteristic> {
+        self.transfer_characteristic.get()
+    }
+
+    /// Sets the transfer function, or removes it with `None`.
+    pub fn set_transfer_characteristic(
+        &mut self,
+        characteristic: Option<crate::transfer::DisplayIdTransferCharacteristic>,
+    ) {
+        self.transfer_characteristic.set(characteristic);
+    }
+
     /// Replaces the list, and sets [`modes_order`][Self::modes_order] back to
     /// [`OrderKind::List`][crate::OrderKind::List]. With
     /// [`take_modes`][Self::take_modes] this is how held modes are edited.
@@ -2044,5 +2067,63 @@ mod mode_list_tests {
         let without: DisplayCapabilities = serde_json::from_value(value).unwrap();
         assert_eq!(kept(&without), 0);
         assert_eq!(without.modes_order(), OrderKind::List);
+    }
+}
+
+#[cfg(test)]
+mod transfer_characteristic_tests {
+    use super::*;
+
+    /// A positional format names no field, so a value one build wrote is read by another only
+    /// if both have the same fields. The bytes are what a build with `alloc` writes for one
+    /// mode: every build loads them and finds that mode.
+    #[test]
+    #[cfg(feature = "serde")]
+    fn a_positional_dump_loads_in_every_build() {
+        const DUMP: &[u8] = &[
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 1, 128, 5, 224, 3, 1, 60, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0,
+        ];
+        #[cfg(any(feature = "alloc", feature = "std"))]
+        {
+            let mut caps = DisplayCapabilities::default();
+            caps.push_mode(VideoMode::new(640, 480, 60u32, false));
+            let mut buffer = [0; 256];
+            let written = postcard::to_slice(&caps, &mut buffer).unwrap();
+            assert_eq!(written, DUMP);
+        }
+        let back: DisplayCapabilities = postcard::from_bytes(DUMP).unwrap();
+        assert_eq!(
+            back.supported_modes().len() + usize::from(back.modes_dropped()),
+            1
+        );
+        assert_eq!(back.modes_order(), crate::OrderKind::List);
+        assert!(!back.transfer_characteristic_dropped());
+    }
+
+    #[test]
+    fn nothing_is_given_or_dropped_at_first() {
+        let caps = DisplayCapabilities::default();
+        assert!(!caps.transfer_characteristic_dropped());
+        #[cfg(any(feature = "alloc", feature = "std"))]
+        assert!(caps.transfer_characteristic().is_none());
+    }
+
+    #[test]
+    #[cfg(any(feature = "alloc", feature = "std"))]
+    fn a_characteristic_is_set_and_removed() {
+        use crate::transfer::{
+            DisplayIdTransferCharacteristic, TransferCurve, TransferPointEncoding,
+        };
+        let curve = TransferCurve::Luminance(crate::prelude::Vec::from([0.0, 1.0]));
+        let given = DisplayIdTransferCharacteristic::new(TransferPointEncoding::Bits8, curve);
+        let mut caps = DisplayCapabilities::default();
+        caps.set_transfer_characteristic(Some(given.clone()));
+        assert_eq!(caps.transfer_characteristic(), Some(&given));
+        assert!(!caps.transfer_characteristic_dropped());
+        caps.set_transfer_characteristic(None);
+        assert!(caps.transfer_characteristic().is_none());
     }
 }
