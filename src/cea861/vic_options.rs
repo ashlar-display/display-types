@@ -358,14 +358,120 @@ mod tests {
         assert_eq!(defaults.repetition, RepetitionRule::default());
         assert_eq!(defaults.aspect_rule, AspectRule::default());
 
-        let mut one = defaults;
-        one.borders = BorderRule::Reject;
-        assert_eq!(defaults.with_borders(BorderRule::Reject), one);
-        let mut one = defaults;
-        one.clock_tolerance = ClockTolerance::RoundedRate;
-        assert_eq!(
-            defaults.with_clock_tolerance(ClockTolerance::RoundedRate),
-            one
+        // From options with no setting at its default, so that a setter that reset another
+        // would show.
+        macro_rules! changes_only {
+            ($base:expr, $with:ident, $field:ident, $value:expr) => {{
+                let base = $base;
+                let mut expected = base;
+                expected.$field = $value;
+                assert_eq!(base.$with($value), expected);
+            }};
+        }
+        let changed = VicMatchOptions {
+            clock_tolerance: ClockTolerance::RoundedRate,
+            vertical_variants: VerticalVariants::NvidiaRows,
+            borders: BorderRule::Reject,
+            interlace: InterlaceRule::Ignore,
+            polarity: PolarityRule::Ignore,
+            source_vic: SourceVicRule::Trust,
+            hdmi_vic_4: HdmiVic4Rates::IntegerOnly,
+            hdmi_vic_2: HdmiVic2Rates::BothRates,
+            vic_1_fallback: Vic1Fallback::AnyRoundedRate60,
+            repetition: RepetitionRule::Reject,
+            aspect_rule: AspectRule::Strict,
+        };
+        changes_only!(
+            defaults,
+            with_clock_tolerance,
+            clock_tolerance,
+            ClockTolerance::RoundedRate
+        );
+        changes_only!(
+            changed,
+            with_clock_tolerance,
+            clock_tolerance,
+            ClockTolerance::default()
+        );
+        changes_only!(
+            defaults,
+            with_vertical_variants,
+            vertical_variants,
+            VerticalVariants::NvidiaRows
+        );
+        changes_only!(
+            changed,
+            with_vertical_variants,
+            vertical_variants,
+            VerticalVariants::default()
+        );
+        changes_only!(defaults, with_borders, borders, BorderRule::Reject);
+        changes_only!(changed, with_borders, borders, BorderRule::default());
+        changes_only!(defaults, with_interlace, interlace, InterlaceRule::Ignore);
+        changes_only!(changed, with_interlace, interlace, InterlaceRule::default());
+        changes_only!(defaults, with_polarity, polarity, PolarityRule::Ignore);
+        changes_only!(changed, with_polarity, polarity, PolarityRule::default());
+        changes_only!(defaults, with_source_vic, source_vic, SourceVicRule::Trust);
+        changes_only!(
+            changed,
+            with_source_vic,
+            source_vic,
+            SourceVicRule::default()
+        );
+        changes_only!(
+            defaults,
+            with_hdmi_vic_4,
+            hdmi_vic_4,
+            HdmiVic4Rates::IntegerOnly
+        );
+        changes_only!(
+            changed,
+            with_hdmi_vic_4,
+            hdmi_vic_4,
+            HdmiVic4Rates::default()
+        );
+        changes_only!(
+            defaults,
+            with_hdmi_vic_2,
+            hdmi_vic_2,
+            HdmiVic2Rates::BothRates
+        );
+        changes_only!(
+            changed,
+            with_hdmi_vic_2,
+            hdmi_vic_2,
+            HdmiVic2Rates::default()
+        );
+        changes_only!(
+            defaults,
+            with_vic_1_fallback,
+            vic_1_fallback,
+            Vic1Fallback::AnyRoundedRate60
+        );
+        changes_only!(
+            changed,
+            with_vic_1_fallback,
+            vic_1_fallback,
+            Vic1Fallback::default()
+        );
+        changes_only!(
+            defaults,
+            with_repetition,
+            repetition,
+            RepetitionRule::Reject
+        );
+        changes_only!(
+            changed,
+            with_repetition,
+            repetition,
+            RepetitionRule::default()
+        );
+        changes_only!(defaults, with_aspect_rule, aspect_rule, AspectRule::Strict);
+        changes_only!(
+            changed,
+            with_aspect_rule,
+            aspect_rule,
+            AspectRule::default()
         );
     }
 
