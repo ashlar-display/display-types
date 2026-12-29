@@ -44,6 +44,7 @@ extern crate std;
 mod counted;
 /// Re-exports of `alloc`/`std` collection types used across the crate.
 pub mod prelude;
+mod transfer_slot;
 #[cfg(any(feature = "alloc", feature = "std"))]
 pub use prelude::{Arc, Box, String, Vec};
 
