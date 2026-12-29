@@ -561,7 +561,7 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
   form (VIC 10's gives VIC 6's); a 720-wide mode whose clock does not match gives
   `NotACtaTiming` with a `NearMiss`; under `Reject`
   the first gives `NotACtaTiming`, five fields from VIC 6 (width, front porch, sync width, blanking, clock) and five from VIC 2 (scan, both front porches, the vertical sync width, clock), so VIC 2, the lower, is `nearest`.
-- **Stereo.** A mode is a stereo timing when `stereo` is not `StereoMode::None` or
+- **Stereo.** A mode is a stereo timing (`VideoMode::is_stereo`) when `stereo` is not `StereoMode::None` or
   `type_ix_stereo` is `Stereo` (`MonoOrStereoByUser` can be used as mono, `Mono` and
   `Reserved` are not stereo). NVIDIA, Qualcomm and Tegra do not read the stereo bits in their
   match [2][3][4]; Linux's match leaves the 3D flag bits out [1]. Settled, no setting: the
