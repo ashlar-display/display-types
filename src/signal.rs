@@ -956,6 +956,11 @@ mod tests {
             (Eotf::Pq, 2),
             (Eotf::Hlg, 3),
         ] {
+            // Does not compile for a new one: add it to `from_code`, to the list above and to
+            // the codes without one below.
+            match eotf {
+                Eotf::TraditionalGammaSdr | Eotf::TraditionalGammaHdr | Eotf::Pq | Eotf::Hlg => {}
+            }
             assert_eq!(eotf.code(), code);
             assert_eq!(Eotf::from_code(code), Some(eotf));
         }

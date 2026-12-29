@@ -33,7 +33,17 @@ impl HdrEotf {
     /// ```
     #[must_use]
     pub const fn declares(self, eotf: Eotf) -> bool {
-        self.bits() & (1 << eotf.code()) != 0
+        self.contains(Self::flag(eotf))
+    }
+
+    /// The flag of one transfer function. Every one by name, so that a new one needs a flag.
+    const fn flag(eotf: Eotf) -> Self {
+        match eotf {
+            Eotf::TraditionalGammaSdr => Self::SDR,
+            Eotf::TraditionalGammaHdr => Self::HDR,
+            Eotf::Pq => Self::ST2084,
+            Eotf::Hlg => Self::HLG,
+        }
     }
 }
 
