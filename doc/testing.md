@@ -35,6 +35,14 @@ file:
 | `src/counted.rs` | The list that counts without `alloc`: kept or counted, saturation, equality, `Debug`, and the `serde` form as a token sequence in both builds |
 | `src/transfer_slot.rs` | The transfer characteristic's storage: what it prints, and a loaded one kept, or flagged without `alloc` |
 | `src/attached.rs` | What the warnings and extension data storage print |
+| `src/source_list.rs` | The order sources are kept in whatever order they are pushed, what a full list drops and counts, and the `serde` form with the lists it refuses |
+| `src/cea861/capabilities.rs` | Multi-stream audio from the stream count, and the 3D speaker allocation's fields |
+| `src/cea861/svd.rs` | Every boundary between the byte ranges of a Short Video Descriptor |
+| `src/cea861/vic_match.rs` | How a mode's timing is compared with each VIC: clocks and tolerances, interlace, borders and repetition, polarities and aspect, carried VICs, near misses, and the settings that change the answer |
+| `src/cea861/vic_lookup.rs` | The lookup's result types: the caveat set, the messages of each failure, and the `serde` round trips |
+| `src/cea861/vic_options.rs` | Every setting's default, and that setting one leaves the others |
+| `src/cea861/vic_tolerance.rs` | The default tolerance, the limit and its error, also when deserialized |
+| `src/resolved/change.rs` | What `change_kind` reports for each difference between two configurations, the furthest-reaching of several, and the stored names |
 | `src/manufacture.rs` | `ManufacturerId` invariants, `MonitorString` trimming, and their serde wire format |
 | `src/screen.rs`, `src/resolved.rs` | Aspect ratio formulas; `ResolvedDisplayConfig` construction |
 | `src/signal.rs` | `format_default_range` by encoding, sink and mode, VIC 1 and a mode without its timing included; the repetitions of every VIC number and what `Vic35Repetitions` changes; `repeated_form` multiplying each horizontal value and the mode's own clock, twice and four times, and leaving every other mode alone; which encodings each colorimetry fits; `PixelRepetition`'s limit and its error text; `AudioStream::new` and `VrrRange::new` keep each value in its field; the `serde` names, `Vrr`'s included, each as literal JSON |
