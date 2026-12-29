@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- `DisplayCapabilities`' `warnings` and `extension_data` are no longer public fields.
+  `iter_warnings()`, `push_warning`, `add_warnings_dropped` and `warnings_dropped()` are there
+  in every build; without `alloc` no warning is kept, and each is counted. With `alloc`,
+  `warnings()`, `append_warnings` and `take_warnings` replace direct use of the list, and
+  `iter_extension_data()` and `remove_extension_data` of the extension data.
+- `iter_warnings()` yields `&(dyn Error + Send + Sync + 'static)` instead of `&ParseWarning`:
+  downcast with `w.downcast_ref()`, where `(**w).downcast_ref()` no longer compiles, and clone
+  the `Arc`s from `warnings()`.
+- Without `alloc`, `DisplayCapabilities` is no longer `UnwindSafe` or `RefUnwindSafe`, as it
+  was not with `alloc`.
 - `DisplayCapabilities::transfer_characteristic` is no longer a public field: with `alloc`,
   `transfer_characteristic()` reads it and `set_transfer_characteristic` sets or removes it.
   Without `alloc`, where none is kept, `transfer_characteristic_dropped()` says that loaded data

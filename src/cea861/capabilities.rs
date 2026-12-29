@@ -117,7 +117,7 @@ impl Audio3dSpeakerAllocation {
 
 /// Decoded capabilities from a CEA-861 extension block.
 ///
-/// Stored in `DisplayCapabilities::extension_data` under tag `0x02` by the CEA-861
+/// Stored as extension data on `DisplayCapabilities`, under tag `0x02`, by the CEA-861
 /// extension handler. Retrieve it with `caps.get_extension_data::<Cea861Capabilities>(0x02)`.
 #[non_exhaustive]
 #[cfg(any(feature = "alloc", feature = "std"))]

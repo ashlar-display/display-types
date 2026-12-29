@@ -1,3 +1,4 @@
+use crate::attached::{ExtensionList, WarningList};
 use crate::counted::CountedList;
 use crate::mode_source::ModeSource;
 use crate::transfer_slot::TransferSlot;
@@ -12,12 +13,13 @@ use crate::transfer_slot::TransferSlot;
 /// [`Clone`], which lets warnings be copied from a parsed representation into
 /// [`DisplayCapabilities`] without consuming the parsed result.
 ///
-/// To inspect a specific variant, use the inherent `downcast_ref` method available on
-/// `dyn core::error::Error + Send + Sync + 'static` in `std` builds:
+/// To inspect a specific variant, use the inherent `downcast_ref` method of
+/// `dyn core::error::Error + Send + Sync + 'static`, which
+/// [`iter_warnings`][DisplayCapabilities::iter_warnings] yields:
 ///
 /// ```text
 /// for w in caps.iter_warnings() {
-///     if let Some(ew) = (**w).downcast_ref::<EdidWarning>() { ... }
+///     if let Some(ew) = w.downcast_ref::<EdidWarning>() { ... }
 /// }
 /// ```
 #[cfg(any(feature = "alloc", feature = "std"))]
@@ -1057,7 +1059,8 @@ impl core::fmt::Display for EdidVersion {
     }
 }
 
-/// Trait for typed data stored in [`DisplayCapabilities::extension_data`] by custom handlers.
+/// Trait for typed data that custom handlers store on [`DisplayCapabilities`] with
+/// `set_extension_data`.
 ///
 /// A blanket implementation covers any type that is `Any + Debug + Send + Sync`, so consumers
 /// do not need to implement this trait manually — `#[derive(Debug)]` on a `Send + Sync` type
@@ -1273,25 +1276,45 @@ pub struct DisplayCapabilities {
     // Read through `modes_order`; only `sort_modes` records an order.
     #[cfg_attr(feature = "serde", serde(default))]
     modes_order: crate::OrderKind,
-    /// Non-fatal conditions collected from the parser and all handlers.
-    ///
-    /// Not serialized — use a custom handler to map warnings to a serializable form.
-    #[cfg(any(feature = "alloc", feature = "std"))]
+    // Non-fatal conditions from the parser and all handlers: read through `iter_warnings`.
+    // Not serialized; a custom handler maps warnings to a serializable form.
     #[cfg_attr(feature = "serde", serde(skip))]
-    pub warnings: crate::prelude::Vec<ParseWarning>,
-    /// Typed data attached by extension handlers, keyed by extension tag byte.
-    ///
-    /// Uses a `Vec` of `(tag, data)` pairs rather than a `HashMap` so that this field is
-    /// available in `alloc`-only (no_std) builds. The number of distinct extension tags in
-    /// any real EDID is small enough that linear scan is negligible.
-    ///
-    /// Not serialized — use a custom handler to map this to a serializable form.
-    #[cfg(any(feature = "alloc", feature = "std"))]
+    warnings: WarningList,
+    // Typed data attached by extension handlers, keyed by extension tag byte. Not serialized.
     #[cfg_attr(feature = "serde", serde(skip))]
-    pub extension_data: crate::prelude::Vec<(u8, crate::prelude::Arc<dyn ExtensionData>)>,
+    // Holds nothing without `alloc`, where no method reads it.
+    #[cfg_attr(not(any(feature = "alloc", feature = "std")), allow(dead_code))]
+    extension_data: ExtensionList,
 }
 
 impl DisplayCapabilities {
+    /// The non-fatal conditions reported while the display data was read. Always empty
+    /// without `alloc`, where there is nowhere to keep them:
+    /// [`warnings_dropped`][Self::warnings_dropped] says how many were given.
+    pub fn iter_warnings(
+        &self,
+    ) -> impl Iterator<Item = &(dyn core::error::Error + Send + Sync + 'static)> {
+        self.warnings.iter()
+    }
+
+    /// How many warnings were given to this value and not kept, or added with
+    /// [`add_warnings_dropped`][Self::add_warnings_dropped], up to `u16::MAX`. It is not
+    /// serialized.
+    pub fn warnings_dropped(&self) -> u16 {
+        self.warnings.dropped()
+    }
+
+    /// Adds a warning after those held. Without `alloc` it is counted and not kept.
+    pub fn push_warning(&mut self, w: impl core::error::Error + Send + Sync + 'static) {
+        self.warnings.push(w);
+    }
+
+    /// Counts `count` more warnings as dropped: for a decoder that had to collect them
+    /// elsewhere and could not keep them all.
+    pub fn add_warnings_dropped(&mut self, count: u16) {
+        self.warnings.add_dropped(count);
+    }
+
     /// Whether a transfer characteristic was given to this value and not kept: always
     /// `false` with `alloc`. Without it, where there is nowhere to keep one, only loading
     /// serialized data that has one sets this. It is not serialized.
@@ -1399,23 +1422,54 @@ impl DisplayCapabilities {
         crate::group_modes(self.supported_modes(), rule, storage)
     }
 
-    /// Returns an iterator over all collected warnings.
-    pub fn iter_warnings(&self) -> impl Iterator<Item = &ParseWarning> {
-        self.warnings.iter()
+    /// The warnings as they are held, for copying or downcasting the `Arc`s.
+    pub fn warnings(&self) -> &[ParseWarning] {
+        self.warnings.as_slice()
     }
 
-    /// Appends a warning, wrapping it in a [`ParseWarning`].
-    pub fn push_warning(&mut self, w: impl core::error::Error + Send + Sync + 'static) {
-        self.warnings.push(crate::prelude::Arc::new(w));
+    /// Adds warnings that are already wrapped, after those held.
+    /// [`push_warning`][Self::push_warning] would wrap each a second time, and it would no
+    /// longer downcast.
+    pub fn append_warnings(&mut self, warnings: impl IntoIterator<Item = ParseWarning>) {
+        self.warnings.append(warnings);
+    }
+
+    /// Takes the warnings out. [`warnings_dropped`][Self::warnings_dropped] is left as it
+    /// is, so taking them, filtering and appending keeps the count.
+    pub fn take_warnings(&mut self) -> crate::prelude::Vec<ParseWarning> {
+        self.warnings.take()
+    }
+
+    /// The extension data entries, each with its tag, in the order they were first set.
+    pub fn iter_extension_data(&self) -> impl Iterator<Item = (u8, &dyn ExtensionData)> {
+        self.extension_data
+            .entries
+            .iter()
+            .map(|(tag, data)| (*tag, &**data))
+    }
+
+    /// Removes the extension data entry for `tag`, whatever its type, and says whether
+    /// there was one.
+    pub fn remove_extension_data(&mut self, tag: u8) -> bool {
+        let entries = &mut self.extension_data.entries;
+        let before = entries.len();
+        entries.retain(|(t, _)| *t != tag);
+        entries.len() != before
     }
 
     /// Store typed data from a handler, keyed by an extension tag.
     /// Replaces any previously stored entry for the same tag.
     pub fn set_extension_data<T: ExtensionData>(&mut self, tag: u8, data: T) {
-        if let Some(entry) = self.extension_data.iter_mut().find(|(t, _)| *t == tag) {
+        if let Some(entry) = self
+            .extension_data
+            .entries
+            .iter_mut()
+            .find(|(t, _)| *t == tag)
+        {
             entry.1 = crate::prelude::Arc::new(data);
         } else {
             self.extension_data
+                .entries
                 .push((tag, crate::prelude::Arc::new(data)));
         }
     }
@@ -1424,6 +1478,7 @@ impl DisplayCapabilities {
     /// Returns `None` if no data is stored for the tag or the type does not match.
     pub fn get_extension_data<T: core::any::Any>(&self, tag: u8) -> Option<&T> {
         self.extension_data
+            .entries
             .iter()
             .find(|(t, _)| *t == tag)
             // `**data` deref-chains through `&` then through Arc's Deref to reach
@@ -1444,10 +1499,11 @@ impl DisplayCapabilities {
     /// Returns `None` if no entry exists for `tag` or the stored type is not `T`.
     /// When the type does not match, the entry is left in place.
     pub fn take_extension_data<T: ExtensionData + Clone>(&mut self, tag: u8) -> Option<T> {
-        let pos = self.extension_data.iter().position(|(t, _)| *t == tag)?;
+        let entries = &mut self.extension_data.entries;
+        let pos = entries.iter().position(|(t, _)| *t == tag)?;
         // Peek before removing — type mismatch must not destroy the entry.
-        (*self.extension_data[pos].1).as_any().downcast_ref::<T>()?;
-        let (_, arc) = self.extension_data.remove(pos);
+        (*entries[pos].1).as_any().downcast_ref::<T>()?;
+        let (_, arc) = entries.remove(pos);
         (*arc).as_any().downcast_ref::<T>().cloned()
     }
 }
@@ -2143,5 +2199,140 @@ mod transfer_characteristic_tests {
         assert!(!caps.transfer_characteristic_dropped());
         caps.set_transfer_characteristic(None);
         assert!(caps.transfer_characteristic().is_none());
+    }
+}
+
+#[cfg(test)]
+mod attached_tests {
+    use super::*;
+
+    #[derive(Debug)]
+    struct Odd(u8);
+
+    impl core::fmt::Display for Odd {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            write!(f, "odd {}", self.0)
+        }
+    }
+
+    impl core::error::Error for Odd {}
+
+    fn counted(caps: &DisplayCapabilities) -> usize {
+        caps.iter_warnings().count() + usize::from(caps.warnings_dropped())
+    }
+
+    #[test]
+    fn a_pushed_warning_is_kept_or_counted() {
+        let mut caps = DisplayCapabilities::default();
+        assert_eq!(counted(&caps), 0);
+        caps.push_warning(Odd(7));
+        assert_eq!(counted(&caps), 1);
+        let kept = caps.iter_warnings().filter_map(|w| w.downcast_ref::<Odd>());
+        let stored = usize::from(cfg!(any(feature = "alloc", feature = "std")));
+        assert_eq!(
+            kept.map(|odd| usize::from(odd.0 == 7)).sum::<usize>(),
+            stored
+        );
+    }
+
+    #[test]
+    fn added_drops_are_counted_and_saturate() {
+        let mut caps = DisplayCapabilities::default();
+        caps.add_warnings_dropped(3);
+        caps.add_warnings_dropped(2);
+        assert_eq!(caps.warnings_dropped(), 5);
+        caps.add_warnings_dropped(u16::MAX);
+        assert_eq!(caps.warnings_dropped(), u16::MAX);
+    }
+
+    #[test]
+    #[cfg(any(feature = "alloc", feature = "std"))]
+    fn warnings_are_taken_and_appended_without_wrapping_again() {
+        let mut caps = DisplayCapabilities::default();
+        caps.push_warning(Odd(1));
+        caps.push_warning(Odd(2));
+        caps.add_warnings_dropped(4);
+        assert_eq!(caps.warnings().len(), 2);
+        let taken = caps.take_warnings();
+        assert!(caps.warnings().is_empty());
+        caps.append_warnings(taken.into_iter().skip(1));
+        let kept = caps.iter_warnings().next().unwrap();
+        assert_eq!(kept.downcast_ref::<Odd>().unwrap().0, 2);
+        assert_eq!(caps.warnings_dropped(), 4);
+    }
+
+    #[test]
+    #[cfg(any(feature = "alloc", feature = "std"))]
+    fn extension_data_is_listed_and_removed() {
+        let mut caps = DisplayCapabilities::default();
+        assert!(!caps.remove_extension_data(2));
+        caps.set_extension_data(2, 7u8);
+        caps.set_extension_data(0x70, 9u16);
+        let mut entries = caps.iter_extension_data();
+        let (tag, data) = entries.next().unwrap();
+        assert_eq!((tag, data.as_any().downcast_ref::<u8>()), (2, Some(&7)));
+        assert_eq!(entries.next().unwrap().0, 0x70);
+        assert!(entries.next().is_none());
+        drop(entries);
+        assert!(caps.remove_extension_data(2));
+        assert!(caps.get_extension_data::<u8>(2).is_none());
+        assert_eq!(caps.get_extension_data::<u16>(0x70), Some(&9));
+    }
+
+    /// Whether the value's type implements the trait. The inherent method is chosen over the
+    /// trait's only where its bound holds.
+    macro_rules! implements {
+        ($value:expr, $($bound:tt)+) => {{
+            struct Probe<T>(core::marker::PhantomData<T>);
+            // Not called where the bound holds.
+            #[allow(dead_code)]
+            trait Otherwise {
+                fn holds(&self) -> bool {
+                    false
+                }
+            }
+            impl<T> Otherwise for Probe<T> {}
+            #[allow(dead_code)]
+            impl<T: $($bound)+> Probe<T> {
+                fn holds(&self) -> bool {
+                    true
+                }
+            }
+            fn probe<T>(_: &T) -> Probe<T> {
+                Probe(core::marker::PhantomData)
+            }
+            probe(&$value).holds()
+        }};
+    }
+
+    /// The same in every build, so that a bound does not stop holding when a dependency
+    /// enables `alloc`.
+    #[test]
+    fn auto_traits_do_not_depend_on_alloc() {
+        use core::panic::{RefUnwindSafe, UnwindSafe};
+        let caps = DisplayCapabilities::default();
+        assert!(implements!(caps, Send));
+        assert!(implements!(caps, Sync));
+        assert!(implements!(caps, Unpin));
+        assert!(!implements!(caps, UnwindSafe));
+        assert!(!implements!(caps, RefUnwindSafe));
+
+        let warnings = caps.iter_warnings();
+        assert!(implements!(warnings, Send));
+        assert!(implements!(warnings, Sync));
+        assert!(implements!(warnings, Unpin));
+        assert!(!implements!(warnings, UnwindSafe));
+        assert!(!implements!(warnings, RefUnwindSafe));
+
+        let stereo = crate::DisplayIdStereoInterface::new(
+            0x10,
+            crate::StereoTimingScope::ListedTimingCodesOnly,
+            crate::StereoViewingMethod::Proprietary,
+        );
+        assert!(implements!(stereo, Send));
+        assert!(implements!(stereo, Sync));
+        assert!(implements!(stereo, Unpin));
+        assert!(implements!(stereo, UnwindSafe));
+        assert!(implements!(stereo, RefUnwindSafe));
     }
 }
