@@ -1120,6 +1120,14 @@ pub struct DisplayCapabilities {
     /// Color bit depth per primary channel.
     /// `None` for analog displays or when the field is undefined or reserved.
     pub color_bit_depth: Option<crate::color::ColorBitDepth>,
+    /// The color bit depth the EDID base block states, where
+    /// [`color_bit_depth`][Self::color_bit_depth] can hold what a later block states instead.
+    /// It is the `base_depth` of
+    /// [`color_capabilities_from_edid`][crate::color_capabilities_from_edid].
+    /// `None` for analog displays, when the field is undefined or reserved, and from a parser
+    /// that does not record it.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub base_color_bit_depth: Option<crate::color::ColorBitDepth>,
     /// Physical display technology (e.g. TFT, OLED, PDP).
     /// `None` when the Display Device Data Block is absent.
     pub display_technology: Option<crate::panel::DisplayTechnology>,
@@ -2140,8 +2148,8 @@ mod transfer_characteristic_tests {
         const DUMP: &[u8] = &[
             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 1, 128, 5, 224, 3, 1, 60, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0,
+            0, 0, 0, 0, 1, 128, 5, 224, 3, 1, 60, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0,
         ];
         #[cfg(any(feature = "alloc", feature = "std"))]
         {
@@ -2351,5 +2359,29 @@ mod attached_tests {
         assert!(implements!(stereo, Unpin));
         assert!(implements!(stereo, UnwindSafe));
         assert!(implements!(stereo, RefUnwindSafe));
+    }
+}
+
+#[cfg(all(test, feature = "serde"))]
+mod base_color_bit_depth_tests {
+    use super::*;
+
+    #[test]
+    fn the_base_depth_is_kept_and_data_without_one_loads() {
+        let mut caps = DisplayCapabilities::default();
+        assert_eq!(caps.base_color_bit_depth, None);
+        caps.base_color_bit_depth = Some(crate::color::ColorBitDepth::Depth10);
+        let mut value = serde_json::to_value(&caps).unwrap();
+        let back: DisplayCapabilities = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(
+            back.base_color_bit_depth,
+            Some(crate::color::ColorBitDepth::Depth10)
+        );
+        value
+            .as_object_mut()
+            .unwrap()
+            .remove("base_color_bit_depth");
+        let back: DisplayCapabilities = serde_json::from_value(value).unwrap();
+        assert_eq!(back.base_color_bit_depth, None);
     }
 }

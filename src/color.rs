@@ -290,7 +290,8 @@ impl ColorCapabilities {
 /// this leaves [`Cea861Flags::YCBCR_422`][crate::cea861::Cea861Flags::YCBCR_422] out for
 /// such a sink.
 ///
-/// Pass the flags of an extension of revision 2 or later. From an older one neither Amlogic's
+/// Pass the flags of an extension of revision 2 or later (`Cea861Capabilities::revision`,
+/// with `alloc`). From an older one neither Amlogic's
 /// driver (`CoreELEC/common_drivers` `44c281f03228`
 /// `drivers/media/vout/hdmitx_common/hdmitx_edid_parse.c:1896`) nor NVIDIA's
 /// (`src/common/modeset/timing/nvt_edidext_861.c:1675`–`:1682`) reads either. Dissent: Linux

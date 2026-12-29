@@ -126,6 +126,11 @@ impl Audio3dSpeakerAllocation {
 pub struct Cea861Capabilities {
     /// Capability flags from byte 3 of the CEA-861 header.
     pub flags: Cea861Flags,
+    /// The revision of the extension [`flags`][Self::flags] were read from, byte 1 of its
+    /// header, or `None` where the parser does not record it. It says whether a flag means
+    /// anything: see [`color_capabilities_from_edid`][crate::color_capabilities_from_edid].
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub revision: Option<u8>,
     /// Short Video Descriptors from the CEA Video Data Block (tag `0x02`).
     ///
     /// Each entry is `(vic_number, is_native)`. VICs beyond the range of the
@@ -218,6 +223,7 @@ impl Cea861Capabilities {
     pub fn new(flags: Cea861Flags) -> Self {
         Self {
             flags,
+            revision: None,
             vics: Vec::new(),
             audio_descriptors: Vec::new(),
             hdmi_vsdb: None,
@@ -275,5 +281,23 @@ mod hdmi_audio_tests {
             (alloc.channels, alloc.speakers),
             (Audio3dChannels::Ch22_2, speakers)
         );
+    }
+}
+
+#[cfg(all(test, feature = "serde", any(feature = "alloc", feature = "std")))]
+mod revision_tests {
+    use super::*;
+
+    #[test]
+    fn a_revision_is_kept_and_data_without_one_loads() {
+        let mut caps = Cea861Capabilities::new(Cea861Flags::empty());
+        assert_eq!(caps.revision, None);
+        caps.revision = Some(3);
+        let mut value = serde_json::to_value(&caps).unwrap();
+        let back: Cea861Capabilities = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(back.revision, Some(3));
+        value.as_object_mut().unwrap().remove("revision");
+        let back: Cea861Capabilities = serde_json::from_value(value).unwrap();
+        assert_eq!(back.revision, None);
     }
 }
