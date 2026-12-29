@@ -89,9 +89,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With a positional format, data that holds an `HdmiVsdb` or an `HdmiForumDsc` written by an
   earlier release (an `HdmiForumSinkCap` or a `Cea861Capabilities` with one, too) fails to load,
   or loads as other values without an error: both types have fields it lacks.
+- With a positional format, every `DisplayCapabilities` and `Cea861Capabilities` written by an
+  earlier release fails to load, or loads as other values without an error: they have the new
+  fields `base_color_bit_depth` and `revision`.
 
 ### Added
 
+- `DisplayCapabilities::base_color_bit_depth`, the base block's colour depth beside what a
+  later block may put in `color_bit_depth`, and `Cea861Capabilities::revision`, the
+  extension's revision. Both are for a negotiator's sink facts; a parser fills them.
+  Self-describing data without them loads.
 - `DisplayCapabilities` is re-exported at the crate root in every build, not only with `alloc`
   or `std`.
 - `cea861::Audio3dChannels` and `cea861::Audio3dSpeakerAllocation` likewise.
