@@ -279,6 +279,34 @@ mod tests {
 
     // --- MonitorString ---
 
+    /// The wire form is the thirteen bytes as they are, terminator and padding included.
+    #[test]
+    #[cfg(feature = "serde")]
+    fn monitor_string_serde_wire_format_is_its_bytes() {
+        use serde_test::{Token, assert_tokens};
+        let tokens = [
+            Token::NewtypeStruct {
+                name: "MonitorString",
+            },
+            Token::Tuple { len: 13 },
+            Token::U8(b'A'),
+            Token::U8(b'B'),
+            Token::U8(b'C'),
+            Token::U8(0x0A),
+            Token::U8(b' '),
+            Token::U8(b' '),
+            Token::U8(b' '),
+            Token::U8(b' '),
+            Token::U8(b' '),
+            Token::U8(b' '),
+            Token::U8(b' '),
+            Token::U8(b' '),
+            Token::U8(b' '),
+            Token::TupleEnd,
+        ];
+        assert_tokens(&MonitorString(*b"ABC\n         "), &tokens);
+    }
+
     #[test]
     fn monitor_string_strips_terminator_and_spaces() {
         let mut buf = [b' '; 13];
