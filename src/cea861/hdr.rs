@@ -1,17 +1,39 @@
+use crate::Eotf;
+
 bitflags::bitflags! {
     /// Electro-Optical Transfer Functions (EOTFs) supported by the display,
     /// from the HDR Static Metadata Data Block (extended tag `0x06`).
+    ///
+    /// The bit of each is at the position of its [`Eotf::code`]. [`declares`][Self::declares]
+    /// asks for one [`Eotf`].
     #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct HdrEotf: u8 {
         /// Traditional gamma — SDR luminance range.
-        const SDR    = 0x01;
+        const SDR    = 1 << Eotf::TraditionalGammaSdr.code();
         /// Traditional gamma — HDR luminance range.
-        const HDR    = 0x02;
+        const HDR    = 1 << Eotf::TraditionalGammaHdr.code();
         /// SMPTE ST 2084 (PQ / HDR10).
-        const ST2084 = 0x04;
+        const ST2084 = 1 << Eotf::Pq.code();
         /// Hybrid Log-Gamma (HLG).
-        const HLG    = 0x08;
+        const HLG    = 1 << Eotf::Hlg.code();
+    }
+}
+
+impl HdrEotf {
+    /// Whether the sink declares this transfer function.
+    ///
+    /// ```
+    /// use display_types::Eotf;
+    /// use display_types::cea861::HdrEotf;
+    ///
+    /// let hdr10_display = HdrEotf::SDR | HdrEotf::ST2084;
+    /// assert!(hdr10_display.declares(Eotf::Pq));
+    /// assert!(!hdr10_display.declares(Eotf::Hlg));
+    /// ```
+    #[must_use]
+    pub const fn declares(self, eotf: Eotf) -> bool {
+        self.bits() & (1 << eotf.code()) != 0
     }
 }
 
@@ -91,6 +113,24 @@ impl HdrStaticMetadata {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_transfer_function_is_declared_by_its_own_bit() {
+        const FUNCTIONS: [(Eotf, HdrEotf, u8); 4] = [
+            (Eotf::TraditionalGammaSdr, HdrEotf::SDR, 0x01),
+            (Eotf::TraditionalGammaHdr, HdrEotf::HDR, 0x02),
+            (Eotf::Pq, HdrEotf::ST2084, 0x04),
+            (Eotf::Hlg, HdrEotf::HLG, 0x08),
+        ];
+        for (eotf, flag, bit) in FUNCTIONS {
+            assert_eq!(flag.bits(), bit);
+            for (other, ..) in FUNCTIONS {
+                assert_eq!(flag.declares(other), other == eotf, "{flag:?} {other:?}");
+            }
+            assert!(HdrEotf::all().declares(eotf));
+            assert!(!HdrEotf::empty().declares(eotf));
+        }
+    }
 
     #[test]
     fn hdr_static_metadata_new_keeps_each_luminance_in_its_field() {
