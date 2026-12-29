@@ -31,7 +31,10 @@ file:
 | `src/cea861/hdmi_vsdb.rs` | That `new` keeps its arguments in their fields and what it leaves unstated, the setters, the content-type bits against raw bytes, and the serde round trip, also of a JSON dump without the newer fields |
 | `src/color.rs` | Color capability derivation: bit depths per color format from the base block, the HDMI VSDB deep-color flags and the HF-SCDB |
 | `src/displayid/mod.rs` | DisplayID field decoding: chromaticity normalisation, display technology and scan orientation codes (including reserved and unknown values), color depth bit layouts, the stereo timing scope bits |
-| `src/capabilities.rs` | `RefreshRate` arithmetic (reduction, canonical equality, ordering, rounding to hertz), `VideoMode`'s scan type and frame total, extension data storage, the preferred timing, and the serde round trips |
+| `src/capabilities.rs` | `RefreshRate` arithmetic (reduction, canonical equality, ordering, rounding to hertz), `VideoMode`'s scan type and frame total, extension data storage, listing and removal, the preferred timing, and the serde round trips. The mode list, warnings and transfer characteristic, with and without `alloc`: what is kept or counted, what records an order, the auto traits being the same in every build, and a positional dump written with `alloc` loading in every build |
+| `src/counted.rs` | The list that counts without `alloc`: kept or counted, saturation, equality, `Debug`, and the `serde` form as a token sequence in both builds |
+| `src/transfer_slot.rs` | The transfer characteristic's storage: what it prints, and a loaded one kept, or flagged without `alloc` |
+| `src/attached.rs` | What the warnings and extension data storage print |
 | `src/manufacture.rs` | `ManufacturerId` invariants, `MonitorString` trimming, and their serde wire format |
 | `src/screen.rs`, `src/resolved.rs` | Aspect ratio formulas; `ResolvedDisplayConfig` construction |
 | `src/signal.rs` | `format_default_range` by encoding, sink and mode, VIC 1 and a mode without its timing included; the repetitions of every VIC number and what `Vic35Repetitions` changes; `repeated_form` multiplying each horizontal value and the mode's own clock, twice and four times, and leaving every other mode alone; which encodings each colorimetry fits; `PixelRepetition`'s limit and its error text; `AudioStream::new` and `VrrRange::new` keep each value in its field; the `serde` names, `Vrr`'s included, each as literal JSON |
@@ -61,6 +64,11 @@ breaking. There is deliberately no mode that rewrites the fixture.
 `tests/link.rs` uses the link types as another crate does: named from the root,
 `NotAnFrlRate` written as a value and used as an error, with its text, and
 `tmds_character_rate_khz` evaluated in a constant.
+
+`tests/root_exports.rs` names the paths that must resolve in every build.
+
+`tests/vic_lookup.rs` runs the mode → VIC lookup through its public API: round trips, rates,
+and a recipe for every caveat and every failure, the expected values written by hand.
 
 ### Doctests
 
