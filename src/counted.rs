@@ -173,6 +173,22 @@ mod tests {
 
     #[test]
     #[cfg(any(feature = "alloc", feature = "std"))]
+    fn lists_with_different_entries_are_not_equal() {
+        let mut other = two();
+        other.as_mut_slice().reverse();
+        assert_ne!(two(), other);
+    }
+
+    #[test]
+    fn lists_that_dropped_different_numbers_are_not_equal() {
+        let mut other = two();
+        assert_eq!(two(), other);
+        other.dropped += 1;
+        assert_ne!(two(), other);
+    }
+
+    #[test]
+    #[cfg(any(feature = "alloc", feature = "std"))]
     fn entries_are_changed_replaced_and_taken() {
         use crate::alloc::vec;
         let mut list = two();

@@ -800,6 +800,52 @@ mod tests {
     }
 
     #[test]
+    fn scan_orientation_codes_name_their_directions() {
+        use ScanOrientation::*;
+        let codes = [
+            LeftRightTopBottom,
+            RightLeftTopBottom,
+            TopBottomRightLeft,
+            BottomTopRightLeft,
+            RightLeftBottomTop,
+            LeftRightBottomTop,
+            BottomTopLeftRight,
+            TopBottomLeftRight,
+        ];
+        for (code, orientation) in (0u8..).zip(codes) {
+            assert_eq!(ScanOrientation::from_bits(code), orientation);
+            assert_eq!(orientation.as_bits(), code);
+        }
+    }
+
+    #[test]
+    fn color_depths_each_have_their_own_bit() {
+        type Full = ColorDepthsFull;
+        type Sub = ColorDepthsSubsampled;
+        let full = [
+            Full::BPC_6,
+            Full::BPC_8,
+            Full::BPC_10,
+            Full::BPC_12,
+            Full::BPC_14,
+            Full::BPC_16,
+        ];
+        for (bit, depth) in (0..).zip(full) {
+            assert_eq!(depth.bits(), 1 << bit);
+        }
+        let subsampled = [
+            Sub::BPC_8,
+            Sub::BPC_10,
+            Sub::BPC_12,
+            Sub::BPC_14,
+            Sub::BPC_16,
+        ];
+        for (bit, depth) in (0..).zip(subsampled) {
+            assert_eq!(depth.bits(), 1 << bit);
+        }
+    }
+
+    #[test]
     fn scan_orientation_ignores_upper_bits() {
         assert_eq!(
             ScanOrientation::from_bits(0b1111_1000),

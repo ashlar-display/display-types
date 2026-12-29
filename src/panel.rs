@@ -801,20 +801,20 @@ mod tests {
     /// written here from DisplayID 1.3 §4.10, not from the type's constants.
     #[test]
     fn power_sequencing_reads_each_field_from_its_bits() {
-        // T1 min 0.5 ms, max 10 ms; T2 max 20 ms; T3 max 126 ms; T4 min 1270 ms; T5 min 50 ms;
+        // T1 min 0.5 ms, max 20 ms; T2 max 20 ms; T3 max 126 ms; T4 min 1270 ms; T5 min 50 ms;
         // T6 min 630 ms. Every reserved bit set.
         let p = PowerSequencing::from_bytes(&[
-            0x55,
+            0x5A,
             0xC0 | 10,
             0xC0 | 63,
             0x80 | 127,
             0xC0 | 5,
             0xC0 | 63,
         ]);
-        assert_eq!((p.t1_min, p.t1_max), (5, 5));
+        assert_eq!((p.t1_min, p.t1_max), (5, 10));
         assert_eq!((p.t2_max, p.t3_max), (10, 63));
         assert_eq!((p.t4_min, p.t5_min, p.t6_min), (127, 5, 63));
-        assert_eq!((p.t1_min_us(), p.t1_max_us()), (500, 10_000));
+        assert_eq!((p.t1_min_us(), p.t1_max_us()), (500, 20_000));
         assert_eq!((p.t2_max_us(), p.t3_max_us()), (20_000, 126_000));
         assert_eq!(
             (p.t4_min_us(), p.t5_min_us(), p.t6_min_us()),
@@ -853,6 +853,29 @@ mod tests {
         let de = lvds.data_enable;
         assert!(de.fixed_mode && de.low && de.strobe_rising_edge);
         assert_eq!(i.proprietary_data_enable(), None);
+    }
+
+    /// Each of the first attribute's bits sets its own flag and no other.
+    #[test]
+    fn lvds_attributes_each_have_their_own_bit() {
+        for (bit, expected) in [
+            (0x10, [true, false, false, false, false]),
+            (0x08, [false, true, false, false, false]),
+            (0x04, [false, false, true, false, false]),
+            (0x02, [false, false, false, true, false]),
+            (0x01, [false, false, false, false, true]),
+        ] {
+            let i = DisplayIdInterface::from_bytes(&[0x11, 0, 0, 0, 0, 0, 0, 0, bit, 0]);
+            let a = i.lvds_attributes().expect("an LVDS interface");
+            let flags = [
+                a.six_bit_compatible,
+                a.supports_2_8v,
+                a.supports_12v,
+                a.supports_5v,
+                a.supports_3_3v,
+            ];
+            assert_eq!(flags, expected, "{bit:#04x}");
+        }
     }
 
     /// An analog interface's low nibble is its subtype; a proprietary digital interface's

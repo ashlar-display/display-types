@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- `DisplayCapabilities`' `warnings` and `extension_data` are no longer public fields.
+  `iter_warnings()`, `push_warning`, `add_warnings_dropped` and `warnings_dropped()` are there
+  in every build; without `alloc` no warning is kept, and each is counted. With `alloc`,
+  `warnings()`, `append_warnings` and `take_warnings` replace direct use of the list, and
+  `iter_extension_data()` and `remove_extension_data` of the extension data. Its `Arc`s are no
+  longer reachable: an entry is moved or copied into another value only by naming its type,
+  which must be `Clone` (`take_extension_data` or `get_extension_data`, then
+  `set_extension_data`); otherwise clone the whole value.
+- `iter_warnings()` yields `&(dyn Error + Send + Sync + 'static)` instead of `&ParseWarning`:
+  downcast with `w.downcast_ref()`, where `(**w).downcast_ref()` no longer compiles, and clone
+  the `Arc`s from `warnings()`.
+- Without `alloc`, `DisplayCapabilities` is no longer `UnwindSafe` or `RefUnwindSafe`, as it
+  was not with `alloc`.
 - `DisplayCapabilities::transfer_characteristic` is no longer a public field: with `alloc`,
   `transfer_characteristic()` reads it and `set_transfer_characteristic` sets or removes it.
   Without `alloc`, where none is kept, `transfer_characteristic_dropped()` says that loaded data
@@ -73,11 +86,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `HdmiForumDsc` gains `bpc16`, DSC at 16 bits per component, and `HdmiForumDsc::new` takes it
   as a new sixth argument, before `bpc12`. In self-describing formats such as JSON, data serialized without the field reads it as
   false.
+- With a positional format, data that holds an `HdmiVsdb` or an `HdmiForumDsc` written by an
+  earlier release (an `HdmiForumSinkCap` or a `Cea861Capabilities` with one, too) fails to load,
+  or loads as other values without an error: both types have fields it lacks.
 
 ### Added
 
 - `DisplayCapabilities` is re-exported at the crate root in every build, not only with `alloc`
-  or `std`. Its fields that need `alloc` still do.
+  or `std`.
 - `cea861::Audio3dChannels` and `cea861::Audio3dSpeakerAllocation` likewise.
 - `ResolvedDisplayConfig::change_kind`, which says what differs between two configurations: a
   `ChangeKind` of `Nothing`, `Packets`, `Pipeline` or `Link`, ordered as listed.

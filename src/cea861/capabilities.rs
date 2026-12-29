@@ -117,7 +117,7 @@ impl Audio3dSpeakerAllocation {
 
 /// Decoded capabilities from a CEA-861 extension block.
 ///
-/// Stored in `DisplayCapabilities::extension_data` under tag `0x02` by the CEA-861
+/// Stored as extension data on `DisplayCapabilities`, under tag `0x02`, by the CEA-861
 /// extension handler. Retrieve it with `caps.get_extension_data::<Cea861Capabilities>(0x02)`.
 #[non_exhaustive]
 #[cfg(any(feature = "alloc", feature = "std"))]
@@ -270,9 +270,10 @@ mod hdmi_audio_tests {
         );
         let alloc = Audio3dSpeakerAllocation::new(Audio3dChannels::Ch22_2, speakers);
         let block = HdmiAudioBlock::new(1, false, Vec::new(), Some(alloc));
+        assert_eq!(block.speaker_allocation_3d, Some(alloc));
         assert_eq!(
-            block.speaker_allocation_3d.map(|a| a.channels),
-            Some(Audio3dChannels::Ch22_2)
+            (alloc.channels, alloc.speakers),
+            (Audio3dChannels::Ch22_2, speakers)
         );
     }
 }

@@ -223,11 +223,11 @@ plain code: grouping makes O(n²) comparisons and walks the list again for each 
 |---|---|
 | `std` (default) | Everything |
 | `alloc` | Everything; heap types come from `alloc` |
-| neither | The types that need no heap (enums, flags and plain structs such as `VideoMode`, `RefreshRate` and `ResolvedDisplayConfig`), `DisplayCapabilities` (which keeps no list of supported modes there), the tables, the mode → VIC lookup and the formulas, mode sources and their decoding, and ordering and grouping a list of modes (into storage the caller provides) |
+| neither | The types that need no heap (enums, flags and plain structs such as `VideoMode`, `RefreshRate` and `ResolvedDisplayConfig`), `DisplayCapabilities` (which keeps no list of supported modes or warnings there), the tables, the mode → VIC lookup and the formulas, mode sources and their decoding, and ordering and grouping a list of modes (into storage the caller provides) |
 
-Without `alloc`, `DisplayCapabilities` keeps no supported modes, counting those it is given,
-has no warnings or extension data, and keeps no DisplayID transfer characteristic, saying when it
-was given one. The block types built on `Vec` do not exist.
+Without `alloc`, `DisplayCapabilities` keeps no supported modes or warnings, counting those it
+is given, and no DisplayID transfer characteristic, saying when it was given one. It has no
+methods for extension data there. The block types built on `Vec` do not exist.
 `DisplayIdStereoInterface` does: it keeps no timing codes there and counts those it is given. A
 parser without `alloc` keeps lists in fixed-capacity storage of its own. `serde` derives
 `Serialize` and `Deserialize` on the public types, in every build: serde is taken without
@@ -260,12 +260,9 @@ with and without `alloc`.
   breaking release.
 - **Features are additive.** Enabling `alloc` or `std` should only add types and methods,
   never change a type that exists without it, because Cargo enables a feature for every
-  crate in a build that one of them asks for. `DisplayCapabilities` does not meet this yet:
-  its warnings and extension data are
-  public fields that exist only with `alloc`. Moving them behind accessors is on the
-  roadmap.
+  crate in a build that one of them asks for.
 - **Extensible without forking.** A parser's custom handler stores its own typed data in
-  `DisplayCapabilities::extension_data`, keyed by extension tag, and reports its own
+  `DisplayCapabilities` with `set_extension_data`, keyed by extension tag, and reports its own
   warning types as `ParseWarning` (any `core::error::Error`); consumers recover them by
   downcasting.
 
