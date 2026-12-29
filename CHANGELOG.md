@@ -115,6 +115,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `AudioStream` (format, channels and sample rate, as the link carries them). `Vrr` says
   whether a configuration's refresh rate varies, is permitted to, or does not, and `VrrRange`
   between which rates.
+- `Eotf::code` and `Eotf::from_code`, the code of a transfer function in the HDR static metadata
+  InfoFrame, and `HdrEotf::declares`, whether a sink declares one.
 - `format_default_range`: the default quantization range of a mode and encoding on a DVI or
   HDMI link.
 - `vic_pixel_repetitions`: the pixel repetitions a VIC allows, with `Vic35Repetitions` for the

@@ -3,7 +3,8 @@
 //! them to.
 //!
 //! These are the values themselves. How each is written into an InfoFrame is the InfoFrame
-//! crate's, and which one to use is the negotiation engine's or the caller's, who start from
+//! crate's (the code of an [`Eotf`] is here, since a sink's set of them is built on it), and
+//! which one to use is the negotiation engine's or the caller's, who start from
 //! [`format_default_range`] for the range.
 
 use core::fmt;
@@ -191,19 +192,50 @@ impl SignalColorimetry {
 /// The electro-optical transfer function of the content: how the sink turns signal values into
 /// light.
 ///
-/// One value, where [`HdrEotf`][crate::cea861::HdrEotf] is the set a sink declares.
+/// One value, where [`HdrEotf`][crate::cea861::HdrEotf] is the set a sink declares;
+/// [`HdrEotf::declares`][crate::cea861::HdrEotf::declares] says whether the set has it.
+///
+/// Each value has a [`code`][Self::code], which the HDR static metadata InfoFrame carries and
+/// which is also the value's bit position in the sink's set: torvalds/linux `4dce97c6c265`
+/// `include/linux/hdmi.h:189`–`:194` and, for the set, `drivers/gpu/drm/drm_edid.c:5503`–`:5510`;
+/// open-gpu-kernel-modules `a4b95f6a2db0` `kernel-open/common/inc/nvkms-api-types.h:677`–`:680`
+/// and `src/common/modeset/timing/nvtiming.h:1179`–`:1182`.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Eotf {
     /// Traditional gamma, SDR luminance range.
-    TraditionalGammaSdr,
+    TraditionalGammaSdr = 0,
     /// Traditional gamma, HDR luminance range.
-    TraditionalGammaHdr,
+    TraditionalGammaHdr = 1,
     /// SMPTE ST 2084 (Perceptual Quantizer, PQ), which HDR10 uses.
-    Pq,
+    Pq = 2,
     /// Hybrid Log-Gamma (HLG), ITU-R BT.2100.
-    Hlg,
+    Hlg = 3,
+}
+
+impl Eotf {
+    /// The code of this transfer function in the HDR static metadata InfoFrame.
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+
+    /// The transfer function with this code, or `None` for a code without one.
+    #[must_use]
+    pub const fn from_code(code: u8) -> Option<Self> {
+        const SDR: u8 = Eotf::TraditionalGammaSdr.code();
+        const HDR: u8 = Eotf::TraditionalGammaHdr.code();
+        const PQ: u8 = Eotf::Pq.code();
+        const HLG: u8 = Eotf::Hlg.code();
+        match code {
+            SDR => Some(Self::TraditionalGammaSdr),
+            HDR => Some(Self::TraditionalGammaHdr),
+            PQ => Some(Self::Pq),
+            HLG => Some(Self::Hlg),
+            _ => None,
+        }
+    }
 }
 
 /// Whether the sink is a DVI or an HDMI one.
@@ -913,6 +945,27 @@ mod tests {
             ] {
                 assert_eq!(colorimetry.fits(encoding), ycbcr, "{colorimetry:?}");
             }
+        }
+    }
+
+    #[test]
+    fn each_transfer_function_has_its_code() {
+        for (eotf, code) in [
+            (Eotf::TraditionalGammaSdr, 0),
+            (Eotf::TraditionalGammaHdr, 1),
+            (Eotf::Pq, 2),
+            (Eotf::Hlg, 3),
+        ] {
+            // Does not compile for a new one: add it to `from_code`, to the list above and to
+            // the codes without one below.
+            match eotf {
+                Eotf::TraditionalGammaSdr | Eotf::TraditionalGammaHdr | Eotf::Pq | Eotf::Hlg => {}
+            }
+            assert_eq!(eotf.code(), code);
+            assert_eq!(Eotf::from_code(code), Some(eotf));
+        }
+        for code in 4..=u8::MAX {
+            assert_eq!(Eotf::from_code(code), None, "{code}");
         }
     }
 
