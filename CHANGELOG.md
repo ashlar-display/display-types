@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The serialized form of `DisplayCapabilities` is unchanged for this field with `alloc`. Without
   `alloc` it is now written, as none, and read: a self-describing format skips a characteristic
   and remembers it, and a positional format holding one fails to load. Data such a build wrote
-  earlier in a positional format lacks the field.
+  earlier in a positional format lacks the field, so it fails to load, or loads as other values
+  without an error.
 - `DisplayCapabilities`' `supported_modes` and `modes_order` are no longer public fields.
   `supported_modes()`, `modes_order()`, `push_mode` and `sort_modes` are there in every build;
   without `alloc`, where no mode is kept, `modes_dropped()` counts those given. `set_modes` and
