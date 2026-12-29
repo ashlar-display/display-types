@@ -146,7 +146,7 @@ impl HdmiDscMaxSlices {
 /// of SCDS payload).
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HdmiForumDsc {
     /// Supports VESA DSC 1.2a compressed video transport.
     pub dsc_1p2: bool,
@@ -218,7 +218,7 @@ impl HdmiForumDsc {
 /// range, DSC capabilities) are present only when the block is long enough.
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HdmiForumSinkCap {
     /// SCDS version field; expected to be `1`.
     pub version: u8,
@@ -438,7 +438,7 @@ impl ForumBlocks {
     /// #     HdmiForumFrl::NotSupported, false, false, false, false, false, false,
     /// #     false, false, false, false, false, None, None, None,
     /// # );
-    /// # let mut with_scdc = without_scdc.clone();
+    /// # let mut with_scdc = without_scdc;
     /// # with_scdc.scdc_present = true;
     ///
     /// fn has_scdc(
@@ -513,6 +513,13 @@ mod tests {
         ForumBlocks::PreferScdb,
         ForumBlocks::PreferVsdb,
     ];
+
+    #[test]
+    fn the_forum_block_types_are_copy() {
+        const fn copy<T: Copy>() {}
+        copy::<HdmiForumSinkCap>();
+        copy::<HdmiForumDsc>();
+    }
 
     #[test]
     fn forum_blocks_merge_by_default() {

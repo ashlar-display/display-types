@@ -100,6 +100,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TMDS_SCRAMBLING_THRESHOLD_KHZ`, the TMDS character rate above which a link is scrambled.
 - `VideoMode::is_stereo`, whether a mode is a stereo timing, by the rule the mode → VIC lookup
   uses.
+- `HdmiForumSinkCap` and `HdmiForumDsc` are `Copy`. Clippy now objects to cloning them
+  (`clone_on_copy`).
 - `DisplayCapabilities::base_color_bit_depth`, the base block's colour depth beside what a
   later block may put in `color_bit_depth`, and `Cea861Capabilities::revision`, the
   extension's revision. Both are for a negotiator's sink facts; a parser fills them.
