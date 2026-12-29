@@ -1440,7 +1440,8 @@ impl DisplayCapabilities {
         self.warnings.take()
     }
 
-    /// The extension data entries, each with its tag, in the order they were first set.
+    /// The extension data entries, each with its tag, in the order held: setting a tag that
+    /// is held keeps its place, and one taken or removed and set again goes last.
     pub fn iter_extension_data(&self) -> impl Iterator<Item = (u8, &dyn ExtensionData)> {
         self.extension_data
             .entries
@@ -2274,6 +2275,15 @@ mod attached_tests {
         assert_eq!(entries.next().unwrap().0, 0x70);
         assert!(entries.next().is_none());
         drop(entries);
+        let tags = |caps: &DisplayCapabilities| {
+            let tags = caps.iter_extension_data().map(|(tag, _)| tag);
+            tags.collect::<crate::prelude::Vec<_>>()
+        };
+        caps.set_extension_data(2, 8u8);
+        assert_eq!(tags(&caps), [2, 0x70]);
+        let taken: u8 = caps.take_extension_data(2).unwrap();
+        caps.set_extension_data(2, taken);
+        assert_eq!(tags(&caps), [0x70, 2]);
         assert!(caps.remove_extension_data(2));
         assert!(caps.get_extension_data::<u8>(2).is_none());
         assert_eq!(caps.get_extension_data::<u16>(0x70), Some(&9));
