@@ -2104,6 +2104,22 @@ mod transfer_characteristic_tests {
     }
 
     #[test]
+    #[cfg(feature = "serde")]
+    fn a_loaded_characteristic_is_kept_or_flagged() {
+        let mut value = serde_json::to_value(DisplayCapabilities::default()).unwrap();
+        value["transfer_characteristic"] =
+            serde_json::json!({"encoding": "Bits8", "curve": {"Luminance": [0.0, 1.0]}});
+        let back: DisplayCapabilities = serde_json::from_value(value).unwrap();
+        #[cfg(any(feature = "alloc", feature = "std"))]
+        {
+            assert!(back.transfer_characteristic().is_some());
+            assert!(!back.transfer_characteristic_dropped());
+        }
+        #[cfg(not(any(feature = "alloc", feature = "std")))]
+        assert!(back.transfer_characteristic_dropped());
+    }
+
+    #[test]
     fn nothing_is_given_or_dropped_at_first() {
         let caps = DisplayCapabilities::default();
         assert!(!caps.transfer_characteristic_dropped());
