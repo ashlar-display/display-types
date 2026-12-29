@@ -855,6 +855,29 @@ mod tests {
         assert_eq!(i.proprietary_data_enable(), None);
     }
 
+    /// Each of the first attribute's bits sets its own flag and no other.
+    #[test]
+    fn lvds_attributes_each_have_their_own_bit() {
+        for (bit, expected) in [
+            (0x10, [true, false, false, false, false]),
+            (0x08, [false, true, false, false, false]),
+            (0x04, [false, false, true, false, false]),
+            (0x02, [false, false, false, true, false]),
+            (0x01, [false, false, false, false, true]),
+        ] {
+            let i = DisplayIdInterface::from_bytes(&[0x11, 0, 0, 0, 0, 0, 0, 0, bit, 0]);
+            let a = i.lvds_attributes().expect("an LVDS interface");
+            let flags = [
+                a.six_bit_compatible,
+                a.supports_2_8v,
+                a.supports_12v,
+                a.supports_5v,
+                a.supports_3_3v,
+            ];
+            assert_eq!(flags, expected, "{bit:#04x}");
+        }
+    }
+
     /// An analog interface's low nibble is its subtype; a proprietary digital interface's
     /// first attribute holds its Data Enable settings.
     #[test]
