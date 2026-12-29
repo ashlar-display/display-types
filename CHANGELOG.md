@@ -102,6 +102,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   uses.
 - `HdmiForumSinkCap` and `HdmiForumDsc` are `Copy`. Clippy now objects to cloning them
   (`clone_on_copy`).
+- `ColorCapabilities::new`, a `const` value with no format, equal to the `Default`.
 - `DisplayCapabilities::base_color_bit_depth`, the base block's colour depth beside what a
   later block may put in `color_bit_depth`, and `Cea861Capabilities::revision`, the
   extension's revision. Both are for a negotiator's sink facts; a parser fills them.

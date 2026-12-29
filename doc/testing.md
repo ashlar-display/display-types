@@ -29,7 +29,7 @@ file:
 | `src/cea861/hdr.rs` | `HdrStaticMetadata::new` keeps each luminance value in its field |
 | `src/cea861/vesa_dddb.rs` | `VesaDisplayDeviceBlock::new` keeps each number and each flag in its field |
 | `src/cea861/hdmi_vsdb.rs` | That `new` keeps its arguments in their fields and what it leaves unstated, the setters, the content-type bits against raw bytes, and the serde round trip, also of a JSON dump without the newer fields |
-| `src/color.rs` | Color capability derivation: bit depths per color format from the base block, the HDMI VSDB deep-color flags and the HF-SCDB |
+| `src/color.rs` | Color capability derivation: bit depths per color format from the base block, the HDMI VSDB deep-color flags and the HF-SCDB; that `ColorCapabilities::new` has no format |
 | `src/displayid/mod.rs` | DisplayID field decoding: chromaticity normalisation, display technology and scan orientation codes (including reserved and unknown values), color depth bit layouts, the stereo timing scope bits |
 | `src/capabilities.rs` | `RefreshRate` arithmetic (reduction, canonical equality, ordering, rounding to hertz), `VideoMode`'s scan type, frame total and whether it is stereo, extension data storage, listing and removal, the preferred timing, and the serde round trips. The mode list, warnings and transfer characteristic, with and without `alloc`: what is kept or counted, what records an order, the auto traits being the same in every build, and a positional dump written with `alloc` loading in every build |
 | `src/counted.rs` | The list that counts without `alloc`: kept or counted, saturation, equality, `Debug`, and the `serde` form as a token sequence in both builds |
