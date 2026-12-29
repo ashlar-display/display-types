@@ -2,7 +2,7 @@
 
 use display_types::{
     ColorBitDepth, ColorFormat, DscConfig, FrlRate, HdmiForumFrl, LinkMode, NotAnFrlRate,
-    tmds_character_rate_khz,
+    TMDS_SCRAMBLING_THRESHOLD_KHZ, tmds_character_rate_khz,
 };
 
 #[test]
@@ -37,4 +37,11 @@ fn a_caller_can_have_the_character_rate_as_a_constant() {
     const RATE: Option<u32> =
         tmds_character_rate_khz(148_500, ColorFormat::Rgb444, ColorBitDepth::Depth10);
     assert_eq!(RATE, Some(185_625));
+}
+
+#[test]
+fn a_caller_can_compare_a_rate_with_the_scrambling_threshold() {
+    const RATE: Option<u32> =
+        tmds_character_rate_khz(594_000, ColorFormat::Rgb444, ColorBitDepth::Depth8);
+    assert!(RATE.is_some_and(|rate| rate > TMDS_SCRAMBLING_THRESHOLD_KHZ));
 }
