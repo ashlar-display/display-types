@@ -2260,6 +2260,13 @@ mod attached_tests {
         let kept = caps.iter_warnings().next().unwrap();
         assert_eq!(kept.downcast_ref::<Odd>().unwrap().0, 2);
         assert_eq!(caps.warnings_dropped(), 4);
+
+        caps.push_warning(Odd(3));
+        let again = caps.warnings().to_vec();
+        caps.append_warnings(again);
+        let held = caps.iter_warnings().filter_map(|w| w.downcast_ref::<Odd>());
+        let held: crate::prelude::Vec<u8> = held.map(|odd| odd.0).collect();
+        assert_eq!(held, [2, 3, 2, 3]);
     }
 
     #[test]
