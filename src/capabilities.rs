@@ -2094,7 +2094,9 @@ mod transfer_characteristic_tests {
             let written = postcard::to_slice(&caps, &mut buffer).unwrap();
             assert_eq!(written, DUMP);
         }
-        let back: DisplayCapabilities = postcard::from_bytes(DUMP).unwrap();
+        // Bytes left over would be a field this build does not have: `from_bytes` ignores them.
+        let (back, left): (DisplayCapabilities, _) = postcard::take_from_bytes(DUMP).unwrap();
+        assert!(left.is_empty(), "{left:?}");
         assert_eq!(
             back.supported_modes().len() + usize::from(back.modes_dropped()),
             1
