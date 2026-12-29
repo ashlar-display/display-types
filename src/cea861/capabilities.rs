@@ -270,9 +270,10 @@ mod hdmi_audio_tests {
         );
         let alloc = Audio3dSpeakerAllocation::new(Audio3dChannels::Ch22_2, speakers);
         let block = HdmiAudioBlock::new(1, false, Vec::new(), Some(alloc));
+        assert_eq!(block.speaker_allocation_3d, Some(alloc));
         assert_eq!(
-            block.speaker_allocation_3d.map(|a| a.channels),
-            Some(Audio3dChannels::Ch22_2)
+            (alloc.channels, alloc.speakers),
+            (Audio3dChannels::Ch22_2, speakers)
         );
     }
 }
