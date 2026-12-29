@@ -86,6 +86,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `HdmiForumDsc` gains `bpc16`, DSC at 16 bits per component, and `HdmiForumDsc::new` takes it
   as a new sixth argument, before `bpc12`. In self-describing formats such as JSON, data serialized without the field reads it as
   false.
+- With a positional format, data that holds an `HdmiVsdb` or an `HdmiForumDsc` written by an
+  earlier release (an `HdmiForumSinkCap` or a `Cea861Capabilities` with one, too) fails to load,
+  or loads as other values without an error: both types have fields it lacks.
 
 ### Added
 
