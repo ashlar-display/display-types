@@ -127,8 +127,9 @@ pub struct Cea861Capabilities {
     /// Capability flags from byte 3 of the CEA-861 header.
     pub flags: Cea861Flags,
     /// The revision of the extension [`flags`][Self::flags] were read from, byte 1 of its
-    /// header, or `None` where the parser does not record it. It says whether a flag means
-    /// anything: see [`color_capabilities_from_edid`][crate::color_capabilities_from_edid].
+    /// header, or `None` where the parser does not record it; whether to use the flags then
+    /// is the caller's choice. [`color_capabilities_from_edid`][crate::color_capabilities_from_edid]
+    /// says from which revision to pass it the YCbCr flags.
     #[cfg_attr(feature = "serde", serde(default))]
     pub revision: Option<u8>,
     /// Short Video Descriptors from the CEA Video Data Block (tag `0x02`).

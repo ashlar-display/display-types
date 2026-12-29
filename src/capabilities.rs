@@ -1125,7 +1125,8 @@ pub struct DisplayCapabilities {
     /// It is the `base_depth` of
     /// [`color_capabilities_from_edid`][crate::color_capabilities_from_edid].
     /// `None` for analog displays, when the field is undefined or reserved, and from a parser
-    /// that does not record it.
+    /// that does not record it. Do not put `color_bit_depth` in its place: that may be a later
+    /// block's.
     #[cfg_attr(feature = "serde", serde(default))]
     pub base_color_bit_depth: Option<crate::color::ColorBitDepth>,
     /// Physical display technology (e.g. TFT, OLED, PDP).
