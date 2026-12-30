@@ -835,6 +835,26 @@ impl VideoMode {
         matches!(self.scan, Scan::Interlaced(_))
     }
 
+    /// Returns `true` when the mode is a stereo timing: [`stereo`][Self::stereo] is not
+    /// [`StereoMode::None`], or [`type_ix_stereo`][Self::type_ix_stereo] is
+    /// [`TypeIxStereoMode::Stereo`].
+    ///
+    /// [`MonoOrStereoByUser`][TypeIxStereoMode::MonoOrStereoByUser] can be used as mono, and
+    /// [`Mono`][TypeIxStereoMode::Mono] and [`Reserved`][TypeIxStereoMode::Reserved] are not
+    /// stereo.
+    ///
+    /// ```
+    /// use display_types::{StereoMode, TypeIxStereoMode, VideoMode};
+    ///
+    /// let mode = VideoMode::new(1920, 1080, 60u32, false);
+    /// assert!(!mode.is_stereo());
+    /// assert!(mode.with_type_ix_stereo(TypeIxStereoMode::Stereo).is_stereo());
+    /// ```
+    pub const fn is_stereo(&self) -> bool {
+        !matches!(self.stereo, StereoMode::None)
+            || matches!(self.type_ix_stereo, Some(TypeIxStereoMode::Stereo))
+    }
+
     /// The frame's total lines, vertical blanking and borders included, or `None` when the
     /// mode does not give it: [`v_blank`][Self::v_blank] is `None` or the field rule is
     /// [`FieldRule::Unknown`].
@@ -1837,6 +1857,36 @@ mod video_mode_tests {
         assert_eq!(VideoMode::default().scan, Scan::Progressive);
         assert!(!VideoMode::new(1, 1, 60u32, false).is_interlaced());
         assert!(VideoMode::new(1, 1, 60u32, true).is_interlaced());
+    }
+
+    #[test]
+    fn a_mode_is_stereo_by_either_field() {
+        let mono = VideoMode::new(1920, 1080, 60u32, false);
+        assert!(!mono.is_stereo());
+        for stereo in [
+            StereoMode::FieldSequentialRightFirst,
+            StereoMode::FieldSequentialLeftFirst,
+            StereoMode::TwoWayInterleavedRightEven,
+            StereoMode::TwoWayInterleavedLeftEven,
+            StereoMode::FourWayInterleaved,
+            StereoMode::SideBySideInterleaved,
+        ] {
+            let mut mode = mono.clone();
+            mode.stereo = stereo;
+            assert!(mode.is_stereo(), "{stereo:?}");
+            // The other field does not take it back.
+            let mode = mode.with_type_ix_stereo(TypeIxStereoMode::Mono);
+            assert!(mode.is_stereo(), "{stereo:?}");
+        }
+        for (type_ix, expected) in [
+            (TypeIxStereoMode::Mono, false),
+            (TypeIxStereoMode::Stereo, true),
+            (TypeIxStereoMode::MonoOrStereoByUser, false),
+            (TypeIxStereoMode::Reserved, false),
+        ] {
+            let mode = mono.clone().with_type_ix_stereo(type_ix);
+            assert_eq!(mode.is_stereo(), expected, "{type_ix:?}");
+        }
     }
 
     #[test]

@@ -56,7 +56,7 @@ depend on negotiation.
 | `timing` | The CVT reduced-blanking formulas, v1 and v2 (`compute_type_ix_timing`), `pixel_clock_khz`, and the GTF and CVT parameters a display declares |
 | `panel`, `screen`, `input`, `features`, `manufacture`, `transfer` | Panel characteristics, size and aspect ratio, input interface, feature flags, identity, luminance transfer curves |
 | `signal` | What a source sends beside the mode and the encoding: the range (`SignalRange`), the colorimetry and which encodings it belongs to (`SignalColorimetry`), the transfer function and its code (`Eotf`), how often each pixel is repeated (`PixelRepetition`), the audio stream as the link carries it (`AudioStream`), whether the refresh rate varies and between which rates (`Vrr`, `VrrRange`), and whether the sink is DVI or HDMI (`SinkInterface`); the default range of a mode and encoding (`format_default_range`); the pixel repetitions a VIC allows (`vic_pixel_repetitions`, `Vic35Repetitions`) and the one used when nobody chose (`vic_pixel_repetition`); a mode in the form the link carries it, pixels repeated (`repeated_form`) |
-| `link` | The link a source drives: TMDS or a Fixed Rate Link (`LinkMode`), the rate of the latter (`FrlRate`) and Display Stream Compression on it (`DscConfig`); the TMDS character rate (`tmds_character_rate_khz`) |
+| `link` | The link a source drives: TMDS or a Fixed Rate Link (`LinkMode`), the rate of the latter (`FrlRate`) and Display Stream Compression on it (`DscConfig`); the TMDS character rate (`tmds_character_rate_khz`) and the rate above which TMDS is scrambled (`TMDS_SCRAMBLING_THRESHOLD_KHZ`) |
 | `resolved` | `ResolvedDisplayConfig`, and what differs between two of them (`ChangeKind`) |
 | `prelude` | `Vec`, `String`, `Box` and `Arc` from `alloc` or `std`, whichever the build has |
 
@@ -209,6 +209,11 @@ storage, one `GroupSlot` per declaration (an array, a `Vec`, a slice, or the cal
 it is grouped up to the storage's length and the rest counted by `ungrouped()`, which is the
 grouping of the whole list restricted to that prefix. A group's `representative(&order)`
 is the member the order ranks first.
+
+`ModeGroups::from_filled` reads a grouping back from storage that `group_modes` filled, so a
+caller can group in one call and read the groups in another. It takes the leading run of slots
+that are not `EMPTY`, compares nothing, and records the `MatchKind` it is given. Slots that do
+not belong to the list give wrong groups and never a panic.
 
 `OrderKind` and `MatchKind` name the order or rule a result was made with, for a trace or a
 dump to record: the presets name themselves, a caller's own type can give a `PolicyName`,
@@ -556,7 +561,7 @@ returns; the bullets under "How a mode matches a VIC" say how each compares.
   form (VIC 10's gives VIC 6's); a 720-wide mode whose clock does not match gives
   `NotACtaTiming` with a `NearMiss`; under `Reject`
   the first gives `NotACtaTiming`, five fields from VIC 6 (width, front porch, sync width, blanking, clock) and five from VIC 2 (scan, both front porches, the vertical sync width, clock), so VIC 2, the lower, is `nearest`.
-- **Stereo.** A mode is a stereo timing when `stereo` is not `StereoMode::None` or
+- **Stereo.** A mode is a stereo timing (`VideoMode::is_stereo`) when `stereo` is not `StereoMode::None` or
   `type_ix_stereo` is `Stereo` (`MonoOrStereoByUser` can be used as mono, `Mono` and
   `Reserved` are not stereo). NVIDIA, Qualcomm and Tegra do not read the stereo bits in their
   match [2][3][4]; Linux's match leaves the 3D flag bits out [1]. Settled, no setting: the

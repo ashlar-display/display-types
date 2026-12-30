@@ -151,6 +151,23 @@ impl From<LinkMode> for HdmiForumFrl {
     }
 }
 
+/// The TMDS character rate, in kHz, above which a TMDS link is scrambled: 340 MHz. The sink is
+/// told over SCDC. torvalds/linux `4dce97c6c265`
+/// `drivers/gpu/drm/i915/display/intel_hdmi.c:2437`–`:2440`,
+/// `drivers/gpu/drm/amd/display/dc/link/protocols/link_ddc.c:575`, `:604`–`:605`,
+/// `drivers/gpu/drm/nouveau/dispnv50/disp.c:797` and `drivers/gpu/drm/vc4/vc4_hdmi.c:140`.
+///
+/// Drivers differ on a rate of exactly 340 MHz, so whether such a link is scrambled is for the
+/// code that compares to say. Those above do not scramble it; Tegra's and MediaTek's do
+/// (`drivers/gpu/drm/tegra/sor.c:2202`, `drivers/gpu/drm/mediatek/mtk_hdmi_v2.c:746`).
+///
+/// A slower link can be scrambled too, where the sink declares that it takes that
+/// ([`HdmiForumSinkCap::lte_340mcsc_scramble`][crate::cea861::HdmiForumSinkCap::lte_340mcsc_scramble];
+/// `intel_hdmi.c:2434`–`:2435`).
+///
+/// [`tmds_character_rate_khz`] gives the rate to compare.
+pub const TMDS_SCRAMBLING_THRESHOLD_KHZ: u32 = 340_000;
+
 /// The TMDS character rate of an HDMI link, in kHz and rounded up, for video in `encoding` at
 /// `depth`.
 ///
@@ -273,6 +290,11 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_scrambling_threshold_is_340_mhz() {
+        assert_eq!(TMDS_SCRAMBLING_THRESHOLD_KHZ, 340_000);
     }
 
     #[test]

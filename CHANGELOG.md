@@ -95,6 +95,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ModeGroups::from_filled` reads a grouping back from the slots `group_modes` filled, without
+  grouping again.
+- `TMDS_SCRAMBLING_THRESHOLD_KHZ`, the TMDS character rate above which a link is scrambled.
+- `VideoMode::is_stereo`, whether a mode is a stereo timing, by the rule the mode → VIC lookup
+  uses.
+- `HdmiForumSinkCap` and `HdmiForumDsc` are `Copy`. Clippy now objects to cloning them
+  (`clone_on_copy`).
+- `ColorCapabilities::new`, a `const` value with no format, equal to the `Default`.
 - `DisplayCapabilities::base_color_bit_depth`, the base block's colour depth beside what a
   later block may put in `color_bit_depth`, and `Cea861Capabilities::revision`, the
   extension's revision. Both are for a negotiator's sink facts; a parser fills them.

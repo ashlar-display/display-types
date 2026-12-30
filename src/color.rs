@@ -251,6 +251,29 @@ pub struct ColorCapabilities {
 }
 
 impl ColorCapabilities {
+    /// No format at all: every set is empty. Equal to the `Default`, and usable in a `const`,
+    /// where the fields can then be set.
+    ///
+    /// ```
+    /// use display_types::{ColorBitDepth, ColorBitDepths, ColorCapabilities};
+    ///
+    /// const RGB_8: ColorCapabilities = {
+    ///     let mut color = ColorCapabilities::new();
+    ///     color.rgb444 = ColorBitDepths::NONE.with(ColorBitDepth::Depth8);
+    ///     color
+    /// };
+    /// assert!(RGB_8.rgb444.supports(ColorBitDepth::Depth8));
+    /// ```
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            rgb444: ColorBitDepths::NONE,
+            ycbcr444: ColorBitDepths::NONE,
+            ycbcr422: ColorBitDepths::NONE,
+            ycbcr420: ColorBitDepths::NONE,
+        }
+    }
+
     /// Returns the supported bit depths for the given color format.
     pub const fn for_format(&self, format: ColorFormat) -> ColorBitDepths {
         match format {
@@ -480,6 +503,20 @@ pub struct ColorManagementData {
 mod tests {
     use super::*;
     use crate::cea861::{Cea861Flags, HdmiForumFrl, HdmiForumSinkCap, HdmiVsdb, HdmiVsdbFlags};
+
+    #[test]
+    fn new_color_capabilities_have_no_format() {
+        const NONE: ColorCapabilities = ColorCapabilities::new();
+        assert_eq!(NONE, ColorCapabilities::default());
+        for format in [
+            ColorFormat::Rgb444,
+            ColorFormat::YCbCr444,
+            ColorFormat::YCbCr422,
+            ColorFormat::YCbCr420,
+        ] {
+            assert!(NONE.for_format(format).is_empty(), "{format:?}");
+        }
+    }
 
     /// Minimal VSDB with only the deep color flags set.
     fn vsdb(flags: HdmiVsdbFlags) -> HdmiVsdb {

@@ -18,8 +18,8 @@ use crate::cea861::vic_options::{
 use crate::cea861::vic_tolerance::ClockTolerance;
 use crate::cea861::{hdmi_vic_to_vic, vic_to_mode};
 use crate::{
-    ExactTiming, InterlaceReading, ModeMatchExt, PictureAspect, RefreshRate, Scan, StereoMode,
-    SyncDefinition, TimingFields, TypeIxStereoMode, VideoMode,
+    ExactTiming, InterlaceReading, ModeMatchExt, PictureAspect, RefreshRate, Scan, SyncDefinition,
+    TimingFields, VideoMode,
 };
 
 /// Whether `mode` carries the detailed timing a comparison needs: its horizontal blanking is
@@ -331,12 +331,6 @@ pub(crate) struct TimingHit {
     pub caveats: VicCaveats,
 }
 
-/// Whether the mode is a stereo timing: `stereo` set, or `type_ix_stereo` `Stereo`.
-/// `MonoOrStereoByUser` can be used as mono, and `Mono` and `Reserved` are not stereo.
-fn is_stereo(mode: &VideoMode) -> bool {
-    mode.stereo != StereoMode::None || mode.type_ix_stereo == Some(TypeIxStereoMode::Stereo)
-}
-
 /// What the mode has of a timing, for the `Undetermined` reason when it is not detailed:
 /// `Porches` when it has any blanking or sync, `DetailedTiming` when it has none.
 fn missing_timing(mode: &VideoMode) -> VicMissing {
@@ -623,7 +617,7 @@ fn reduced_check(mode: &VideoMode, options: &VicMatchOptions, n: u8) -> Result<R
     if !differs.is_empty() {
         return Err(NoVic::SourceVicMismatch { vic: n, differs });
     }
-    if is_stereo(mode) {
+    if mode.is_stereo() {
         caveats |= VicCaveat::StereoIgnored.flag();
     }
     Ok(Resolved {
@@ -998,7 +992,7 @@ impl Search<'_> {
         if bordered {
             caveats |= VicCaveat::BordersAsBlanking.flag();
         }
-        if is_stereo(mode) {
+        if mode.is_stereo() {
             caveats |= VicCaveat::StereoIgnored.flag();
         }
         if by_clock {
@@ -1465,7 +1459,7 @@ mod tests {
     }
 
     use crate::cea861::vic_options::{BorderRule, InterlaceRule, PolarityRule, VicMatchOptions};
-    use crate::{ExactTiming, ModeMatchExt, StereoMode};
+    use crate::{ExactTiming, ModeMatchExt, StereoMode, TypeIxStereoMode};
 
     fn found(mode: &VideoMode) -> TimingHit {
         find_timing(mode, &VicMatchOptions::new()).unwrap()
